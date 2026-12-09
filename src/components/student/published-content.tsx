@@ -171,17 +171,18 @@ function Measurements({ metrics }: Pick<ReportAssessment, "metrics">) {
   );
 }
 
-function Findings({ observations, photos, onPhoto }: {
+function Findings({ observations, photos, onPhoto, showPending }: {
   observations: Observation[];
   photos: Photo[];
   onPhoto: (photo: Photo, button: HTMLButtonElement) => void;
+  showPending: boolean;
 }) {
-  if (observations.length === 0) return null;
+  if (!observations.length && !showPending) return null;
 
   return (
     <section className={`${styles.card} ${styles.findingsCard}`}>
       <header className={styles.cardHead}><h2>身体主要问题</h2><span className={styles.count}>共 {observations.length} 项</span></header>
-      <ul className={styles.findings}>
+      {observations.length ? <ul className={styles.findings}>
         {observations.map((observation, index) => {
           const source = observation.source ?? (observation.view ? "photo" : "record");
           const label = source === "photo" && observation.view
@@ -195,7 +196,6 @@ function Findings({ observations, photos, onPhoto }: {
                 <span role="img" aria-label="评估数据" title="评估数据"><Activity size={15} aria-hidden="true" /></span>
                 <div>
                   {observation.title && observation.title !== observation.text && <p>{observation.text}</p>}
-                  {observation.evidence !== observation.text && observation.evidence && <p>{observation.evidence}</p>}
                   <div className={styles.findingSource}>
                     {photo ? <button type="button" aria-haspopup="dialog" onClick={(event) => onPhoto(photo, event.currentTarget)}>{label}</button> : <span>{label}</span>}
                     {observation.comparable === false && <span className={styles.caution}>待核对</span>}
@@ -208,19 +208,29 @@ function Findings({ observations, photos, onPhoto }: {
                   <p>{observation.impact}</p>
                 </div>
               )}
+              {observation.evidence && observation.evidence !== observation.text && (
+                <details className={styles.findingEvidence}>
+                  <summary>查看依据<ChevronDown size={14} aria-hidden="true" /></summary>
+                  <p>{observation.evidence}</p>
+                </details>
+              )}
             </li>
           );
         })}
-      </ul>
+      </ul> : <p className={styles.pending}>本次暂无已确认的身体问题。</p>}
     </section>
   );
 }
 
-function AssessmentSummary({ summary, expectedAt }: { summary: ReportAssessment["summary"]; expectedAt?: string | null }) {
+function AssessmentSummary({ summary, expectedAt, showPending }: {
+  summary: ReportAssessment["summary"];
+  expectedAt?: string | null;
+  showPending: boolean;
+}) {
   const points = [
     { label: "现在的状态", value: summary.status, tone: "risk" },
     { label: "最需要解决的", value: summary.priority, tone: "warning" },
-    { label: "日常影响", value: summary.dailyImpact, tone: "green" },
+    { label: "日常影响", value: summary.dailyImpact || (showPending ? "待补充学生反馈" : undefined), tone: "green" },
   ].filter(({ value }) => value);
   if (!summary.text && !points.length && !summary.outlook && !expectedAt) return null;
 
@@ -239,34 +249,37 @@ function AssessmentSummary({ summary, expectedAt }: { summary: ReportAssessment[
   );
 }
 
-function AnalysisList({ items, title, variant = "cause" }: {
+function AnalysisList({ items, title, variant = "cause", pending }: {
   items?: { text: string; evidence: string }[];
   title: string;
   variant?: "chain" | "cause" | "risk";
+  pending?: string;
 }) {
-  if (!items?.length) return null;
+  if (!items?.length && !pending) return null;
   const List = variant === "chain" ? "ul" : "ol";
   return (
     <section className={`${styles.card} ${styles.analysisCard}`} data-variant={variant}>
       <h2>{title}</h2>
-      <List className={styles.analysisItems}>
+      {items?.length ? <List className={styles.analysisItems}>
         {items.map(({ text, evidence }, index) => (
           <li key={index}>
             {variant === "chain" && <ArrowRight size={17} aria-hidden="true" />}
             <div><p>{text}</p><p className={styles.citation}>依据　{evidence}</p></div>
           </li>
         ))}
-      </List>
+      </List> : <p className={styles.pending}>{pending}</p>}
     </section>
   );
 }
 
-function Highlights({ items }: { items?: string[] }) {
-  if (!items?.length) return null;
+function Highlights({ items, showPending }: { items: string[]; showPending: boolean }) {
+  if (!items.length && !showPending) return null;
   return (
     <section className={`${styles.card} ${styles.highlightsCard}`}>
       <h2><Sparkles size={22} aria-hidden="true" />身体亮点</h2>
-      <ul>{items.map((text, index) => <li key={index}><Check size={18} aria-hidden="true" /><p>{text}</p></li>)}</ul>
+      {items.length ? <ul>{items.map((text, index) => <li key={index}><Check size={18} aria-hidden="true" /><p>{text}</p></li>)}</ul> : (
+        <p className={styles.pending}>本次暂无已确认的身体亮点。</p>
+      )}
     </section>
   );
 }
@@ -335,15 +348,18 @@ function AssessmentPhotos({ assessment, onOpen }: {
   );
 }
 
-function AssessmentPane({ assessment, linkedPlan }: {
+function AssessmentPane({ assessment, linkedPlan, preview }: {
   assessment: ReportAssessment;
   linkedPlan?: ReportPlan;
+  preview: boolean;
 }) {
   const [zoom, setZoom] = useState<ReportPhoto>();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const { analysis, findings } = assessment;
   const priorities = linkedPlan?.content.trainingDirections ?? [];
+  const showPending = preview && Boolean(assessment.summary.text || findings.length);
+  const hasAnalysis = Boolean(analysis?.chain.length || analysis?.causes.length);
   const zoomAllowed = Boolean(zoom && (
     assessment.photos.some((photo) => photo.id === zoom.photo.id)
     || assessment.photoComparisons.some(({ previous }) => previous.id === zoom.photo.id)
@@ -369,27 +385,30 @@ function AssessmentPane({ assessment, linkedPlan }: {
           observations={findings}
           photos={assessment.photos}
           onPhoto={(photo, button) => openPhoto({ photo, date: assessment.createdAt }, button)}
+          showPending={showPending}
         />
       </div>
       <div className={styles.reportRow}>
-        <AssessmentSummary summary={assessment.summary} expectedAt={linkedPlan?.content.expectedAt} />
-        <Highlights items={assessment.highlights} />
+        <AssessmentSummary summary={assessment.summary} expectedAt={linkedPlan?.content.expectedAt} showPending={showPending} />
+        <Highlights items={assessment.highlights} showPending={showPending} />
       </div>
       <div className={styles.reportRow}>
         <AssessmentPhotos assessment={assessment} onOpen={openPhoto} />
-        {Boolean(analysis?.chain.length || analysis?.causes.length) && (
-          <div className={styles.analysisGrid}>
-            <AnalysisList items={analysis?.chain} title="体态链路分析" variant="chain" />
-            <AnalysisList items={analysis?.causes} title="根因分析" />
+        {(hasAnalysis || showPending) && (
+          <div className={styles.analysisGrid} data-pending={!hasAnalysis || undefined}>
+            <AnalysisList items={analysis?.chain} title="体态链路分析" variant="chain" pending={showPending ? "待结合完整照片与现场动作观察确认。" : undefined} />
+            <AnalysisList items={analysis?.causes} title="根因分析" pending={showPending ? "本次暂无可确认的根因记录。" : undefined} />
           </div>
         )}
       </div>
       <div className={styles.reportRow}>
-        <AnalysisList items={analysis?.risks} title="不改善的风险" variant="risk" />
-        {priorities.length > 0 && (
+        <AnalysisList items={analysis?.risks} title="不改善的风险" variant="risk" pending={showPending ? "待结合现场实测及学生反馈判断。" : undefined} />
+        {(priorities.length > 0 || showPending) && (
           <section className={`${styles.card} ${styles.priorityCard}`}>
             <h2>优先改善方向</h2>
-            <ol>{priorities.map(({ title, target }, index) => <li key={index}>{target || title}</li>)}</ol>
+            {priorities.length ? <ol>{priorities.map(({ title, target }, index) => <li key={index}>{target || title}</li>)}</ol> : (
+              <p className={styles.pending}>当前评估还没有已保存的训练方向。</p>
+            )}
           </section>
         )}
       </div>
@@ -495,15 +514,14 @@ function HabitsPane({ plan }: { plan: ReportPlan }) {
   );
 }
 
-export function PublishedContent({ view, initialAssessmentId, onComment, previewBackLink, previewCloseLink, previewDesktopBack, previewWorkspaceBar, previewActions, canPlan = false }: {
+export function PublishedContent({ view, initialAssessmentId, onComment, previewCloseLink, previewDesktopBack, previewWorkspaceBar, previewActions, canPlan = false }: {
   view: ShareView;
   initialAssessmentId?: string;
   onComment?: SendComment;
-  previewBackLink?: ReactNode;
   previewCloseLink?: ReactNode;
   previewDesktopBack?: ReactNode;
   previewWorkspaceBar?: ReactNode;
-  previewActions?: (assessment?: ReportAssessment) => ReactNode;
+  previewActions?: (assessment?: ReportAssessment, plan?: ReportPlan) => ReactNode;
   canPlan?: boolean;
 }) {
   const [selection, setSelection] = useState<{ assessmentId?: string; planId?: string }>({ assessmentId: initialAssessmentId });
@@ -516,7 +534,7 @@ export function PublishedContent({ view, initialAssessmentId, onComment, preview
   const planSource = assessments.find((candidate) => candidate.id === plan?.assessmentId);
   const linkedPlan = assessment && planSource?.id === assessment.id ? plan : undefined;
   const schedule = plan?.content.schedule;
-  const preview = Boolean(previewBackLink);
+  const preview = Boolean(previewWorkspaceBar);
   const send = preview ? undefined : onComment;
   const Report = preview ? "article" : "main";
 
@@ -543,7 +561,7 @@ export function PublishedContent({ view, initialAssessmentId, onComment, preview
               </div>
             </div>
           </div>
-          {preview && <div className={styles.mastActions}><div className={styles.compactBackWrap}>{previewBackLink}</div>{previewActions?.(assessment)}</div>}
+          {preview && <div className={styles.mastActions}>{previewActions?.(assessment, plan)}</div>}
         </div>
       </header>
 
@@ -581,19 +599,20 @@ export function PublishedContent({ view, initialAssessmentId, onComment, preview
             key={assessment.id}
             assessment={assessment}
             linkedPlan={linkedPlan}
+            preview={preview}
           />
         ) : <Chapter className={styles.empty}><p>老师发布身体评估后，你可以在这里查看观察、指标和阶段进展。</p></Chapter>}
 
         {plan ? (
           <section aria-label="本阶段方案" className={styles.sectionStack}>
             <Training plan={plan} source={planSource} canPlan={canPlan} />
-            <nav aria-label="报告目录" className={styles.jump}>
+            {!preview && <nav aria-label="报告目录" className={styles.jump}>
               <a href="#report-assessment">综合评估</a>
               <a href="#report-training">训练建议</a>
               {plan.content.nutrition && <a href="#report-food">饮食</a>}
               {plan.content.recovery && <a href="#report-rest">睡眠与恢复</a>}
               {Boolean(schedule?.length) && <a href="#report-schedule">详细排课</a>}
-            </nav>
+            </nav>}
             <HabitsPane plan={plan} />
             {schedule && schedule.length > 0 && (
               <Chapter id="report-schedule" title={`详细排课 · 共 ${schedule.length} 节`} className={styles.schedule}>
@@ -613,7 +632,9 @@ export function PublishedContent({ view, initialAssessmentId, onComment, preview
             <Chapter><PlanDiagram plan={plan.content} /></Chapter>
           </section>
         ) : (
-          <Chapter className={`${styles.empty} ${styles.emptyPlan}`}><p>老师发布首份训练建议后，会在这里显示。</p></Chapter>
+          <Chapter className={`${styles.empty} ${styles.emptyPlan}`}>
+            <p>{preview ? "当前评估还没有已保存的训练方案。" : "老师发布首份训练建议后，会在这里显示。"}</p>
+          </Chapter>
         )}
 
         {send && (assessment || plan) && (

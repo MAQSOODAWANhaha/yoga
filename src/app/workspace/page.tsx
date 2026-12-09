@@ -43,6 +43,8 @@ const dateFormatter = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month:
 const formatNumber = (value: number) => numberFormatter.format(value);
 const dossierPath = (id: string) => `/workspace/students/${id}`;
 const intakePath = (id: string, assessmentId: string) => `${dossierPath(id)}/intake/${assessmentId}`;
+const reportPath = ({ id, recentAssessment }: StudentDirectoryEntry) =>
+  `${dossierPath(id)}/preview${recentAssessment ? `?assessment=${recentAssessment.id}` : ""}`;
 
 function sectionFilter(section: string | null): Filter {
   return section === "assessment" ? "pending-capture" : section === "plan" ? "pending-plan" : "all";
@@ -107,7 +109,9 @@ function bodyReadings(body: StudentDirectoryEntry["body"]) {
 }
 
 function Member({ student, admin, mobile = false }: { student: StudentDirectoryEntry; admin: boolean; mobile?: boolean }) {
-  const { body, name, id, phoneDisplay, teacherName } = student;
+  const { body, name, id, phoneDisplay, teacherName, pendingAssessmentId, status } = student;
+  const href = !admin && status === "pending-capture" && pendingAssessmentId
+    ? intakePath(id, pendingAssessmentId) : reportPath(student);
   const caption = [
     admin && teacherName,
     !mobile && (body?.gender === "female" ? "女" : body?.gender === "male" ? "男" : ""),
@@ -118,7 +122,7 @@ function Member({ student, admin, mobile = false }: { student: StudentDirectoryE
     <div className={styles.member}>
       <span aria-hidden="true" className={styles.avatar}>{Array.from(name.trim())[0]}</span>
       <div className={styles.memberText}>
-        <span className={styles.memberName}><Link href={dossierPath(id)}>{name}</Link></span>
+        <span className={styles.memberName}><Link href={href}>{name}</Link></span>
         {caption && <span className={styles.memberCaption}>{caption}</span>}
       </div>
     </div>
@@ -325,9 +329,9 @@ function StudentsDirectory({ initialFilter }: { initialFilter: Filter }) {
       return { label: "设定节数", run: () => open({ kind: "progress", student }) };
     }
     if (student.recentAssessment && student.status !== "archived") {
-      return { label: "查看报告", href: `${dossierPath(student.id)}/preview?assessment=${student.recentAssessment.id}` };
+      return { label: "查看报告", href: reportPath(student) };
     }
-    return { label: "查看档案", href: dossierPath(student.id) };
+    return { label: "查看档案", href: reportPath(student) };
   }
 
   const filtered = (students ?? []).filter((student) => {
@@ -387,7 +391,7 @@ function StudentsDirectory({ initialFilter }: { initialFilter: Filter }) {
         <p>{name}</p>
         <label>课程总节数<input name="total" type="number" required min={1} max={120} step={1} defaultValue={progress?.total ?? ""} autoFocus /></label>
         <label>已完成节数<input name="completed" type="number" required min={0} max={120} step={1} defaultValue={progress?.completed ?? 0} /></label>
-        <Link className={styles.planLink} href={`${dossierPath(student.id)}?section=plan&plan=${student.planId}`}>查看训练方案<ArrowRight size={14} aria-hidden="true" /></Link>
+        <Link className={styles.planLink} href={`${dossierPath(student.id)}/plan?plan=${student.planId}`}>查看训练方案<ArrowRight size={14} aria-hidden="true" /></Link>
         <Feedback message={dialogError} />
         <div className={styles.dialogActions}>
           {progress && progress.completed >= progress.total && (

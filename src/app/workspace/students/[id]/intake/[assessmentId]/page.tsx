@@ -1,5 +1,83 @@
-import StudentDetailPage from "../../student-detail";
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { AssessmentEditor } from "@/components/staff/assessment-editor";
+import { useStaffAccount } from "@/components/staff/account";
+import { errorMessage } from "@/components/staff/request";
+import { useStudentDetail } from "@/components/staff/student-detail";
+import { Feedback } from "@/components/staff/ui";
+import styles from "@/components/staff/assessment-intake.module.css";
+
+function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId: string }) {
+  const account = useStaffAccount();
+  const router = useRouter();
+  const query = useSearchParams();
+  const { detail, error, reload } = useStudentDetail(id);
+  const [submittedTaskId, setSubmittedTaskId] = useState<string>();
+  const [pollError, setPollError] = useState("");
+  const assessment = detail?.assessments.find((record) => record.id === assessmentId);
+  const previous = detail?.assessments.find((record) => record.id === assessment?.comparisonId);
+  const ownsRecord = account.role === "teacher" && detail?.student.ownerId === account.id;
+  const locked = Boolean(assessment?.publication || detail?.plans.some((plan) =>
+    plan.assessmentId === assessmentId && plan.status === "published"));
+  const edit = query.get("edit") === "1";
+  const fromReport = edit || query.get("from") === "report";
+  const dossier = `/workspace/students/${id}`;
+  const intake = `${dossier}/intake/${assessmentId}`;
+  const reportHref = `${dossier}/preview?assessment=${assessmentId}`;
+  const pendingSubmission = Boolean(submittedTaskId && assessment?.task?.id !== submittedTaskId);
+  const working = pendingSubmission || assessment?.task?.status === "queued" || assessment?.task?.status === "running";
+  const shouldOpenReport = Boolean(assessment?.result && !working && (!edit || locked || !ownsRecord || submittedTaskId));
+
+  useEffect(() => {
+    if (shouldOpenReport) router.replace(reportHref);
+    else if (edit && working) router.replace(`${intake}?from=report`, { scroll: false });
+  }, [edit, intake, reportHref, router, shouldOpenReport, working]);
+
+  useEffect(() => {
+    if (!working) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        await reload(controller.signal);
+        if (!controller.signal.aborted) setPollError("");
+      } catch (cause) {
+        if (!controller.signal.aborted) setPollError(errorMessage(cause));
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 2400);
+      }
+    }
+    timer = setTimeout(poll, 1500);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [reload, working]);
+
+  if (!detail || !assessment || shouldOpenReport || !ownsRecord || locked) {
+    const reason = error || (detail && !assessment ? "评估记录不存在。" :
+      !shouldOpenReport && assessment && (!ownsRecord || locked) ? "请由建档老师录入未发布的评估资料。" : "");
+    return (
+      <main className={styles.main}>
+        <Link className="text-sm font-semibold text-pine" href={fromReport || shouldOpenReport ? reportHref : "/workspace"}>
+          {fromReport || shouldOpenReport ? "返回评估报告" : "返回档案列表"}
+        </Link>
+        {reason ? <Feedback message={reason} /> : <p role="status">{shouldOpenReport ? "正在打开评估报告…" : "正在加载评估资料…"}</p>}
+      </main>
+    );
+  }
+
+  return (
+    <AssessmentEditor assessment={assessment} previous={previous} student={detail.student} working={working}
+      backToReport={fromReport} pollError={pollError} reload={reload} onQueued={(task) => setSubmittedTaskId(task.id)} />
+  );
+}
+
+function IntakeRoute() {
+  const { id, assessmentId } = useParams<{ id: string; assessmentId: string }>();
+  return <AssessmentRecordIntake key={`${id}:${assessmentId}`} id={id} assessmentId={assessmentId} />;
+}
 
 export default function Page() {
-  return <StudentDetailPage />;
+  return <Suspense fallback={null}><IntakeRoute /></Suspense>;
 }

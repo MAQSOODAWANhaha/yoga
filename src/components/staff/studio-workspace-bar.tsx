@@ -15,7 +15,7 @@ type StudioSection = typeof sections[number]["id"];
 export function studioSectionHref(section: StudioSection, dossier?: string) {
   if (section === "students") return "/workspace";
   if (!dossier) return `/workspace?section=${section}`;
-  return section === "plan" ? `${dossier}?section=plan` : dossier;
+  return section === "plan" ? `${dossier}/plan` : `${dossier}/preview`;
 }
 
 export function StudioWorkspaceBar({ account, current, dossier, action, primary, onNavigate, onProfile }: {

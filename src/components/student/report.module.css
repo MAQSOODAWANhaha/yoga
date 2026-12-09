@@ -104,6 +104,20 @@
 }
 
 .previewBack:hover, .mastAction:hover { background: var(--report-low, #f1f5f0); }
+.previewBack > svg { flex: none; }
+.staffDialog { max-width: 24rem; }
+.staffDialogList { display: grid; gap: 0.375rem; }
+.staffDialogList a {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--report-low);
+  color: var(--report-pine);
+  font-weight: 700;
+}
+.staffDialogList a:hover { background: var(--report-success); }
 .reportBody,
 .previewLoading {
   display: grid;
@@ -196,6 +210,7 @@
   .assessmentGrid:has(.card) { display: contents; }
   .reportBody > :is(.sectionStack, .emptyPlan) { order: 9; }
   .reportBody .analysisGrid { order: 10; }
+  .reportBody .analysisGrid[data-pending] { display: none; }
   .reportBody > .commentArea { order: 11; }
 }
 
@@ -314,6 +329,22 @@
 .findingSource button { min-height: 1.5rem; color: var(--report-pine); text-decoration: underline; }
 .caution { border-radius: 0.25rem; padding-inline: 0.25rem; background: var(--report-yellow); color: #78350f; }
 
+.findingEvidence { margin-inline-start: 2rem; color: var(--report-quiet); }
+.findingEvidence summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  color: var(--report-pine);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.findingEvidence summary::-webkit-details-marker { display: none; }
+.findingEvidence[open] summary svg { transform: rotate(180deg); }
+.findingEvidence p { padding-block-end: 0.25rem; }
+
 .summaryPoints {
   display: grid;
   gap: 0.5rem;
@@ -335,6 +366,7 @@
 .expected { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; color: var(--report-pine); font-size: 0.8125rem; font-weight: 700; }
 
 .highlightsCard { justify-content: center; border-color: #bdddcc; background: #f1f9f4; }
+.pending { color: var(--report-quiet); font-size: 0.8125rem; }
 .highlightsCard h2 { color: var(--report-positive-ink); }
 .report :is(.highlightsCard, .trainingHead, .comments) h2 { display: flex; align-items: center; gap: 0.5rem; }
 .report :is(.highlightsCard, .trainingHead) h2 svg, .highlightsCard li svg, .analysisItems li svg { flex: none; color: var(--report-green); }
@@ -345,7 +377,9 @@
 .analysisItems:is(ol) li { display: list-item; }
 .analysisItems .citation { margin-top: 0.125rem; color: var(--report-quiet); font-size: 0.6875rem; }
 .analysisCard[data-variant="risk"] { border-color: #efcbc8; background: #fff3f0; }
-.analysisCard[data-variant="risk"] h2 { color: var(--report-risk-ink); }
+.analysisCard[data-variant="risk"] { justify-content: center; }
+.analysisCard[data-variant="risk"] h2 { color: #93000a; }
+.priorityCard { justify-content: center; }
 .priorityCard ol { display: grid; gap: 0.5rem; padding-inline-start: 1.125rem; list-style: decimal; }
 
 .photoCard { justify-content: space-between; }
@@ -385,7 +419,8 @@
   pointer-events: none;
 }
 
-.photoFrame img { display: block; width: 100%; height: 7rem; object-fit: contain; }
+.photoFrame img { display: block; width: 100%; height: 7rem; object-fit: cover; object-position: center top; }
+.comparisons .photoFrame img { object-fit: contain; object-position: center; }
 .thumbnails[data-count="1"] .photoFrame img { height: 10rem; }
 .photoButton:hover .photoFrame { border-color: var(--report-pine); }
 .zoomIcon {
@@ -558,9 +593,9 @@
   .report[data-preview] .mastInner { min-height: auto; padding-block: 1.5rem 0; }
   .report[data-preview] .mastMeta { align-items: center; }
   .report[data-preview] .reportIdentity > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
-  .report[data-preview] :is(.compactBackWrap, .reportIcon, .mastKind, .standardTitle) { display: none; }
+  .report[data-preview] :is(.reportIcon, .mastKind, .standardTitle) { display: none; }
   .report[data-preview] :is(.desktopBack, .desktopTitle) { display: block; }
-  .report[data-preview] .mastAction { min-height: 2.125rem; padding-inline: 0.75rem; font-size: 0.75rem; }
+  .report[data-preview] :is(.mastAction, .previewBack) { min-height: 1.875rem; padding-inline: 0.75rem; font-size: 0.75rem; }
   .report[data-preview] .mast[id] { scroll-margin-block-start: 4rem; }
   .reportBody { padding-block-start: 2rem; }
   .reportRow { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--report-gap); }
@@ -572,7 +607,7 @@
   .card { gap: 1rem; }
   .findingsCard h2, .highlightsCard h2, .trainingHead h2 { font-size: 1.25rem; }
   .findings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .findings:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .findings > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .finding, .direction { padding: 1rem; }
   .finding h3 { font: 600 1.0625rem / 1.41 var(--stitch-headline-font, var(--body-font)); }
   .findingFact { font-size: 0.875rem; line-height: 1.57; }
@@ -580,7 +615,7 @@
   .metricTile:nth-child(2) .metricValue strong { font-size: 1.5rem; }
   .rangeTrack { height: 0.5rem; }
   .rangeLegend { display: flex; }
-  .photoFrame img { height: 9rem; }
+  .photoFrame img { height: 11rem; }
   .directions:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .consultation { display: none; }
   .trainingMobile { display: none; }
@@ -609,7 +644,7 @@
   }
 
   .strategy strong, .strategy h3 { color: var(--report-pine); font-size: 0.75rem; font-weight: 700; }
-  .strategyCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+  .strategyCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 0.5rem; }
   .strategyCards li {
     display: grid;
     align-content: start;

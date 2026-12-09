@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Accessibility, ClipboardList, LogOut, Settings, UserRound, UsersRound, UserRoundCog, X } from "lucide-react";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StaffUser } from "@/lib/contracts";
 import { AccountContext } from "@/components/staff/account";
 import { errorMessage, request, RequestError, send } from "@/components/staff/request";
@@ -11,15 +11,17 @@ import { StudioWorkspaceBar, studioSectionHref } from "@/components/staff/studio
 import { Feedback } from "@/components/staff/ui";
 import styles from "./workspace-shell.module.css";
 
-function WorkspaceNavigation({ account, dossier, onProfile }: {
+type StudentTask = "plan" | "share" | "publication";
+
+function WorkspaceNavigation({ account, dossier, task, onProfile }: {
   account: StaffUser;
   dossier?: string;
+  task?: StudentTask;
   onProfile: () => void;
 }) {
-  const selected = useSearchParams().get("section");
-  const current = !dossier || selected === "share" ? undefined : selected === "plan" ? "plan" : "assessment";
+  const current = task === "plan" ? "plan" : task === "publication" ? "assessment" : undefined;
   const share = dossier ? (
-    <Link className={styles.share} href={`${dossier}?section=share`} aria-current={selected === "share" ? "page" : undefined}>学生分享</Link>
+    <Link className={styles.share} href={`${dossier}/share`} aria-current={task === "share" ? "page" : undefined}>学生分享</Link>
   ) : undefined;
 
   return (
@@ -51,7 +53,7 @@ function WorkspaceNavigation({ account, dossier, onProfile }: {
   );
 }
 
-function WorkspaceShell({ account, dossier, children }: { account: StaffUser; dossier?: string; children: ReactNode }) {
+function WorkspaceShell({ account, dossier, task, children }: { account: StaffUser; dossier?: string; task?: StudentTask; children: ReactNode }) {
   const accountDialog = useRef<HTMLDialogElement>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -71,9 +73,7 @@ function WorkspaceShell({ account, dossier, children }: { account: StaffUser; do
 
   return (
     <div className={styles.shell}>
-      <Suspense fallback={null}>
-        <WorkspaceNavigation account={account} dossier={dossier} onProfile={() => accountDialog.current?.showModal()} />
-      </Suspense>
+      <WorkspaceNavigation account={account} dossier={dossier} task={task} onProfile={() => accountDialog.current?.showModal()} />
       <main className={styles.content}>{children}</main>
       <dialog ref={accountDialog} className={styles.dialog} aria-labelledby="workspace-account-heading"
         onClose={() => setSignOutError("")} onCancel={(event) => { if (signingOut) event.preventDefault(); }}>
@@ -126,10 +126,12 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   );
 
   const standalone = pathname === "/workspace" || /^\/workspace\/students\/[^/]+\/(?:preview|intake\/[^/]+)$/.test(pathname);
-  const dossier = /^\/workspace\/students\/[^/]+$/.test(pathname) ? pathname : undefined;
+  const recordTask = /^(\/workspace\/students\/[^/]+)\/(plan|share|publication\/[^/]+)$/.exec(pathname);
+  const dossier = recordTask?.[1];
+  const task = recordTask?.[2].startsWith("publication/") ? "publication" : recordTask?.[2] as StudentTask | undefined;
   return (
     <AccountContext.Provider value={account}>
-      {standalone ? children : <WorkspaceShell account={account} dossier={dossier}>{children}</WorkspaceShell>}
+      {standalone ? children : <WorkspaceShell account={account} dossier={dossier} task={task}>{children}</WorkspaceShell>}
     </AccountContext.Provider>
   );
 }

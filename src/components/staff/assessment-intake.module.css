@@ -10,13 +10,10 @@
   --intake-success: #157a54;
   --intake-success-bg: #e6f4ec;
   --intake-success-text: #0b4d34;
-  color: var(--intake-text);
-  font: 400 0.875rem/1.57 var(--stitch-body-font);
-}
-
-.intake[data-standalone] {
   min-height: 100dvh;
   background: var(--intake-surface);
+  color: var(--intake-text);
+  font: 400 0.875rem/1.57 var(--stitch-body-font);
 }
 
 .top {
@@ -358,7 +355,7 @@
   .basics, .fields { gap: 0.75rem; }
   .gender > div { gap: 0.5rem; }
   .field :is(input, select, textarea) { font-size: 1rem; }
-  .intake[data-standalone] :is(input, textarea, select, button) { scroll-margin-block: 4.5rem 5rem; }
+  .intake :is(input, textarea, select, button) { scroll-margin-block: 4.5rem 5rem; }
   .bmi { padding: 0.5rem 0.75rem; }
   .bmiReading { display: flex; align-items: baseline; gap: 0.5rem; }
   .bmiReading output { font-size: 1.25rem; }
@@ -385,7 +382,7 @@
   .readyText, .photoCaption, .centerLine { display: none; }
   .savedSide { order: 3; text-align: center; }
   .buttons { justify-content: flex-start; }
-  .intake[data-standalone] .submitBar {
+  .submitBar {
     position: fixed;
     z-index: 10;
     inset: auto 0 0;
@@ -393,5 +390,5 @@
     padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
     background: #fff;
   }
-  .intake[data-standalone] .submitBar button { display: flex; width: 100%; max-width: 26rem; margin-inline: auto; }
+  .submitBar button { display: flex; width: 100%; max-width: 26rem; margin-inline: auto; }
 }

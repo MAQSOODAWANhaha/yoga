@@ -85,6 +85,8 @@ test("student directory preserves roles and adapts the table to mobile cards", a
       const cells = activeRow.getByRole("cell");
       await expect(headings).toHaveText(["会员信息", "身体指标", "核心体态问题", "课程进度", "业务状态", "最近评估", "操作"]);
       await expect(cells).toHaveCount(7);
+      await expect(page.locator(`a[href="/workspace/students/${active.id}"]`)).toHaveCount(0);
+      await expect(page.locator(`a[href="/workspace/students/${archived.id}"]`)).toHaveCount(0);
       for (let position = 0; position < 7; position += 1) {
         const headerBox = (await headings.nth(position).boundingBox())!;
         const cellBox = (await cells.nth(position).boundingBox())!;

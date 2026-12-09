@@ -133,11 +133,10 @@ function MoreBodyDetails({ data, update, dateField }: { data: AssessmentInput; u
   );
 }
 
-function PhotoSlot({ view, photo, ready, writable, disabled, uploading, upload }: {
+function PhotoSlot({ view, photo, ready, disabled, uploading, upload }: {
   view: PhotoView;
   photo?: Photo;
   ready: boolean;
-  writable: boolean;
   disabled: boolean;
   uploading: boolean;
   upload: (view: PhotoView, file: File) => void;
@@ -161,10 +160,10 @@ function PhotoSlot({ view, photo, ready, writable, disabled, uploading, upload }
               {ready && <span aria-hidden="true" className={styles.readyMark}><Check size={14} /></span>}
             </>
           ) : (
-            <span className={styles.photoEmpty}><Camera size={22} aria-hidden="true" />{writable ? "选择照片" : "暂无照片"}</span>
+            <span className={styles.photoEmpty}><Camera size={22} aria-hidden="true" />选择照片</span>
           )}
         </span>
-        {writable && <input
+        <input
           className={styles.fileInput}
           type="file"
           aria-label={"上传" + label + "照片"}
@@ -175,10 +174,10 @@ function PhotoSlot({ view, photo, ready, writable, disabled, uploading, upload }
             if (file) upload(view, file);
             event.currentTarget.value = "";
           }}
-        />}
+        />
         <span className={styles.photoCaption}>
           <span>{photoGuide[view]}</span>
-          {writable && <strong>{photo ? "重拍" : "上传"}</strong>}
+          <strong>{photo ? "重拍" : "上传"}</strong>
         </span>
       </label>
       {photo?.side && <span className={styles.savedSide}>{photo.side === "left" ? "照片左侧" : "照片右侧"}</span>}
@@ -187,12 +186,12 @@ function PhotoSlot({ view, photo, ready, writable, disabled, uploading, upload }
 }
 
 export function AssessmentIntake({
-  standalone, studentName, studentId, assessment, previous, data, photos, progress, side, setSide,
-  update, save, upload, reset, writable, disabled, working, busy, error, notice, reviewInputChanged, children,
+  studentName, studentId, backToReport, assessment, previous, data, photos, progress, side, setSide,
+  update, save, upload, reset, disabled, working, busy, error, notice, reviewInputChanged, children,
 }: {
-  standalone: boolean;
   studentName: string;
   studentId: string;
+  backToReport: boolean;
   assessment: Assessment;
   previous?: Assessment;
   data: AssessmentInput;
@@ -204,7 +203,6 @@ export function AssessmentIntake({
   save: (generate: boolean) => void;
   upload: (view: PhotoView, file: File) => void;
   reset: () => void;
-  writable: boolean;
   disabled: boolean;
   working: boolean;
   busy?: Operation;
@@ -222,10 +220,12 @@ export function AssessmentIntake({
   const done = progress.missingViews.length === 0;
   const photoHeading = review ? "本次三视角照片上传" : "三视角体态照片上传";
   const detailLink = `/workspace/students/${studentId}`;
-  const title = review ? "阶段复测录入" : "新建会员体态评估";
+  const back = backToReport ? `${detailLink}/preview?assessment=${assessment.id}` : "/workspace";
+  const backLabel = backToReport ? "返回评估报告" : "返回档案列表";
+  const title = review ? "阶段复测录入" : backToReport ? "编辑会员体态评估" : "新建会员体态评估";
   const generateLabel = working
     ? assessment.task?.status === "queued" ? "等待分析" : "正在分析…"
-    : busy === "generate" ? "正在提交…" : assessment.task?.status === "failed"
+    : busy === "generate" ? "正在提交…" : assessment.result || assessment.task?.status === "failed"
       ? "重新分析" : review ? "生成复测与计划" : "开始AI体态分析";
   const dateField = (
     <Field label={review ? "下一阶段预计复测日期" : "预计复测日期"}>
@@ -257,7 +257,7 @@ export function AssessmentIntake({
             <>
               <BodyFields data={data} update={update} studentName={studentName} />
               <div id="assessment-goals" className={styles.goals}>
-                <Goals value={data.goals} onChange={(goals) => update("goals", goals)} disabled={!writable} />
+                <Goals value={data.goals} onChange={(goals) => update("goals", goals)} />
               </div>
               <MoreBodyDetails data={data} update={update} dateField={dateField} />
             </>
@@ -284,9 +284,9 @@ export function AssessmentIntake({
           </>}</p>
         </div>
         <div className={styles.photos}>{photoViews.map((view) => (
-          <PhotoSlot key={view} view={view} photo={photos.find((photo) => photo.view === view)} ready={!progress.missingViews.includes(view)} writable={writable} disabled={disabled} uploading={busy === view} upload={upload} />
+          <PhotoSlot key={view} view={view} photo={photos.find((photo) => photo.view === view)} ready={!progress.missingViews.includes(view)} disabled={disabled} uploading={busy === view} upload={upload} />
         ))}</div>
-        {writable && <div className={styles.side}>
+        <div className={styles.side}>
           <Field label="所拍侧别">
             <select id="assessment-side" value={side} disabled={disabled} onChange={(event) => setSide(event.target.value as Side)}>
               <option value="">请选择</option>
@@ -294,7 +294,7 @@ export function AssessmentIntake({
               <option value="right">右侧</option>
             </select>
           </Field>
-        </div>}
+        </div>
         <footer className={styles.actions}>
           <div className={styles.confirmation}>
             <label className={styles.consent}>
@@ -306,7 +306,7 @@ export function AssessmentIntake({
           {error && <div ref={feedback} className={styles.feedback}><Feedback message={error} /></div>}
           <Feedback message={notice} tone="success" />
           {assessment.task?.status === "failed" && <Feedback message={assessment.task.error ?? "模型分析失败，请重试。"} />}
-          {writable && <div className={styles.buttons}>
+          <div className={styles.buttons}>
             <button type="reset" className={styles.secondary} disabled={disabled}>清空重填</button>
             {(!review || reviewInputChanged) && (
               <button className={styles.secondary} type="submit" formNoValidate disabled={disabled}>
@@ -318,22 +318,20 @@ export function AssessmentIntake({
                 <Sparkles size={16} aria-hidden="true" />{generateLabel}
               </button>
             </div>
-          </div>}
+          </div>
         </footer>
       </section>
     </form>
   );
 
-  if (!standalone) return <div className={styles.intake}>{form}</div>;
-
   return (
-    <div className={styles.intake} data-standalone>
+    <div className={styles.intake}>
       <StudioWorkspaceBar account={account} current="assessment" dossier={detailLink}
-        action={<Link href="/workspace"><ArrowLeft size={16} aria-hidden="true" />返回档案列表</Link>} />
+        action={<Link href={back}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</Link>} />
       <header className={styles.top}>
         <div className={styles.topInner}>
-          <Link href={detailLink} className={styles.back} aria-label="返回后台"><ArrowLeft size={16} aria-hidden="true" /></Link>
-          <div className={styles.mobileBrand}><h1>{review ? "阶段复测" : "新建体态评估"}</h1><span>禅逸瑜伽评估中心</span></div>
+          <Link href={back} className={styles.back} aria-label={backLabel}><ArrowLeft size={16} aria-hidden="true" /></Link>
+          <div className={styles.mobileBrand}><h1>{review ? "阶段复测" : backToReport ? "编辑体态评估" : "新建体态评估"}</h1><span>禅逸瑜伽评估中心</span></div>
         </div>
       </header>
       <main className={styles.main}>
