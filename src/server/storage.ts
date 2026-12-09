@@ -1,0 +1,204 @@
+import { randomUUID } from "node:crypto";
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import sharp from "sharp";
+import type { Transaction } from "@/server/db";
+import { getRuntimeSettings, getStorageLocation, rememberStorageLocation } from "@/server/settings";
+
+export type ObjectStorageConfig = {
+  endpoint: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+};
+
+export type NormalizedPhoto = {
+  bytes: Buffer;
+  contentType: "image/jpeg";
+  width: number;
+  height: number;
+};
+
+export class StorageError extends Error {
+  constructor(message: string, readonly kind: "photo" | "connection" | "access") {
+    super(message);
+    this.name = "StorageError";
+  }
+}
+
+export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
+const MAX_INPUT_PIXELS = 50_000_000;
+const storageTimeout = 15_000;
+const jpegSignature = Buffer.from([0xff, 0xd8, 0xff]);
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function photoFormat(bytes: Buffer) {
+  if (bytes.subarray(0, jpegSignature.length).equals(jpegSignature)) return "jpeg";
+  if (bytes.subarray(0, pngSignature.length).equals(pngSignature)) return "png";
+  if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") {
+    return "webp";
+  }
+}
+
+export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
+  if (file.size < 1 || file.size > MAX_PHOTO_BYTES) {
+    throw new StorageError("请选择不超过 15 MB 的单张照片。", "photo");
+  }
+  const source = Buffer.from(await file.arrayBuffer());
+  const format = photoFormat(source);
+  if (!format) {
+    throw new StorageError("请选择 JPEG、PNG 或 WebP 格式的照片。", "photo");
+  }
+  try {
+    const input = sharp(source, {
+      failOn: "warning",
+      limitInputPixels: MAX_INPUT_PIXELS,
+    });
+    const metadata = await input.metadata();
+    if (metadata.format !== format || (metadata.pages ?? 1) > 1) {
+      throw new Error("unsupported image structure");
+    }
+    const { data, info } = await input.autoOrient().flatten({ background: "#fff" })
+      .jpeg({ quality: 92 }).toBuffer({ resolveWithObject: true });
+    if (data.length > MAX_ARCHIVE_BYTES) {
+      throw new Error("normalized image exceeds archive limit");
+    }
+    return {
+      bytes: data,
+      contentType: "image/jpeg",
+      width: info.width,
+      height: info.height,
+    };
+  } catch {
+    throw new StorageError("照片无法解码、像素过大或含有多个画面，请检查文件后重新上传。", "photo");
+  }
+}
+
+function clientFor(config: ObjectStorageConfig) {
+  if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
+    throw new StorageError("RustFS 配置不完整，请联系管理员。", "connection");
+  }
+  return new S3Client({
+    endpoint: config.endpoint,
+    region: "us-east-1",
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+    },
+    maxAttempts: 1,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  });
+}
+
+function storageFailure(error: unknown) {
+  if (error instanceof StorageError) return error;
+  const details = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  if (details?.$metadata?.httpStatusCode) {
+    return new StorageError("RustFS 已响应，但对象或存储桶无法访问，请核对配置及权限。", "access");
+  }
+  return new StorageError("无法连接 RustFS，请核对地址和服务状态。", "connection");
+}
+
+export async function putPhoto(config: ObjectStorageConfig, photo: NormalizedPhoto) {
+  const client = clientFor(config);
+  const key = `assessments/${randomUUID()}.jpg`;
+  try {
+    await client.send(new PutObjectCommand({
+      Bucket: config.bucket,
+      Key: key,
+      Body: photo.bytes,
+      ContentType: photo.contentType,
+    }), { abortSignal: AbortSignal.timeout(storageTimeout) });
+    return {
+      bucket: config.bucket,
+      key,
+      contentType: photo.contentType,
+      width: photo.width,
+      height: photo.height,
+    };
+  } catch (error) {
+    throw storageFailure(error);
+  } finally {
+    client.destroy();
+  }
+}
+
+export async function storePhoto(file: Blob, transaction?: Transaction) {
+  const photo = await normalizePhoto(file);
+  const { storage } = await getRuntimeSettings({}, transaction);
+  const storageId = await rememberStorageLocation(storage, transaction);
+  const { key, contentType, width, height } = await putPhoto(storage, photo);
+  return { storageId, key, contentType, width, height };
+}
+
+export async function readObject(config: ObjectStorageConfig, bucket: string, key: string) {
+  const client = clientFor(config);
+  try {
+    const response = await client.send(new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+    }), { abortSignal: AbortSignal.timeout(storageTimeout) });
+    if (!response.Body || (response.ContentLength ?? 0) > MAX_ARCHIVE_BYTES) {
+      throw new StorageError("照片数据无法读取。", "access");
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of response.Body as AsyncIterable<Uint8Array>) {
+      size += chunk.length;
+      if (size > MAX_ARCHIVE_BYTES) {
+        throw new StorageError("照片数据超过读取上限。", "access");
+      }
+      chunks.push(Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks, size);
+  } catch (error) {
+    throw storageFailure(error);
+  } finally {
+    client.destroy();
+  }
+}
+
+export async function readPhoto(storageId: string, key: string) {
+  const storage = await getStorageLocation(storageId);
+  return readObject(storage, storage.bucket, key);
+}
+
+export async function probeStorage(config: ObjectStorageConfig) {
+  const client = clientFor(config);
+  const key = "_system/connection-check.txt";
+  const expected = "yoga-storage-connection-check-v1";
+  try {
+    await client.send(new PutObjectCommand({
+      Bucket: config.bucket,
+      Key: key,
+      Body: expected,
+      ContentType: "text/plain",
+    }), { abortSignal: AbortSignal.timeout(storageTimeout) });
+    const response = await client.send(new GetObjectCommand({
+      Bucket: config.bucket,
+      Key: key,
+    }), { abortSignal: AbortSignal.timeout(storageTimeout) });
+    const actual = await response.Body?.transformToString();
+    if (actual !== expected) {
+      throw new StorageError("RustFS 已响应，但探针写入和读回的内容不一致。", "access");
+    }
+  } catch (error) {
+    throw storageFailure(error);
+  } finally {
+    client.destroy();
+  }
+}
+
+export async function prepareModelImage(bytes: Buffer) {
+  const image = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS })
+    .resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  return `data:image/jpeg;base64,${image.toString("base64")}`;
+}

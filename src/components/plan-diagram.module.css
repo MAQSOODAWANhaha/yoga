@@ -1,0 +1,109 @@
+.figure {
+  --map-ink: #14362e;
+  --map-paper: #f3f1eb;
+  --map-surface: var(--surface, #fffdf8);
+  --map-line: var(--line, #d8ded4);
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.caption,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  color: var(--map-ink);
+  font-weight: 680;
+}
+
+.caption > span {
+  font-family: var(--font-serif);
+  font-size: 1.16rem;
+}
+
+.caption > div,
+.toolbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.button,
+.iconButton {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border: 1px solid transparent;
+  border-radius: 0.47rem;
+  padding: 0 0.65rem;
+  color: var(--map-ink);
+  font-size: 0.8125rem;
+  font-weight: 680;
+}
+
+.button { border-color: #b7c7bb; }
+.button:hover:not(:disabled),
+.iconButton:hover:not(:disabled) { background: #e7eee2; }
+.button:disabled,
+.iconButton:disabled { opacity: 0.55; }
+.download { border-color: var(--map-ink); background: var(--map-ink); color: var(--map-surface); }
+.download:hover:not(:disabled) { background: #285044; }
+
+.preview {
+  display: grid;
+  justify-items: center;
+  border: 1px solid var(--map-line);
+  border-radius: 0.7rem;
+  background: var(--map-paper);
+  min-width: 0;
+}
+
+.graphic {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.dialog {
+  width: min(70rem, calc(100% - 1rem));
+  max-height: 94dvh;
+  margin: auto;
+  overflow: hidden;
+  border: 1px solid var(--map-line);
+  border-radius: 0.7rem;
+  background: var(--map-surface);
+  color: var(--map-ink);
+  box-shadow: 0 12px 32px #14362e33;
+}
+
+.dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.dialog::backdrop { background: #122c25c4; }
+.toolbar { border-bottom: 1px solid var(--map-line); padding: 0.35rem 0.7rem; }
+.toolbar output {
+  display: inline-block;
+  min-width: 3rem;
+  color: #36574a;
+  text-align: center;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.iconButton { width: 2.75rem; padding: 0; }
+.viewport {
+  min-width: 0;
+  max-height: 80dvh;
+  overflow: auto;
+  background: var(--map-paper);
+  overscroll-behavior: contain;
+}
+.viewport > div { margin-inline: auto; }
+.viewport .graphic { width: 100%; }
+.error { color: #a1302b; font-size: 0.875rem; }

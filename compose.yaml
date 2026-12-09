@@ -1,0 +1,71 @@
+name: yoga
+
+x-application: &application
+  image: yoga-workspace:local
+  build:
+    context: .
+  env_file: .env
+  environment:
+    APP_URL: ${APP_URL:-http://localhost:3000}
+    DATABASE_URL: ${COMPOSE_DATABASE_URL}
+    RUSTFS_ENDPOINT: ${RUSTFS_INTERNAL_ENDPOINT:-http://rustfs:9000}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: yoga
+      POSTGRES_DB: yoga
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-15432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yoga -d yoga"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY_ID}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_ACCESS_KEY}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports:
+      - "127.0.0.1:${RUSTFS_LOCAL_PORT:-19000}:9000"
+    volumes:
+      - rustfs_data:/data
+    restart: unless-stopped
+
+  setup:
+    <<: *application
+    command: ["pnpm", "db:setup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+
+  web:
+    <<: *application
+    ports:
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    <<: *application
+    command: ["pnpm", "worker"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  rustfs_data:

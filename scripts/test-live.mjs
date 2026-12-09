@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import sharp from "sharp";
+
+const live = parseEnv(readFileSync(".env", "utf8"));
+const isolated = parseEnv(readFileSync(".env.e2e", "utf8"));
+const app = new URL(isolated.APP_URL);
+const openaiKeys = ["OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_TIMEOUT_MS"];
+const model = Object.fromEntries(openaiKeys.flatMap((key) => live[key] ? [[key, live[key]]] : []));
+if (!new URL(isolated.DATABASE_URL).pathname.endsWith("_e2e") || !isolated.RUSTFS_BUCKET?.includes("e2e")) {
+  throw new Error("Use the isolated validation database and photo bucket");
+}
+if (!model.OPENAI_API_KEY || !model.OPENAI_MODEL) throw new Error("OpenAI key and model must be configured in .env");
+
+async function request(path, { method = "GET", data, cookie, form } = {}) {
+  const headers = { Origin: app.origin };
+  if (cookie) headers.Cookie = cookie;
+  if (data !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(new URL(path, app), {
+    method, headers, body: form ?? (data === undefined ? undefined : JSON.stringify(data)),
+    signal: AbortSignal.timeout(65_000),
+  });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(`${path.replace(/[0-9a-f-]{36}/g, ":id")} ${response.status} ${value.error || value.code || "请求失败"}`);
+  }
+  return { response, value };
+}
+
+async function signIn(email, password) {
+  const { response } = await request("/api/auth/sign-in/email", { method: "POST", data: { email, password } });
+  const cookie = response.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ");
+  if (!cookie) throw new Error("No authenticated session");
+  return cookie;
+}
+
+async function uploadViews(path, cookie, shift) {
+  for (const view of ["front", "back", "side"]) {
+    const offset = view === "back" ? -shift : shift;
+    const side = view === "side";
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="470" viewBox="0 0 150 235">'
+      + '<rect width="150" height="235" fill="#efeae1"/><path d="M10 220H140" stroke="#b3b6a8"/>'
+      + `<circle cx="${75 + offset}" cy="34" r="14" fill="#556960"/>`
+      + '<ellipse cx="75" cy="97" rx="20" ry="46" fill="#556960"/>'
+      + '<g fill="none" stroke="#556960" stroke-width="11" stroke-linecap="round">'
+      + (side ? '<path d="M68 78l-2 35 3 24"/>' : '<path d="M54 70l-11 37-3 29m56-66 11 37 3 29"/>')
+      + '<path d="M67 135l-5 48-2 32m24-80 4 48 3 32"/></g></svg>';
+    const file = await sharp(Buffer.from(svg)).png().toBuffer();
+    const form = new FormData();
+    form.set("file", new Blob([file], { type: "image/png" }), `${view}.png`);
+    form.set("view", view);
+    if (side) form.set("side", "left");
+    await request(`${path}/photos`, { method: "POST", cookie, form });
+  }
+}
+
+async function assess(studentPath, cookie, kind, shift, data) {
+  const { value: { assessment } } = await request(`${studentPath}/assessments`, { method: "POST", cookie, data: { kind } });
+  const path = `/api/assessments/${assessment.id}`;
+  if (data) {
+    const { value: detail } = await request(studentPath, { cookie });
+    const created = detail.assessments.find((entry) => entry.id === assessment.id);
+    if (!created) throw new Error("The synthetic assessment was not created.");
+    await request(path, { method: "PATCH", cookie, data: { ...created.data, ...data } });
+  }
+  await uploadViews(path, cookie, shift);
+  await request(`${path}/generate`, { method: "POST", cookie, data: { requestId: randomUUID() } });
+  const started = Date.now();
+  while (Date.now() - started < 180_000) {
+    const { value: detail } = await request(studentPath, { cookie });
+    const state = detail.assessments.find((entry) => entry.id === assessment.id);
+    if (state.task?.status === "failed") throw new Error(`${kind}: ${state.task.error}`);
+    if (state.task?.status === "succeeded") {
+      const draft = detail.plans.find((plan) => plan.assessmentId === assessment.id && plan.status === "draft");
+      const content = draft?.content;
+      const result = state.result;
+      if (!content || !result?.summary || !content.rationale
+        || !Array.isArray(content.trainingDirections) || content.trainingDirections.length < 2 || content.trainingDirections.length > 4
+        || !content.trainingDirections.every(({ title, target, guidance }) => title && target && guidance)
+        || content.schedule?.length
+        || result.observations.length > 4
+        || !result.observations.every((item) => item.title && item.evidence && item.source)
+        || !Array.isArray(result.highlights) || !content.nutrition?.trainingDay || !content.recovery?.review
+        || content.nutrition.meals.length < 3 || content.recovery.steps.length < 3) {
+        throw new Error("Generated assessment report did not match the expected structure");
+      }
+      const analysis = result.details;
+      if (analysis && ![analysis.chain, analysis.causes, analysis.risks].every((items) =>
+        items.length <= 4 && items.every(({ text, evidence }) => text && evidence))) {
+        throw new Error("Generated report analysis contains an item without evidence");
+      }
+      const cycle = content.cycle;
+      if (cycle && (cycle.recommendedMin < 12 || cycle.recommendedMax > 120 || cycle.recommendedMax < cycle.recommendedMin
+        || cycle.weeklyLessons < 1 || cycle.weeklyLessons > 7 || cycle.phases.length !== 4
+        || !cycle.phases.every(({ title, guidance, target }) => title && guidance && target))) {
+        throw new Error("Generated cycle did not match the four-phase structure");
+      }
+      if (kind === "initial" && !cycle) throw new Error("The synthetic initial assessment with explicit planning context did not return a cycle");
+      console.log(`第 ${draft.stage} 阶段草案：${Math.round((Date.now() - started) / 1000)} 秒，${content.trainingDirections.length} 条训练建议，${result.observations.length} 条观察，${content.nutrition.meals.length} 条饮食建议，${content.recovery.steps.length} 条恢复建议。`);
+      console.log("合成样例摘要", result.summary);
+      if (draft.stage === 1) {
+        console.log("合成初评分析详情", JSON.stringify(analysis ?? null));
+        console.log("合成初评周期规划", JSON.stringify(cycle ?? null));
+      }
+      console.log("训练方向", content.trainingDirections.map(({ title }) => title).join("、"));
+      if (draft.stage === 2) {
+        console.log("合成复测人工核对", JSON.stringify({
+          observations: result.observations,
+          reviewNotes: result.reviewNotes,
+          directions: content.trainingDirections,
+          nutrition: content.nutrition,
+          recovery: content.recovery,
+        }, null, 2));
+      }
+      return { draft, state };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error(`${kind}: exceeded the validation wait`);
+}
+
+async function scheduleLessons(studentPath, cookie, draft, lessonCount) {
+  const path = `/api/plans/${draft.id}/schedule`;
+  const { value: { task } } = await request(path, {
+    method: "POST", cookie, data: { revision: draft.revision, lessonCount, requestId: randomUUID() },
+  });
+  const started = Date.now();
+  while (Date.now() - started < 180_000) {
+    const { value: { task: state } } = await request(path, { cookie });
+    if (state?.id !== task.id) throw new Error("The optional schedule task changed unexpectedly.");
+    if (state.status === "failed") throw new Error(`详细排课：${state.error}`);
+    if (state.status === "succeeded") {
+      const { value: detail } = await request(studentPath, { cookie });
+      const saved = detail.plans.find((item) => item.id === draft.id);
+      if (!saved || saved.revision !== draft.revision + 1 || saved.content.schedule?.length !== lessonCount
+        || !saved.content.schedule.every(({ title, focus, exercises }) =>
+          title && focus && exercises.length > 0 && exercises.every(({ name, dose, cue, alternative }) =>
+            name && dose && cue && alternative))) {
+        throw new Error("Optional schedule failed validation or was not saved to the same draft.");
+      }
+      console.log(`可选排课：${Math.round((Date.now() - started) / 1000)} 秒，${lessonCount} 节，练习量、要领和替代练习齐全。`);
+      console.log("合成排课首节", JSON.stringify(saved.content.schedule[0], null, 2));
+      return saved;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error("The optional schedule exceeded the validation wait.");
+}
+
+async function main() {
+  const admin = await signIn(isolated.ADMIN_EMAIL, isolated.ADMIN_PASSWORD);
+  const started = Date.now();
+  const { value: { result } } = await request("/api/settings/test", {
+    method: "POST", cookie: admin, data: { service: "openai", values: model },
+  });
+  console.log(`真实服务探针（${Math.round((Date.now() - started) / 1000)} 秒）：`, result);
+  if (!result.available) throw new Error("The configured model failed the multimodal availability probe");
+
+  await request("/api/settings", { method: "PATCH", cookie: admin, data: { values: model } });
+  try {
+    const caseId = randomUUID();
+    const studentName = `排课合成验收 ${caseId.slice(0, 8)}`;
+    const email = `live-check-${caseId}@example.test`;
+    const password = randomUUID();
+    await request("/api/teachers", { method: "POST", cookie: admin, data: { name: "合成联调教练", email, password } });
+    const teacher = await signIn(email, password);
+    const { value: { student } } = await request("/api/students", { method: "POST", cookie: teacher, data: { name: studentName } });
+    console.log("合成档案", studentName);
+    const studentPath = `/api/students/${student.id}`;
+    const data = {
+      age: 32, gender: "female", heightCm: 168, weightKg: 61, waistCm: 75, goals: ["体态调整", "观察站立控制"],
+      experience: "合成样例：瑜伽入门", discomfort: "无", history: "无",
+      professionalAdvice: "合成专业记录：重复三次转向测试时，学员能平稳完成双侧小幅转向，无疼痛或明显不稳。可在老师指导下练习，先巩固转向控制，再循序增加难度。",
+      restrictions: "从低强度和舒适范围起步", precautions: "如有不适先暂停",
+      dietNotes: "合成样例：工作日常备米饭、青菜和豆腐，习惯喝无糖豆浆。",
+      sleepNotes: "合成样例：工作日起床时间固定，晚间练习后想建立稳定的睡前习惯。",
+      consent: true, expectedAt: null,
+      feedback: "合成验收资料。老师记录未来可安排每周 3 节，先按 36–48 节估算，规划适应、动作控制、巩固与保持四阶段。每阶段以练习反馈和照片复测决定是否推进。",
+    };
+    const publish = (draft) => request(`/api/plans/${draft.id}/publish`, {
+      method: "POST", cookie: teacher, data: { revision: draft.revision },
+    });
+    const first = await assess(studentPath, teacher, "initial", 3, data);
+    const directoryEntry = async () => {
+      const { value: { students } } = await request("/api/students", { cookie: teacher });
+      return students.find((entry) => entry.id === student.id);
+    };
+    const setProgress = (completed) => request(`${studentPath}/progress`, {
+      method: "PATCH", cookie: teacher, data: { planId: first.draft.id, total: 60, completed },
+    });
+    if ((await directoryEntry())?.status !== "pending-plan") throw new Error("Completed intake did not enter course planning");
+    await setProgress(0);
+    const { value: staffReport } = await request(`${studentPath}/report-preview`, { cookie: teacher });
+    if (staffReport.version !== 2 || staffReport.plans.find(({ id }) => id === first.draft.id)?.timeline?.total !== 60) {
+      throw new Error("Saved training total was not reflected in the authorized report timeline");
+    }
+    const withSchedule = await scheduleLessons(studentPath, teacher, first.draft, 2);
+    await publish(withSchedule);
+    const active = await directoryEntry();
+    if (active?.status !== "training" || active.progress?.total !== 60 || active.progress.completed !== 0) {
+      throw new Error("The published stage did not enter training with its saved progress");
+    }
+    await setProgress(60);
+    if ((await directoryEntry())?.status !== "reassess") throw new Error("Completed stage did not become ready for reassessment");
+    console.log("档案状态与周期：待设定节数、已保存课次、训练中和待复评均已核对。");
+    const second = await assess(studentPath, teacher, "review", 1);
+    if (second.draft.stage !== 2 || second.state.sourcePlanId !== first.draft.id || second.state.comparisonId !== first.state.id) {
+      throw new Error("The first reassessment did not reference the initial photos and first published plan.");
+    }
+    await publish(second.draft);
+    const third = await assess(studentPath, teacher, "review", 0);
+    if (third.draft.stage !== 3 || third.state.sourcePlanId !== second.draft.id || third.state.comparisonId !== second.state.id) {
+      throw new Error("The second reassessment did not reference the immediately preceding photos and published plan.");
+    }
+    console.log("真实模型通过能力探针、三视图初评、可选排课和两次阶段照片复测。");
+  } finally {
+    await request("/api/settings", {
+      method: "PATCH", cookie: admin, data: { values: Object.fromEntries(Object.keys(model).map((key) => [key, null])) },
+    });
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
