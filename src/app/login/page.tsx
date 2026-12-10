@@ -36,6 +36,16 @@ export default function Login() {
     void request<{ label: string }>("/api/login-studio", { signal: controller.signal })
       .then(({ label }) => { if (!controller.signal.aborted && label) setStudioAvailable(true); })
       .catch(() => {});
+    void request<{ user: { role?: string } }>("/api/me", { signal: controller.signal })
+      .then(({ user }) => {
+        if (controller.signal.aborted) return;
+        const params = new URLSearchParams(window.location.search);
+        const next = params.get("next");
+        const fallback = user?.role === "admin" ? "/workspace/teachers" : "/workspace";
+        const target = next && next.startsWith("/workspace") && !next.startsWith("//") ? next : fallback;
+        window.location.replace(target);
+      })
+      .catch(() => {});
     return () => controller.abort();
   }, []);
 
@@ -43,7 +53,15 @@ export default function Login() {
     setError("");
     try {
       await send("/api/auth/sign-in/staff", "POST", values);
-      window.location.replace("/workspace");
+      const params = new URLSearchParams(window.location.search);
+      const next = params.get("next");
+      let fallback = "/workspace";
+      if (!next) {
+        const me = await request<{ user: { role?: string } }>("/api/me").catch(() => null);
+        if (me?.user?.role === "admin") fallback = "/workspace/teachers";
+      }
+      const target = next && next.startsWith("/workspace") && !next.startsWith("//") ? next : fallback;
+      window.location.replace(target);
     } catch (cause) {
       setError(cause instanceof RequestError && cause.status === 401 ? "账号或密码不正确。" : errorMessage(cause));
     }
@@ -61,7 +79,6 @@ export default function Login() {
             <span className={styles.mobile}>专业体态评估与会员档案管理</span>
           </div>
         </div>
-        <p className={`${styles.mobile} ${styles.mobileIntro}`}>融合三视角站姿采集与 AI 体态链路分析，让每一次体态评估与周期规划都有据可依。</p>
         <div className={styles.description}>
           <div className={styles.value}>
             <h1>让每一次体态评估都有据可依</h1>
@@ -88,7 +105,7 @@ export default function Login() {
       <main className={styles.entry}>
         <div className={styles.card}>
           <header className={styles.heading}>
-            <span className={styles.pill}><span aria-hidden="true" />门店教练专用{studioAvailable ? " · 登录服务在线" : ""}</span>
+            <span className={styles.pill}><span aria-hidden="true" />门店教练专用{studioAvailable ? " · 评估服务在线" : ""}</span>
             <div>
               <h2>欢迎回到工作台</h2>
               <p>请使用门店教练账号或绑定手机号登录</p>

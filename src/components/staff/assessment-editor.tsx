@@ -33,7 +33,7 @@ function ComparePhotos({ assessment, previous }: { assessment: Assessment; previ
   const [view, setView] = useState<PhotoView>("front");
   const [period, setPeriod] = useState<"previous" | "current">("current");
   if (!previous) {
-    return <Panel title="三视图对比"><p className="p-4 text-sm leading-6 text-[#566158] md:p-5">暂无已完成的上次评估可供对比。</p></Panel>;
+    return <Panel title="三视图对比"><p className="p-4 text-sm leading-6 text-muted md:p-5">暂无已完成的上次评估可供对比。</p></Panel>;
   }
   const periods = [
     { id: "previous", title: previous.kind === "initial" ? "上次 · 初评" : "上次 · 阶段复测", record: previous },
@@ -94,7 +94,9 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
   const endpoint = "/api/assessments/" + assessment.id;
   const reviewInputChanged = data.feedback !== assessment.data.feedback
     || data.expectedAt !== assessment.data.expectedAt
-    || data.consent !== assessment.data.consent;
+    || data.consent !== assessment.data.consent
+    || (data.reviewWeightKg ?? null) !== (assessment.data.reviewWeightKg ?? null)
+    || (data.reviewWaistCm ?? null) !== (assessment.data.reviewWaistCm ?? null);
   const storedPhotos = photoViews.flatMap((view) => {
     const photo = recentPhoto(assessment, view);
     return photo ? [photo] : [];
@@ -107,7 +109,7 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
   }
 
   function reset() {
-    setData(review ? { ...assessment.data, feedback: "", expectedAt: null, consent: false } : { ...blankAssessment });
+    setData(review ? { ...assessment.data, feedback: "", expectedAt: null, consent: false, reviewWeightKg: null, reviewWaistCm: null } : { ...blankAssessment });
     setSide(recentPhoto(assessment, "side")?.side ?? "");
     setError("");
     setNotice("已清空表单，已保存的照片仍可使用。");
@@ -140,6 +142,7 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
         ...intakeMeasurementLabels, waistCm: "腰围", goals: "训练目标",
         dietNotes: "饮食记录", sleepNotes: "睡眠与作息记录",
         feedback: "阶段反馈", expectedAt: "预计复测日期",
+        reviewWeightKg: "本次体重", reviewWaistCm: "本次腰围",
       };
       setError("请检查" + (names[issue.path[0] as keyof AssessmentInput] ?? "录入资料") + "。");
       return;

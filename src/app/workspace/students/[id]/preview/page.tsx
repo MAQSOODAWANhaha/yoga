@@ -1,59 +1,73 @@
 "use client";
 
-import { ArrowLeft, RefreshCw, Settings2, Share2, X } from "lucide-react";
+import { ArrowLeft, MessageCircle, RefreshCw, Share2 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishedContent } from "@/components/student/published-content";
-import { useStaffAccount } from "@/components/staff/account";
-import { StudioWorkspaceBar } from "@/components/staff/studio-workspace-bar";
+import { useSetWorkspaceBarAction, useStaffAccount } from "@/components/staff/account";
+import { ShareDrawer } from "@/components/staff/share-drawer";
 import { stageReview, useStudentDetail } from "@/components/staff/student-detail";
 import styles from "@/components/student/report.module.css";
-import { errorMessage, request } from "@/components/staff/request";
+import { errorMessage, request, send } from "@/components/staff/request";
 import { Feedback } from "@/components/staff/ui";
-import type { StudentDetail } from "@/lib/contracts";
+import type { Comment, Publication, StudentDetail } from "@/lib/contracts";
 import type { ReportAssessment, ReportPlan, ShareView } from "@/lib/report-contracts";
 
-function ReportActions({ dossier, assessment, plan, detail, editable }: {
+function ReportContextActions({ studentId, dossier, assessment, detail, editable, commentCount }: {
+  studentId: string;
   dossier: string;
   assessment?: ReportAssessment;
-  plan?: ReportPlan;
   detail?: StudentDetail;
   editable: boolean;
+  commentCount: number;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const router = useRouter();
+  const [startingReview, setStartingReview] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const feedbackLink = (
+    <a href="#report-comments" className={styles.mastAction}>
+      <MessageCircle size={15} aria-hidden="true" />上课反馈（{commentCount}）
+    </a>
+  );
+  if (!editable) return feedbackLink;
+
   const record = detail?.assessments.find(({ id }) => id === assessment?.id);
   const locked = record?.publication || detail?.plans.some(({ assessmentId, status }) =>
     assessmentId === record?.id && status === "published");
-  const editHref = editable && record && !locked ? `${dossier}/intake/${record.id}?edit=1` : undefined;
-  const stage = editable ? stageReview(detail) : undefined;
+  const editHref = record && !locked ? `${dossier}/intake/${record.id}?edit=1` : undefined;
+  const stage = stageReview(detail);
   const review = stage?.assessment;
-  const reviewHref = editable && stage && (review
+  const reviewHref = review
     ? (review.result ? `${dossier}/preview?assessment=${review.id}` : `${dossier}/intake/${review.id}`)
-    : `${dossier}/plan?plan=${stage.plan.id}#stage-review`);
-  const planHref = plan ? `${dossier}/plan?plan=${plan.id}` : `${dossier}/plan`;
-  const close = () => dialog.current?.close();
+    : undefined;
+
+  async function startReview() {
+    setStartingReview(true);
+    setReviewError("");
+    try {
+      const { assessment: created } = await send<{ assessment: { id: string } }>(`/api/students/${studentId}/assessments`, "POST", { kind: "review" });
+      router.push(`${dossier}/intake/${created.id}`);
+    } catch (cause) {
+      setReviewError(errorMessage(cause));
+    } finally {
+      setStartingReview(false);
+    }
+  }
 
   return (
     <>
-      {editHref && <Link href={editHref} className={styles.mastAction}><RefreshCw size={16} aria-hidden="true" />重新评估</Link>}
-      <button type="button" className={styles.previewBack} aria-label="档案操作" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
-        <Settings2 size={16} aria-hidden="true" /><span>档案操作</span><span className={styles.compactBack}>后台</span>
-      </button>
-      <dialog ref={dialog} className={`${styles.photoDialog} ${styles.staffDialog}`} aria-labelledby="report-actions-title">
-        <header>
-          <h2 id="report-actions-title">档案操作</h2>
-          <form method="dialog"><button type="submit" aria-label="关闭档案操作"><X size={20} aria-hidden="true" /></button></form>
-        </header>
-        <div className={styles.staffDialogList}>
-          <Link href={planHref} onClick={close}>训练方案</Link>
-          <Link href={`${dossier}/share`} onClick={close}>学生分享</Link>
-          {record?.result && <Link href={`${dossier}/publication/${record.id}`} onClick={close}>发布范围与留言</Link>}
-          {editHref && <Link href={editHref} onClick={close}>重新评估</Link>}
-          {reviewHref && <Link href={reviewHref} onClick={close}>{review?.result ? "查看本阶段复测" : review ? "继续录入复测" : "发起阶段复测"}</Link>}
-          <Link href="/workspace" onClick={close}>返回档案列表</Link>
-        </div>
-      </dialog>
+      {reviewError && <span role="alert" className="text-xs font-semibold text-error">{reviewError}</span>}
+      {feedbackLink}
+      {editHref ? (
+        <Link href={editHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />重新评估</Link>
+      ) : reviewHref ? (
+        <Link href={reviewHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />{review?.result ? "查看复测" : "继续复测"}</Link>
+      ) : stage && (
+        <button type="button" className={styles.mastAction} disabled={startingReview} onClick={() => void startReview()}>
+          <RefreshCw size={15} aria-hidden="true" />{startingReview ? "准备中…" : "发起复评"}
+        </button>
+      )}
     </>
   );
 }
@@ -62,45 +76,171 @@ function ReportPreview() {
   const { id } = useParams<{ id: string }>();
   const requestedAssessment = useSearchParams().get("assessment") ?? undefined;
   const account = useStaffAccount();
-  const { detail } = useStudentDetail(id);
+  const { detail, error: detailError, reload } = useStudentDetail(id);
   const [view, setView] = useState<ShareView>();
   const [error, setError] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const loadReport = useCallback(async (signal?: AbortSignal) => {
+    const report = await request<ShareView>(`/api/students/${id}/report-preview`, { signal });
+    if (!signal?.aborted) setView(report);
+    return report;
+  }, [id]);
 
   useEffect(() => {
     const controller = new AbortController();
     void request<ShareView>(`/api/students/${id}/report-preview`, { signal: controller.signal })
-      .then((report) => { if (!controller.signal.aborted) setView(report); })
-      .catch((cause) => { if (!controller.signal.aborted) setError(errorMessage(cause)); });
+      .then((report) => {
+        if (!controller.signal.aborted) setView(report);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(errorMessage(cause));
+      });
     return () => controller.abort();
   }, [id]);
 
+  const isAdmin = account.role === "admin";
+  const backHref = isAdmin ? "/workspace/students" : "/workspace";
   const dossier = `/workspace/students/${id}`;
   const editable = account.role === "teacher" && detail?.student.ownerId === account.id;
+  const ready = Boolean(view && !error && (detail || detailError));
+  const setBarAction = useSetWorkspaceBarAction();
+
+  useEffect(() => {
+    if (!setBarAction) return;
+    if (!editable || !ready) {
+      setBarAction(null);
+      return;
+    }
+    setBarAction({
+      primary: true,
+      node: (
+        <button type="button" onClick={() => setShareOpen(true)}>
+          <Share2 size={16} aria-hidden="true" />分享报告给会员
+        </button>
+      ),
+    });
+    return () => setBarAction(null);
+  }, [editable, ready, setBarAction]);
+
+  async function savePlanTotal(plan: ReportPlan, total: number) {
+    await send(`/api/students/${id}/progress`, "PATCH", { planId: plan.id, total });
+    await Promise.all([loadReport(), reload()]);
+  }
+
+  async function publishReportPlan(plan: ReportPlan, total: number | undefined, includeSummary: boolean) {
+    const sourceAssessment = detail?.assessments.find((item) => item.id === plan.assessmentId);
+    const candidateSummary = !sourceAssessment?.publication ? sourceAssessment?.result?.summary : undefined;
+    const publication: Publication | undefined = includeSummary && candidateSummary
+      ? { summary: candidateSummary, metrics: false, photoViews: [], observations: [], highlights: false }
+      : undefined;
+    await send(`/api/plans/${plan.id}/publish`, "POST", {
+      revision: plan.revision,
+      ...(total !== undefined ? { totalSessions: total } : {}),
+      ...(publication ? { publication } : {}),
+    });
+    await Promise.all([loadReport(), reload()]);
+  }
+
+  async function replyComment(targetType: Comment["targetType"], targetId: string, body: string) {
+    try {
+      await send(`/api/students/${id}/comments`, "POST", { targetType, targetId, body });
+      await Promise.all([loadReport(), reload()]);
+      return undefined;
+    } catch (cause) {
+      return errorMessage(cause);
+    }
+  }
+
   const back = (
-    <Link href="/workspace" className={styles.previewBack}>
+    <Link href={backHref} className={styles.previewBack}>
       <ArrowLeft size={16} aria-hidden="true" />返回档案列表
     </Link>
   );
 
-  if (view && !error) return (
-    <PublishedContent
-      key={`${id}:${requestedAssessment ?? "current"}`}
-      view={view}
-      initialAssessmentId={requestedAssessment}
-      canPlan={account.role === "teacher"}
-      previewCloseLink={<Link href="/workspace" className={styles.closeLink} aria-label="关闭"><X size={19} aria-hidden="true" /></Link>}
-      previewDesktopBack={<Link href="/workspace" className={styles.mastAction}><ArrowLeft size={15} aria-hidden="true" />返回档案列表</Link>}
-      previewWorkspaceBar={
-        <StudioWorkspaceBar account={account} current="plan" dossier={dossier} primary action={account.role === "teacher" && (
-          <Link href={`${dossier}/share`}><Share2 size={16} aria-hidden="true" />分享报告给会员</Link>
-        )} />
-      }
-      previewActions={(assessment, plan) => <ReportActions dossier={dossier} assessment={assessment} plan={plan} detail={detail} editable={editable} />}
-    />
+  if (ready && view) {
+    const activeAssessment = view.assessments.find((item) => item.id === requestedAssessment) ?? view.assessments[0];
+    const activeRecord = detail?.assessments.find((item) => item.id === activeAssessment?.id);
+
+    return (
+      <>
+        <PublishedContent
+          key={`${id}:${requestedAssessment ?? "current"}`}
+          view={view}
+          initialAssessmentId={requestedAssessment}
+          canPlan={editable}
+          readOnly={isAdmin}
+          isPreview
+          candidateSummaryFor={(assessmentId) => {
+            const record = detail?.assessments.find((item) => item.id === assessmentId);
+            return !record?.publication ? record?.result?.summary : undefined;
+          }}
+          onSaveTotal={editable ? savePlanTotal : undefined}
+          onPublishPlan={editable ? publishReportPlan : undefined}
+          onReplyComment={editable ? replyComment : undefined}
+          previewCloseLink={<Link href={backHref} className={styles.closeLink} aria-label="返回档案"><ArrowLeft size={19} aria-hidden="true" /></Link>}
+          previewMobileBack={editable ? (
+            <button type="button" className={styles.mobileBack} onClick={() => setShareOpen(true)}>
+              <Share2 size={14} aria-hidden="true" />分享
+            </button>
+          ) : (
+            <Link href={backHref} className={styles.mobileBack}><ArrowLeft size={14} aria-hidden="true" />档案</Link>
+          )}
+          previewDesktopBack={<Link href={backHref} className={styles.mastAction}><ArrowLeft size={15} aria-hidden="true" />返回档案列表</Link>}
+          previewActions={(assessment) => (
+            <ReportContextActions
+              studentId={id}
+              dossier={dossier}
+              assessment={assessment}
+              detail={detail}
+              editable={editable}
+              commentCount={view.comments.length}
+            />
+          )}
+        />
+        {detail && editable && (
+          <ShareDrawer
+            open={shareOpen}
+            onClose={() => setShareOpen(false)}
+            studentId={id}
+            studentName={detail.student.name}
+            share={detail.share}
+            assessment={activeRecord ?? detail.assessments[0]}
+            editable={editable}
+            reload={async () => {
+              await Promise.all([loadReport(), reload()]);
+            }}
+          />
+        )}
+      </>
+    );
+  }
+  return (
+    <div className={styles.previewLoading}>
+      <div className="flex flex-wrap items-center justify-between gap-2">{back}</div>
+      {error ? (
+        <Feedback message={error} />
+      ) : (
+        <div className="grid gap-4" role="status" aria-label="正在打开报告预览">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="h-64 rounded-[var(--radius-md)] border border-line bg-white p-5 lg:col-span-4">
+              <div className="h-5 w-24 rounded bg-surface-muted" />
+              <div className="mt-4 h-12 rounded-xl bg-surface-muted" />
+              <div className="mt-3 h-12 rounded-xl bg-surface-muted" />
+            </div>
+            <div className="h-64 rounded-[var(--radius-md)] border border-line bg-white p-5 lg:col-span-8">
+              <div className="h-5 w-32 rounded bg-surface-muted" />
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="h-24 rounded-xl bg-surface-muted" />
+                <div className="h-24 rounded-xl bg-surface-muted" />
+              </div>
+            </div>
+          </div>
+          <p>正在打开报告预览…</p>
+        </div>
+      )}
+    </div>
   );
-  return <div className={styles.previewLoading}>{back}{error ? <Feedback message={error} /> :
-    <p role="status">正在打开报告预览…</p>}
-  </div>;
 }
 
 export default function ReportPreviewPage() {

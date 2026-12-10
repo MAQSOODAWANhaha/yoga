@@ -33,7 +33,7 @@ export function Textarea(props: ComponentProps<"textarea">) {
 
 export function Field({ label, children, hint }: { label: ReactNode; children: ReactNode; hint?: string }) {
   return (
-    <Label.Root className="grid content-start gap-1.5 text-sm font-semibold">
+    <Label.Root className="grid content-start gap-1.5 text-sm font-medium">
       <span>{label}</span>
       {children}
       {hint && <span className="text-xs font-normal leading-5 text-muted">{hint}</span>}
@@ -89,20 +89,20 @@ export function Panel({
 export function Feedback({ message, tone = "error" }: { message?: string; tone?: "error" | "success" | "notice" }) {
   if (!message) return null;
   const styles = {
-    error: "border-[#e3beb3] bg-[#fbefea] text-[#8d382b]",
-    success: "border-line bg-pine-soft text-pine",
-    notice: "border-[#e7cfc2] bg-accent-soft text-[#813d29]",
+    error: "border-error/25 bg-error-soft/50 text-on-error-soft",
+    success: "border-success/25 bg-success-soft text-on-success-soft",
+    notice: "border-warning/25 bg-warning-soft text-on-warning-soft",
   };
-  return <p role={tone === "error" ? "alert" : "status"} className={"rounded-md border px-3 py-2.5 text-sm leading-6 " + styles[tone]}>{message}</p>;
+  return <p role={tone === "error" ? "alert" : "status"} className={"rounded-xl border px-3.5 py-2.5 text-sm leading-6 " + styles[tone]}>{message}</p>;
 }
 
 export function Status({ children, tone = "neutral" }: { children: ReactNode; tone?: "green" | "neutral" | "warm" }) {
   const colors = {
-    neutral: "bg-[#eeeee6] text-muted",
-    green: "bg-pine-soft text-pine",
-    warm: "bg-accent-soft text-[#813d29]",
+    neutral: "bg-line text-muted",
+    green: "bg-success-soft text-on-success-soft",
+    warm: "bg-warning-soft text-on-warning-soft",
   };
-  return <span className={"inline-flex whitespace-nowrap rounded-sm px-2 py-1 text-xs leading-4 font-semibold " + colors[tone]}>{children}</span>;
+  return <span className={"inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs leading-4 font-medium " + colors[tone]}>{children}</span>;
 }
 
 export function Empty({

@@ -6,61 +6,64 @@
     z-index: 20;
     top: 0;
     display: block;
-    border-bottom: 1px solid #d9e1da;
-    background: #fff;
-    color: #181d1a;
+    border-bottom: 1px solid var(--hairline);
+    background: rgb(255 255 255 / 0.95);
+    backdrop-filter: blur(8px);
+    color: var(--ink);
     font-family: var(--stitch-body-font);
   }
 
   .inner {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     min-height: 4rem;
     max-width: 80rem;
     margin-inline: auto;
     padding-inline: 1.5rem;
     align-items: center;
-    justify-content: space-between;
     gap: 1rem;
   }
 
   .brand, .navigation, .actions, .profile { display: flex; align-items: center; }
-  .brand { flex: none; gap: 0.75rem; }
-  .mark, .profile > span { display: grid; flex: none; place-items: center; background: #005039; color: #fff; }
-  .mark { width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; }
+  .brand { flex: none; justify-self: start; gap: 0.75rem; }
+  .mark, .profile > span { display: grid; flex: none; place-items: center; background: var(--primary); color: #fff; }
+  .mark { width: 2.25rem; height: 2.25rem; border-radius: var(--radius-sm); }
   .brand strong { display: block; font: 600 1.0625rem/1.25 var(--stitch-headline-font); }
-  .brand small { display: block; color: #3f4943; font-size: 0.75rem; }
-  .navigation { gap: 0.25rem; }
+  .brand small { display: block; color: var(--muted); font-size: 0.75rem; }
+  .navigation { justify-self: center; gap: 0.25rem; }
   .navigation :is(a, button), .action :is(a, button) {
     display: inline-flex;
     min-height: 2.5rem;
     justify-content: center;
     align-items: center;
     gap: 0.5rem;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding-inline: 1rem;
-    color: #3f4943;
+    color: var(--muted);
     font-size: 0.875rem;
-    font-weight: 700;
+    font-weight: var(--weight-medium);
     white-space: nowrap;
   }
 
-  .navigation :is(a, button):hover, .action :is(a, button):hover { background: #f1f5f0; }
-  .navigation :is(a, button)[aria-current] { background: #e6f4ec; color: #0b4d34; }
-  .action :is(a, button) { border: 1px solid #bec9c2; color: #181d1a; }
-  .action[data-primary] :is(a, button) { border-color: #005039; background: #005039; color: #fff; }
-  .action[data-primary] :is(a, button):hover { background: #0d6a4e; }
-  .actions { gap: 0.75rem; min-width: 0; }
+  .navigation :is(a, button):hover, .action :is(a, button):hover { background: var(--surface-muted); color: var(--ink); }
+  .navigation :is(a, button)[aria-current] { background: var(--primary-soft); color: var(--primary); }
+  .action :is(a, button) { border: 1px solid var(--border); color: var(--ink); }
+  .action[data-primary] :is(a, button) { border-color: var(--primary); background: var(--primary); color: #fff; }
+  .action[data-primary] :is(a, button):hover { background: var(--primary-hover); }
+  .actions { justify-self: end; gap: 1rem; min-width: 0; }
   .profile {
     min-width: 0;
     gap: 0.5rem;
-    border: 1px solid #dde4de;
-    border-radius: 999px;
+    border: 1px solid #cbd5e180;
+    border-radius: var(--radius-pill);
     padding: 0.25rem 0.75rem 0.25rem 0.5rem;
-    background: #f1f5f0;
+    background: var(--surface-muted);
     font-size: 0.75rem;
-    font-weight: 700;
+    font-weight: var(--weight-medium);
     overflow-wrap: anywhere;
+    transition: background-color 120ms ease-out;
   }
+  .profile:hover { background: var(--line); }
 
   .profile > span { width: 1.75rem; height: 1.75rem; border-radius: 50%; }
 }

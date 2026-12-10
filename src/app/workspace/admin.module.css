@@ -15,8 +15,8 @@
   padding: 0.875rem var(--panel-pad);
 }
 
-.personMark { display: grid; height: 2.5rem; place-items: center; border-radius: 0.6rem; background: var(--pine-soft); color: var(--pine-deep); font-weight: 750; }
-.people strong { display: block; color: var(--pine-deep); overflow-wrap: anywhere; }
+.personMark { display: grid; height: 2.5rem; place-items: center; border-radius: var(--radius-pill); background: var(--pine-soft); color: var(--pine-on-soft); font-weight: var(--weight-medium); }
+.people strong { display: block; color: var(--ink); overflow-wrap: anywhere; }
 .people p { color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
 .service { container: service-settings / inline-size; }
 .settingsFields { display: grid; min-width: 0; gap: 0.875rem 1.125rem; }

@@ -1,0 +1,224 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
+import {
+  assessmentInputSchema, blankAssessment, photoLabels, photoViews,
+  type AssessmentInput, type AssessmentTask, type Photo, type PhotoView, type Student,
+} from "@/lib/contracts";
+import { useStaffAccount } from "@/components/staff/account";
+import { AssessmentIntake } from "@/components/staff/assessment-intake";
+import { errorMessage, request, send } from "@/components/staff/request";
+import { Feedback } from "@/components/staff/ui";
+import styles from "@/components/staff/assessment-intake.module.css";
+
+type Side = NonNullable<Photo["side"]> | "";
+
+export default function NewAssessmentPage() {
+  const account = useStaffAccount();
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [data, setData] = useState<AssessmentInput>({ ...blankAssessment });
+  const [side, setSide] = useState<Side>("");
+  const [files, setFiles] = useState<Partial<Record<PhotoView, File>>>({});
+  const [previews, setPreviews] = useState<Partial<Record<PhotoView, string>>>({});
+  const [busy, setBusy] = useState<"save" | "generate">();
+  const [createdStudentId, setCreatedStudentId] = useState<string>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const previewsRef = useRef<Partial<Record<PhotoView, string>>>({});
+
+  useEffect(() => {
+    previewsRef.current = previews;
+  }, [previews]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(previewsRef.current).forEach((url) => { if (url) URL.revokeObjectURL(url); });
+    };
+  }, []);
+
+  if (account.role !== "teacher") {
+    return (
+      <div className={styles.intake}>
+        <main className={styles.main}>
+          <Feedback message="管理员账号仅支持只读查看全馆档案与系统配置，新建体态评估需由老师账号发起。" />
+          <div>
+            <Link className={styles.secondary} href="/workspace/students">返回全馆学生档案</Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const virtualPhotos: Photo[] = photoViews.flatMap((view) => {
+    if (!files[view]) return [];
+    return [{
+      id: `local-${view}`,
+      view,
+      side: view === "side" ? (side || null) : null,
+      createdAt: new Date().toISOString(),
+    }];
+  });
+  const progress = assessmentIntakeProgress("initial", data, virtualPhotos);
+
+  function update<K extends keyof AssessmentInput>(field: K, value: AssessmentInput[K]) {
+    setData((prev) => ({ ...prev, [field]: value }));
+    setNotice("");
+  }
+
+  function handleUpload(view: PhotoView, file: File) {
+    setError("");
+    setNotice("");
+    setFiles((prev) => ({ ...prev, [view]: file }));
+    setPreviews((prev) => {
+      if (prev[view]) URL.revokeObjectURL(prev[view]);
+      return { ...prev, [view]: URL.createObjectURL(file) };
+    });
+  }
+
+  function reset() {
+    setName("");
+    setPhone("");
+    setData({ ...blankAssessment });
+    setSide("");
+    Object.values(previews).forEach((url) => { if (url) URL.revokeObjectURL(url); });
+    setFiles({});
+    setPreviews({});
+    setError("");
+    setNotice("已清空录入表单，请重新填写或选择照片。");
+  }
+
+  async function save(generate: boolean) {
+    if (busy) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError("请填写会员姓名。");
+      return;
+    }
+
+    if (generate && !progress.ready) {
+      if (progress.missingMeasurements.length) {
+        setError("请填写" + progress.missingMeasurements.map((field) => intakeMeasurementLabels[field]).join("、") + "。");
+        return;
+      }
+      if (progress.needsGoal) {
+        setError("请选至少一个训练目标。");
+        document.querySelector<HTMLButtonElement>("#assessment-goals button")?.focus();
+        return;
+      }
+      if (progress.needsConsent) {
+        setError("请确认学生已同意照片用于 AI 评估。");
+        return;
+      }
+      const [missing] = progress.missingViews;
+      if (missing) {
+        setError(missing === "side" && files.side && !side
+          ? "上传侧面照片前，请选择所拍侧别。"
+          : `请上传${photoLabels[missing]}照片。`);
+        document.querySelector<HTMLInputElement>("#photo-" + missing + " input")?.focus();
+        return;
+      }
+    }
+
+    if (files.side && !side) {
+      setError("已选择侧面照片，请先选择所拍侧别。");
+      return;
+    }
+
+    const validation = assessmentInputSchema.safeParse(data);
+    if (!validation.success) {
+      const issue = validation.error.issues[0];
+      const names: Partial<Record<keyof AssessmentInput, string>> = {
+        ...intakeMeasurementLabels, waistCm: "腰围", goals: "训练目标",
+        dietNotes: "饮食记录", sleepNotes: "睡眠与作息记录",
+        feedback: "评估备注", expectedAt: "预计复测日期",
+      };
+      setError("请检查" + (names[issue.path[0] as keyof AssessmentInput] ?? "录入资料") + "。");
+      return;
+    }
+
+    setBusy(generate ? "generate" : "save");
+    setError("");
+    setNotice("");
+
+    let studentId = createdStudentId;
+    let assessmentId: string | undefined;
+
+    try {
+      if (!studentId) {
+        const trimmedPhone = phone.trim();
+        const { student } = await send<{ student: Student }>("/api/students", "POST", {
+          name: trimmedName,
+          ...(trimmedPhone ? { phone: trimmedPhone } : {}),
+        });
+        studentId = student.id;
+        setCreatedStudentId(studentId);
+      }
+
+      const { assessment } = await send<{ assessment: { id: string } }>(`/api/students/${studentId}/assessments`, "POST", {
+        kind: "initial",
+      });
+      assessmentId = assessment.id;
+
+      await send(`/api/assessments/${assessmentId}`, "PATCH", validation.data);
+
+      for (const view of photoViews) {
+        const file = files[view];
+        if (!file) continue;
+        const form = new FormData();
+        form.append("file", file);
+        form.append("view", view);
+        if (view === "side") form.append("side", side);
+        await request(`/api/assessments/${assessmentId}/photos`, { method: "POST", body: form });
+      }
+
+      if (generate) {
+        await send<{ task: AssessmentTask }>(`/api/assessments/${assessmentId}/generate`, "POST", {
+          requestId: crypto.randomUUID(),
+        });
+      }
+
+      router.push(`/workspace/students/${studentId}/intake/${assessmentId}`);
+    } catch (cause) {
+      if (studentId && assessmentId) {
+        setError(`${errorMessage(cause)}（已为您创建档案，正在跳转继续处理…）`);
+        router.push(`/workspace/students/${studentId}/intake/${assessmentId}`);
+      } else {
+        setError(errorMessage(cause));
+      }
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <AssessmentIntake
+      studentName={name}
+      editableName
+      onNameChange={setName}
+      phone={phone}
+      onPhoneChange={setPhone}
+      backToReport={false}
+      assessment={{ id: "new", kind: "initial", result: null, task: null }}
+      data={data}
+      photos={[]}
+      localPreviews={previews}
+      progress={progress}
+      side={side}
+      setSide={setSide}
+      update={update}
+      save={(generate) => void save(generate)}
+      upload={handleUpload}
+      reset={reset}
+      disabled={Boolean(busy)}
+      working={false}
+      busy={busy}
+      error={error}
+      notice={notice}
+      reviewInputChanged={false}
+    />
+  );
+}

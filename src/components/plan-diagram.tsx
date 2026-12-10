@@ -1,36 +1,75 @@
 "use client";
 
-import { Download, Maximize2, Minus, Plus, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Maximize2, Minus, Network, Plus, Waypoints, X } from "lucide-react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 import { photoLabels, photoViews } from "@/lib/contracts";
 import type { PlanContent } from "@/lib/contracts";
 import styles from "./plan-diagram.module.css";
 
-const FONT = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
-const DISPLAY_FONT = '"Noto Serif CJK SC", "Songti SC", SimSun, Georgia, serif';
-const PAPER = "#f3f1eb";
-const CARD = "#fffdf8";
-const GRAPH_LABEL = "行动思维导图，包含训练建议、照片复测和已录入的饮食与睡眠建议";
-const COLORS = {
-  training: { ink: "#193f35", tint: "#e7eedc", border: "#d1dcc8", line: "#6e8a71" },
-  retest: { ink: "#385760", tint: "#eaf0f0", border: "#cedddd", line: "#76939a" },
-  nutrition: { ink: "#864831", tint: "#f7eadd", border: "#e6d4c4", line: "#b27961" },
-  recovery: { ink: "#5b4c67", tint: "#f0eaf2", border: "#e0d6e2", line: "#93809c" },
+const FONT = '"Lato", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const DISPLAY_FONT = '"Poppins", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const PAPER = "#f8fafc";
+const BOARD = "#f1f5f9";
+const CARD = "#ffffff";
+const BORDER = "#e2e8f0";
+const GRAPH_LABEL = "行动思维导图，包含体态矫正主线、饮食与配合、睡眠与习惯、复测与闭环";
+
+const TONES = {
+  primary: { line: "#4338ca", ink: "#4338ca", tint: "#eef2ff", border: "#c7d2fe" },
+  secondary: { line: "#0e7490", ink: "#0e7490", tint: "#e0f2fe", border: "#bae6fd" },
+  tertiary: { line: "#c2410c", ink: "#c2410c", tint: "#ffedd5", border: "#fed7aa" },
+  success: { line: "#15803d", ink: "#15803d", tint: "#dcfce7", border: "#bbf7d0" },
+} as const;
+
+type Tone = keyof typeof TONES;
+export type RetestNode = { title: string; detail: string; badge?: string };
+type DiagramPlan = Pick<PlanContent, "goals" | "expectedAt" | "nutrition" | "recovery" | "trainingDirections">;
+
+type BranchEntry = {
+  heading: string;
+  details: string[];
 };
 
-type Card = { title: string; notes: string[] };
-type Branch = { color: keyof typeof COLORS; title: string; cards: Card[] };
-type CardBox = { title: string[]; notes: string[][]; y: number; height: number };
-type BranchBox = Omit<Branch, "cards"> & { y: number; cards: CardBox[] };
-type DiagramPlan = Pick<PlanContent, "goals" | "expectedAt" | "nutrition" | "recovery" | "trainingDirections">;
+type DiagramBranch = {
+  tone: Tone;
+  title: string;
+  summary: string;
+  entries: BranchEntry[];
+};
+
+type WrappedEntry = {
+  heading: string[];
+  details: string[][];
+  y: number;
+  height: number;
+};
+
+type CardBox = {
+  tone: Tone;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  naturalHeight: number;
+  entries: WrappedEntry[];
+};
+
+type DiagramLayout = {
+  wide: boolean;
+  width: number;
+  height: number;
+  root: { x: number; y: number; width: number; height: number; goals: string[] };
+  cards: CardBox[];
+};
 
 function wrapText(value: string, width: number, size: number, maxLines: number) {
   const lines: string[] = [];
   let line = "";
   let usedWidth = 0;
   for (const character of value.trim().replace(/\s+/gu, " ")) {
-    const characterWidth = size * (character === " " ? 0.34 : /[A-Za-z0-9]/.test(character) ? 0.75 : 1.05);
+    const characterWidth = size * (character === " " ? 0.34 : /[A-Za-z0-9]/.test(character) ? 0.72 : 1.04);
     if (usedWidth + characterWidth > width && line) {
       lines.push(line.trimEnd());
       if (lines.length === maxLines) {
@@ -49,88 +88,171 @@ function wrapText(value: string, width: number, size: number, maxLines: number) 
   return lines;
 }
 
-function planBranches(plan: DiagramPlan): Branch[] {
-  const { expectedAt, nutrition, recovery } = plan;
-  const directions = plan.trainingDirections.map(({ title, target, guidance }) => ({
-    title,
-    notes: [...(target ? [`改善目标 · ${target}`] : []), guidance],
-  }));
-  const branches: Branch[] = [
-    {
-      color: "training",
-      title: "训练建议",
-      cards: directions,
-    },
-    {
-      color: "retest",
-      title: "照片复测",
-      cards: [{
-        title: photoViews.map((view) => photoLabels[view]).join(" · "),
-        notes: ["同角度对照上次和本次照片。", ...(expectedAt ? [`预计复测 · ${expectedAt}`] : [])],
-      }],
-    },
+function buildDiagramBranches(
+  plan: DiagramPlan,
+  retestNodes?: RetestNode[],
+  retestSummary?: string,
+): DiagramBranch[] {
+  const directionSummary = plan.trainingDirections
+    .map((item) => item.title.trim())
+    .filter(Boolean)
+    .join(" → ") || "按阶段协同改善体态";
+
+  const directionEntries: BranchEntry[] = plan.trainingDirections.length
+    ? plan.trainingDirections.map(({ title, target, guidance }) => ({
+        heading: title,
+        details: [target ? `改善目标：${target}` : "", guidance].filter(Boolean),
+      }))
+    : [{ heading: "按阶段协同改善体态", details: ["结合评估观察循序建立体态对称与控制。"] }];
+
+  const nutritionSummary = plan.nutrition
+    ? [
+        plan.nutrition.meals.map((meal) => meal.label.trim()).filter(Boolean).join(" / "),
+        plan.nutrition.trainingDay || plan.nutrition.basis,
+      ].filter(Boolean).join(" · ")
+    : "暂无饮食建议";
+
+  const nutritionEntries: BranchEntry[] = plan.nutrition
+    ? [
+        ...plan.nutrition.meals.map(({ label, suggestion, alternative }) => ({
+          heading: label,
+          details: [suggestion, alternative ? `替换建议：${alternative}` : ""].filter(Boolean),
+        })),
+        ...(plan.nutrition.trainingDay ? [{ heading: "训练日配合", details: [plan.nutrition.trainingDay] }] : []),
+      ]
+    : [{ heading: "暂无饮食建议", details: ["当前版本未附加饮食搭配说明。"] }];
+
+  const recoverySummary = plan.recovery
+    ? [
+        plan.recovery.steps.map((step) => step.label.trim()).filter(Boolean).join(" · "),
+        plan.recovery.review || plan.recovery.basis,
+      ].filter(Boolean).join(" · ")
+    : "暂无睡眠与恢复建议";
+
+  const recoveryEntries: BranchEntry[] = plan.recovery
+    ? [
+        ...plan.recovery.steps.map(({ label, action }) => ({
+          heading: label,
+          details: [action],
+        })),
+        ...(plan.recovery.review ? [{ heading: "阶段末回顾", details: [plan.recovery.review] }] : []),
+      ]
+    : [{ heading: "暂无睡眠与恢复建议", details: ["当前版本未附加睡眠与恢复说明。"] }];
+
+  const retestText = retestNodes?.length
+    ? retestNodes.map((node) => node.title).join(" / ")
+    : retestSummary || (plan.expectedAt ? `预计 ${plan.expectedAt} 同机位复测对比` : "正/背/侧三视角同机位拍照对比");
+
+  const retestEntries: BranchEntry[] = retestNodes?.length
+    ? retestNodes.map((node) => ({
+        heading: node.badge ? `${node.title}（${node.badge}）` : node.title,
+        details: [node.detail],
+      }))
+    : [{
+        heading: photoViews.map((view) => photoLabels[view]).join(" · "),
+        details: [
+          "同机位复拍三视角照片，对照上次与本次进展。",
+          retestSummary || (plan.expectedAt ? `预计复测日期：${plan.expectedAt}` : ""),
+        ].filter(Boolean),
+      }];
+
+  return [
+    { tone: "primary", title: "1. 体态矫正主线", summary: directionSummary, entries: directionEntries },
+    { tone: "secondary", title: "2. 饮食与配合", summary: nutritionSummary, entries: nutritionEntries },
+    { tone: "tertiary", title: "3. 睡眠与习惯", summary: recoverySummary, entries: recoveryEntries },
+    { tone: "success", title: "4. 复测与闭环", summary: retestText, entries: retestEntries },
   ];
-  if (nutrition) {
-    const cards = nutrition.meals.map(({ label, suggestion, alternative }) => ({
-      title: label,
-      notes: [suggestion, alternative ? `替换建议 · ${alternative}` : ""],
-    }));
-    if (nutrition.trainingDay) cards.push({ title: "训练日", notes: [nutrition.trainingDay] });
-    if (cards.length) branches.push({ color: "nutrition", title: "饮食计划", cards });
-  }
-  if (recovery) {
-    const cards = recovery.steps.map(({ label, action }) => ({ title: label, notes: [action] }));
-    if (recovery.review) cards.push({ title: "阶段末回顾", notes: [recovery.review] });
-    if (cards.length) branches.push({ color: "recovery", title: "睡眠与恢复", cards });
-  }
-  return branches;
 }
 
-function layoutColumn(branches: Branch[], x: number, width: number, top: number) {
-  let y = top;
-  const boxes = branches.map((branch): BranchBox => {
-    const headY = y;
-    y += 48;
-    const cards = branch.cards.map((card): CardBox => {
-      const title = wrapText(card.title, width - 56, 17, 3);
-      const notes = card.notes.map((note) => wrapText(note, width - 56, 15, 4)).filter((lines) => lines.length > 0);
-      const height = 22 + title.length * 22
-        + notes.reduce((total, lines) => total + lines.length * 20 + 4, 0);
-      const box = { title, notes, y, height };
-      y += height + 9;
-      return box;
-    });
-    y += 9;
-    return { color: branch.color, title: branch.title, y: headY, cards };
+function measureCard(branch: DiagramBranch, cardWidth: number): Omit<CardBox, "x" | "y" | "height"> {
+  const innerWidth = cardWidth - 36;
+  let offsetY = 58;
+  const entries = branch.entries.map((entry): WrappedEntry => {
+    const heading = wrapText(entry.heading, innerWidth, 14, 3);
+    const details = entry.details
+      .map((line) => wrapText(line, innerWidth, 13, 6))
+      .filter((lines) => lines.length > 0);
+    const entryHeight = heading.length * 20 + details.reduce((sum, lines) => sum + lines.length * 19 + 2, 0);
+    const wrapped: WrappedEntry = { heading, details, y: offsetY, height: entryHeight };
+    offsetY += entryHeight + 10;
+    return wrapped;
   });
-  return { x, width, boxes, bottom: y };
+  return {
+    tone: branch.tone,
+    title: branch.title,
+    width: cardWidth,
+    naturalHeight: Math.max(108, offsetY + 8),
+    entries,
+  };
 }
 
-function layoutMap(plan: DiagramPlan, wide: boolean, overview = false) {
-  const branches = planBranches(plan).map((branch) => overview ? {
-    ...branch,
-    cards: branch.cards.length ? [{
-      title: branch.cards.slice(0, 3).map(({ title }) => title).join(" · "),
-      notes: branch.cards.length > 3 ? [`共 ${branch.cards.length} 项`] : [],
-    }] : [],
-  } : branch);
-  const width = wide ? 916 : overview ? 320 : 384;
-  const center = width / 2;
-  const rootWidth = wide ? 368 : width - 42;
-  const goals = wrapText(plan.goals.join(" · "), rootWidth - 32, 15, 2);
-  const rootHeight = 56 + goals.length * 20;
-  const top = 20 + rootHeight + 36;
-  const candidates = branches.slice(1).map((_, index) => {
-    const split = index + 1;
-    const left = layoutColumn(branches.slice(0, split), 22, 476, top);
-    const right = layoutColumn(branches.slice(split), 522, 372, top);
-    return { columns: [left, right], height: Math.max(left.bottom, right.bottom) };
-  }).sort((a, b) => a.height - b.height);
-  const groups = wide ? candidates[0].columns : [layoutColumn(branches, 20, width - 40, top)];
-  return { width, height: Math.max(...groups.map(({ bottom }) => bottom)), center, rootWidth, rootHeight, goals, groups };
-}
+function layoutMap(branches: DiagramBranch[], goalsText: string, wide: boolean): DiagramLayout {
+  if (wide) {
+    const width = 1100;
+    const rootW = 204;
+    const rootX = 28;
+    const goals = wrapText(goalsText, rootW - 32, 13.5, 4);
+    const rootH = Math.max(176, 100 + goals.length * 20);
 
-type DiagramLayout = ReturnType<typeof layoutMap>;
+    const cardW = 394;
+    const colX0 = 270;
+    const colX1 = 684;
+
+    const measured = branches.map((branch) => measureCard(branch, cardW));
+    const row1Height = Math.max(measured[0].naturalHeight, measured[1].naturalHeight);
+    const row2Height = Math.max(measured[2].naturalHeight, measured[3].naturalHeight);
+
+    const row1Y = 24;
+    const row2Y = row1Y + row1Height + 16;
+    const height = Math.max(row2Y + row2Height + 24, rootH + 48);
+    const rootY = Math.round((height - rootH) / 2);
+
+    const cards: CardBox[] = [
+      { ...measured[0], x: colX0, y: row1Y, height: row1Height },
+      { ...measured[1], x: colX1, y: row1Y, height: row1Height },
+      { ...measured[2], x: colX0, y: row2Y, height: row2Height },
+      { ...measured[3], x: colX1, y: row2Y, height: row2Height },
+    ];
+
+    return {
+      wide: true,
+      width,
+      height,
+      root: { x: rootX, y: rootY, width: rootW, height: rootH, goals },
+      cards,
+    };
+  }
+
+  const width = 384;
+  const rootX = 16;
+  const rootY = 16;
+  const rootW = 352;
+  const goals = wrapText(goalsText, rootW - 36, 13.5, 4);
+  const rootH = 92 + goals.length * 20;
+
+  let y = rootY + rootH + 20;
+  const cardX = 32;
+  const cardW = width - cardX - 16;
+  const cards: CardBox[] = branches.map((branch) => {
+    const measured = measureCard(branch, cardW);
+    const box: CardBox = {
+      ...measured,
+      x: cardX,
+      y,
+      height: measured.naturalHeight,
+    };
+    y += measured.naturalHeight + 12;
+    return box;
+  });
+
+  return {
+    wide: false,
+    width,
+    height: y + 8,
+    root: { x: rootX, y: rootY, width: rootW, height: rootH, goals },
+    cards,
+  };
+}
 
 function TextLines({
   x, y, lines, size, lineHeight, color, weight = 500, centered = false,
@@ -152,8 +274,13 @@ function TextLines({
 }
 
 function MindMap({ map, svgRef }: { map: DiagramLayout; svgRef?: Ref<SVGSVGElement> }) {
-  const { width, height, center, rootWidth, rootHeight, goals, groups } = map;
-  const joinY = 20 + rootHeight + 18;
+  const clipPrefix = useId().replace(/:/gu, "");
+  const { wide, width, height, root, cards } = map;
+  const rootCenterX = root.x + root.width / 2;
+  const rootRightX = root.x + root.width;
+  const rootCenterY = root.y + root.height / 2;
+  const iconCenterY = root.y + 34;
+
   return (
     <svg
       ref={svgRef}
@@ -166,62 +293,107 @@ function MindMap({ map, svgRef }: { map: DiagramLayout; svgRef?: Ref<SVGSVGEleme
       fontFamily={FONT}
       className={styles.graphic}
     >
-      <rect width={width} height={height} fill={PAPER} />
-      {groups.map(({ x, width, boxes }) => (
-        <g key={x}>
-          <path
-            d={`M ${center} ${20 + rootHeight} C ${center} ${joinY + 6} ${x} ${joinY - 7} ${x} ${joinY + 11} V ${boxes[boxes.length - 1].y + 18}`}
-            fill="none"
-            stroke="#a2b4a6"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          {boxes.map((branch) => <MapBranch key={branch.color} branch={branch} x={x} width={width} />)}
-        </g>
-      ))}
-      <rect x={center - rootWidth / 2} y={20} width={rootWidth} height={rootHeight} rx="11" fill="#14362e" />
-      <g fontFamily={DISPLAY_FONT}>
-        <TextLines x={center} y={54} lines={["阶段行动建议"]} size={23} lineHeight={26} color={CARD} weight={680} centered />
-      </g>
-      <TextLines x={center} y={79} lines={goals} size={15} lineHeight={20} color="#d9ea9b" centered />
-    </svg>
-  );
-}
+      <defs>
+        {cards.map((card) => (
+          <clipPath key={card.tone} id={`${clipPrefix}-${card.tone}`}>
+            <rect x={card.x} y={card.y} width={card.width} height={card.height} rx="12" />
+          </clipPath>
+        ))}
+      </defs>
 
-function MapBranch({ branch, x, width }: { branch: BranchBox; x: number; width: number }) {
-  const color = COLORS[branch.color];
-  const cardX = x + 28;
-  const cardWidth = width - 28;
-  return (
-    <g>
-      <path d={`M ${x} ${branch.y + 18} H ${x + 12}`} stroke={color.line} strokeWidth="2.5" strokeLinecap="round" />
-      <circle cx={x} cy={branch.y + 18} r="4" fill={color.ink} />
-      <rect x={x + 12} y={branch.y} width={width - 12} height="36" rx="8" fill={color.tint} stroke={color.border} />
-      <rect x={x + 22} y={branch.y + 10} width="3" height="16" rx="1.5" fill={color.line} />
-      <TextLines x={x + 32} y={branch.y + 24} lines={[branch.title]} size={17} lineHeight={22} color={color.ink} weight={700} />
-      {branch.cards.length > 0 && (
-        <path
-          d={`M ${x + 18} ${branch.y + 36} V ${branch.cards[branch.cards.length - 1].y + 22}`}
-          stroke={color.line}
-          strokeWidth="2"
-        />
+      <rect width={width} height={height} fill={PAPER} />
+      <rect
+        x={wide ? 12 : 8}
+        y={wide ? 10 : 8}
+        width={width - (wide ? 24 : 16)}
+        height={height - (wide ? 20 : 16)}
+        rx="16"
+        fill={BOARD}
+        stroke={BORDER}
+      />
+
+      {wide ? (
+        <g fill="none" stroke="#cbd5e1" strokeWidth="2" strokeLinecap="round">
+          <path d={`M ${rootRightX} ${rootCenterY} C ${rootRightX + 20} ${rootCenterY} ${cards[0].x - 20} ${cards[0].y + 28} ${cards[0].x} ${cards[0].y + 28}`} />
+          <path d={`M ${rootRightX} ${rootCenterY} C ${rootRightX + 20} ${rootCenterY} ${cards[2].x - 20} ${cards[2].y + 28} ${cards[2].x} ${cards[2].y + 28}`} />
+          <path d={`M ${cards[0].x + cards[0].width} ${cards[0].y + 28} H ${cards[1].x}`} />
+          <path d={`M ${cards[2].x + cards[2].width} ${cards[2].y + 28} H ${cards[3].x}`} />
+        </g>
+      ) : (
+        <g fill="none" stroke="#cbd5e1" strokeWidth="2" strokeLinecap="round">
+          <path d={`M 22 ${root.y + root.height} V ${cards[cards.length - 1].y + 26}`} />
+          {cards.map((card) => (
+            <path key={card.tone} d={`M 22 ${card.y + 26} H ${card.x}`} />
+          ))}
+        </g>
       )}
-      {branch.cards.map((card) => {
-        let contentY = card.y + 12 + card.title.length * 22;
+
+      {/* Root Node */}
+      <rect x={root.x} y={root.y} width={root.width} height={root.height} rx="14" fill="#4338ca" />
+      <g fill="none" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx={rootCenterX - 7} cy={iconCenterY - 6} r="2.5" />
+        <circle cx={rootCenterX + 7} cy={iconCenterY - 6} r="2.5" />
+        <circle cx={rootCenterX - 7} cy={iconCenterY + 6} r="2.5" />
+        <circle cx={rootCenterX + 7} cy={iconCenterY + 6} r="2.5" />
+        <path d={`M ${rootCenterX - 4.5} ${iconCenterY - 6} H ${rootCenterX + 4.5} M ${rootCenterX - 4.5} ${iconCenterY + 6} H ${rootCenterX + 4.5} M ${rootCenterX} ${iconCenterY - 6} V ${iconCenterY + 6}`} />
+      </g>
+      <g fontFamily={DISPLAY_FONT}>
+        <TextLines x={rootCenterX} y={root.y + 66} lines={["体态改善总目标"]} size={17} lineHeight={22} color="#ffffff" weight={700} centered />
+      </g>
+      <TextLines x={rootCenterX} y={root.y + 92} lines={root.goals} size={13.5} lineHeight={20} color="#e0e7ff" centered />
+
+      {/* 4 Branch Cards */}
+      {cards.map((card) => {
+        const tone = TONES[card.tone];
+        const contentX = card.x + 18;
         return (
-          <g key={card.y}>
-            <path d={`M ${x + 18} ${card.y + 22} H ${cardX}`} stroke={color.line} strokeWidth="2" />
-            <rect x={cardX} y={card.y} width={cardWidth} height={card.height} rx="9" fill={CARD} stroke={color.border} />
-            <TextLines x={cardX + 13} y={card.y + 27} lines={card.title} size={17} lineHeight={22} color={color.ink} weight={730} />
-            {card.notes.map((lines) => {
-              const y = contentY;
-              contentY += lines.length * 20 + 4;
-              return <TextLines key={y} x={cardX + 13} y={y + 14} lines={lines} size={15} lineHeight={20} color="#35453d" />;
+          <g key={card.tone}>
+            <rect x={card.x} y={card.y} width={card.width} height={card.height} rx="12" fill={CARD} stroke={BORDER} />
+            <g clipPath={`url(#${clipPrefix}-${card.tone})`}>
+              <rect x={card.x} y={card.y} width="4.5" height={card.height} fill={tone.line} />
+            </g>
+            <circle cx={card.x} cy={card.y + (wide ? 28 : 26)} r="3.5" fill={tone.line} />
+            <g fontFamily={DISPLAY_FONT}>
+              <TextLines x={contentX} y={card.y + 28} lines={[card.title]} size={15} lineHeight={20} color={tone.ink} weight={700} />
+            </g>
+            <line x1={contentX} y1={card.y + 40} x2={card.x + card.width - 14} y2={card.y + 40} stroke="#f1f5f9" strokeWidth="1" />
+
+            {card.entries.map((entry, idx) => {
+              let detailY = card.y + entry.y + entry.heading.length * 20;
+              return (
+                <g key={idx}>
+                  <TextLines
+                    x={contentX}
+                    y={card.y + entry.y}
+                    lines={entry.heading}
+                    size={14}
+                    lineHeight={20}
+                    color="#0f172a"
+                    weight={700}
+                  />
+                  {entry.details.map((lines, dIdx) => {
+                    const currentY = detailY;
+                    detailY += lines.length * 19 + 2;
+                    return (
+                      <TextLines
+                        key={dIdx}
+                        x={contentX}
+                        y={currentY}
+                        lines={lines}
+                        size={13}
+                        lineHeight={19}
+                        color="#475569"
+                        weight={400}
+                      />
+                    );
+                  })}
+                </g>
+              );
             })}
           </g>
         );
       })}
-    </g>
+    </svg>
   );
 }
 
@@ -258,31 +430,28 @@ async function downloadPng(svg: SVGSVGElement, { width, height }: DiagramLayout)
   }
 }
 
-export function PlanDiagram({ plan, download = false }: { plan: DiagramPlan; download?: boolean }) {
-  const maps = useMemo(() => {
-    const wide = layoutMap(plan, true);
-    return {
-      wide,
-      narrow: layoutMap(plan, false),
-      widePreview: wide.height <= 760 ? wide : layoutMap(plan, true, true),
-      narrowPreview: layoutMap(plan, false, true),
-    };
-  }, [plan]);
-  const [widePreview, setWidePreview] = useState(false);
+export function PlanDiagram({ plan, download = false, retestNodes, retestSummary }: {
+  plan: DiagramPlan;
+  download?: boolean;
+  retestNodes?: RetestNode[];
+  retestSummary?: string;
+}) {
+  const branches = useMemo(
+    () => buildDiagramBranches(plan, retestNodes, retestSummary),
+    [plan, retestNodes, retestSummary],
+  );
+  const goalsText = plan.goals.join(" · ") || "体态协同改善";
+  const maps = useMemo(() => ({
+    wide: layoutMap(branches, goalsText, true),
+    narrow: layoutMap(branches, goalsText, false),
+  }), [branches, goalsText]);
+
   const [expanded, setExpanded] = useState<"wide" | "narrow">();
   const [zoom, setZoom] = useState(100);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
-  const preview = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const exportSvg = useRef<SVGSVGElement>(null);
-
-  useEffect(() => {
-    if (!preview.current) return;
-    const observer = new ResizeObserver(([entry]) => setWidePreview(entry.contentRect.width >= 700));
-    observer.observe(preview.current);
-    return () => observer.disconnect();
-  }, []);
 
   function openDiagram() {
     const availableWidth = window.innerWidth - 34;
@@ -308,21 +477,37 @@ export function PlanDiagram({ plan, download = false }: { plan: DiagramPlan; dow
   return (
     <figure className={styles.figure}>
       <figcaption className={styles.caption}>
-        <span>行动思维导图</span>
-        <div>
+        <div className={styles.titleWrap}>
+          <span className={styles.iconBox}><Network size={16} aria-hidden="true" /></span>
+          <h2>行动思维导图</h2>
+        </div>
+        <div className={styles.captionRight}>
+          <span className={styles.subtitle}>四维协同闭环执行</span>
           <button type="button" className={styles.button} aria-haspopup="dialog" onClick={openDiagram}>
-            <Maximize2 size={16} aria-hidden="true" />查看大图
+            <Maximize2 size={15} aria-hidden="true" />查看大图
           </button>
           {download && (
             <button type="button" className={`${styles.button} ${styles.download}`} onClick={handleDownload} disabled={exporting}>
-              <Download size={16} aria-hidden="true" />{exporting ? "正在导出" : "下载 PNG"}
+              <Download size={15} aria-hidden="true" />{exporting ? "正在导出" : "下载 PNG"}
             </button>
           )}
         </div>
       </figcaption>
 
-      <div ref={preview} className={styles.preview}>
-        <MindMap map={widePreview ? maps.widePreview : maps.narrowPreview} />
+      <div className={styles.visualGrid} role="img" aria-label={GRAPH_LABEL}>
+        <div className={styles.rootNode}>
+          <Waypoints size={22} aria-hidden="true" />
+          <strong>体态改善总目标</strong>
+          <span>{goalsText}</span>
+        </div>
+        <div className={styles.branchGrid}>
+          {branches.map((branch) => (
+            <div key={branch.title} className={styles.branchCard} data-tone={branch.tone}>
+              <strong>{branch.title}</strong>
+              <p>{branch.summary}</p>
+            </div>
+          ))}
+        </div>
       </div>
       {exportError && <p className={styles.error} role="alert">暂时无法导出 PNG，请重试。</p>}
       {download && <div hidden><MindMap map={maps.wide} svgRef={exportSvg} /></div>}

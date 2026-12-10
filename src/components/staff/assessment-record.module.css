@@ -1,31 +1,34 @@
 .sectionBody { display: grid; min-width: 0; gap: 0.75rem; padding: var(--panel-pad); }
-.helper { max-width: 75ch; color: var(--muted, #52645b); font-size: 0.875rem; line-height: 1.6; }
+.helper { max-width: 75ch; color: var(--muted, var(--muted)); font-size: 0.875rem; line-height: 1.6; }
 .publication { container: assessment-publish / inline-size; }
 .publicationGrid, .publishEvidence { display: grid; min-width: 0; align-items: start; gap: 0.75rem; }
 .scopeChoices, .publishGroup {
   min-width: 0;
-  padding: 0.25rem 0.75rem 0.375rem;
-  border: 1px solid var(--line);
-  border-radius: 0.625rem;
-  background: #f7faf6;
+  padding: 0.375rem 0.875rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: rgb(241 245 249 / 0.7);
 }
-.publishGroup legend { color: #005039; }
-.formActions { display: flex; justify-content: flex-end; border-block-start: 1px solid var(--line); padding-block-start: 0.75rem; }
+/* 精修版：分组标题放在浅底卡片内部，而不是压在边框线上 */
+.publishGroup legend { float: inline-start; width: 100%; padding: 0.5rem 0 0.25rem; color: var(--muted); font-size: 0.8125rem; font-weight: var(--weight-medium); }
+.publishGroup legend + * { clear: both; }
+.scopeChoices label + label, .publishGroup label + label { border-color: var(--divider); }
+.formActions { display: flex; justify-content: flex-end; border-block-start: 1px solid var(--divider); padding-block-start: 0.75rem; }
 
 .comparison { container: assessment-comparison / inline-size; }
 .compareControls, .choiceGroup { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.choiceGroup { padding: 0.2rem; border: 1px solid var(--line); border-radius: 0.5rem; background: #f7faf6; }
-.choiceGroup button { min-height: 2.75rem; border-radius: 0.375rem; padding-inline: 0.7rem; color: #3f4943; font-size: 0.8125rem; font-weight: 700; }
-.choiceGroup button:hover { background: #e6f4ec; }
-.choiceGroup button[aria-pressed="true"] { background: #005039; color: #fff; }
+.choiceGroup { padding: 0.2rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); }
+.choiceGroup button { min-height: 2.75rem; border-radius: 0.375rem; padding-inline: 0.7rem; color: var(--muted); font-size: 0.8125rem; font-weight: var(--weight-medium); }
+.choiceGroup button:hover { background: var(--secondary-soft); }
+.choiceGroup button[aria-pressed="true"] { background: var(--primary); color: #fff; }
 .comparisonPair { display: grid; gap: 0.75rem; }
 .comparisonPair figure {
   display: none;
   min-width: 0;
   padding: 0.5rem;
   border: 1px solid var(--line);
-  border-radius: 0.625rem;
-  background: #f7faf6;
+  border-radius: var(--radius-sm);
+  background: var(--paper);
 }
 .comparisonPair figure[data-selected] { display: grid; }
 .comparisonPair figcaption {
@@ -34,10 +37,10 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.2rem 0.25rem 0.5rem;
-  color: #3f4943;
+  color: var(--muted);
   font-size: 0.8125rem;
 }
-.comparisonPair figcaption strong { color: #005039; }
+.comparisonPair figcaption strong { color: var(--primary); }
 .photoFrame {
   position: relative;
   display: grid;
@@ -47,10 +50,10 @@
   aspect-ratio: 3 / 4;
   place-items: center;
   overflow: hidden;
-  border-radius: 0.5rem;
-  background: #ebefea;
+  border-radius: var(--radius-sm);
+  background: var(--line);
 }
-.photoPlaceholder { display: grid; justify-items: center; gap: 0.25rem; color: #52645b; font-size: 0.75rem; text-align: center; }
+.photoPlaceholder { display: grid; justify-items: center; gap: 0.25rem; color: var(--outline); font-size: 0.75rem; text-align: center; }
 
 @container assessment-comparison (min-width: 36rem) {
   .periodChoices { display: none; }

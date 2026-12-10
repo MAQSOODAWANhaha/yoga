@@ -151,10 +151,10 @@ function ServicePanel({
               <div className="flex flex-wrap items-center gap-2">
                 <Status tone={inspection.result.connected ? "green" : "warm"}>连接{inspection.result.connected ? "通过" : "失败"}</Status>
                 <Status tone={inspection.result.available ? "green" : "warm"}>功能{!inspection.result.connected ? "未执行" : inspection.result.available ? "通过" : "失败"}</Status>
-                <span className="tabular-nums text-[#566158]">{inspection.result.elapsedMs} ms</span>
+                <span className="tabular-nums text-muted">{inspection.result.elapsedMs} ms</span>
               </div>
-              <p className="text-[#566158]">{inspection.result.message}</p>
-              <time className="text-xs text-[#566158]" dateTime={inspection.when.toISOString()}>{inspection.when.toLocaleString("zh-CN")}</time>
+              <p className="text-muted">{inspection.result.message}</p>
+              <time className="text-xs text-muted" dateTime={inspection.when.toISOString()}>{inspection.when.toLocaleString("zh-CN")}</time>
             </div>
           )}
         </div>
@@ -181,7 +181,28 @@ export default function SettingsPage() {
     <>
       <PageHeading title="后台服务配置" detail="已保存的后台设置优先。清除某项覆盖后，使用部署环境提供的值。" />
       <Feedback message={error} />
-      {!settings && !error && <p role="status" className="text-sm text-[#566158]">正在读取配置…</p>}
+      {!settings && !error && (
+        <div className="grid items-start gap-5" role="status" aria-label="正在读取配置">
+          <div className="grid gap-4 rounded-[var(--radius-md)] border border-line bg-white p-6">
+            <p className="text-sm text-muted">正在读取 OpenAI Responses API 配置…</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 rounded-xl bg-surface-muted" />
+            </div>
+          </div>
+          <div className="grid gap-4 rounded-[var(--radius-md)] border border-line bg-white p-6">
+            <p className="text-sm text-muted">正在读取 RustFS 配置…</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 rounded-xl bg-surface-muted" />
+            </div>
+          </div>
+        </div>
+      )}
       {settings && (
         <div className="grid items-start gap-5">
           {services.map((service) => <ServicePanel key={service.id} service={service} settings={settings} onSaved={setSettings} />)}

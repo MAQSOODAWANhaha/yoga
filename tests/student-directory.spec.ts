@@ -56,11 +56,41 @@ test("student directory preserves roles and adapts the table to mobile cards", a
       const page = await context.newPage();
       await page.goto("/workspace");
       await expect(page.getByRole("heading", { name: "学生档案列表", exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "新建会员评估", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "新建会员评估", exact: true });
-      await dialog.getByLabel("会员姓名", { exact: true }).fill(activeName);
-      await dialog.getByLabel("联系手机号（选填）", { exact: true }).fill(phone);
-      await dialog.getByRole("button", { name: "开始录入", exact: true }).click();
+      const desktopNav = page.getByRole("navigation", { name: "主导航" });
+      const initialHeaderRect = await page.evaluate(() => {
+        const header = document.querySelector("header")!;
+        (window as unknown as { __workspaceHeader?: Element }).__workspaceHeader = header;
+        const rect = header.getBoundingClientRect();
+        return { x: rect.x, width: rect.width };
+      });
+      await desktopNav.getByRole("link", { name: "体态评估", exact: true }).click();
+      await expect(page).toHaveURL(/\/workspace\/assessment\/new$/);
+      await expect(page.getByRole("heading", { name: "会员身体信息", exact: true })).toBeVisible();
+      expect(await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const rect = header?.getBoundingClientRect();
+        return {
+          sameNode: header === (window as unknown as { __workspaceHeader?: Element }).__workspaceHeader,
+          x: rect?.x,
+          width: rect?.width,
+        };
+      })).toEqual({ sameNode: true, x: initialHeaderRect.x, width: initialHeaderRect.width });
+      await desktopNav.getByRole("link", { name: "学生档案", exact: true }).click();
+      await expect(page).toHaveURL(/\/workspace$/);
+      expect(await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const rect = header?.getBoundingClientRect();
+        return {
+          sameNode: header === (window as unknown as { __workspaceHeader?: Element }).__workspaceHeader,
+          x: rect?.x,
+          width: rect?.width,
+        };
+      })).toEqual({ sameNode: true, x: initialHeaderRect.x, width: initialHeaderRect.width });
+      await desktopNav.getByRole("link", { name: "体态评估", exact: true }).click();
+      await expect(page).toHaveURL(/\/workspace\/assessment\/new$/);
+      await page.getByLabel("会员姓名", { exact: true }).fill(activeName);
+      await page.getByLabel("联系手机号（选填）", { exact: true }).fill(phone);
+      await page.getByRole("button", { name: "保存资料", exact: true }).click();
       await expect(page).toHaveURL(/\/workspace\/students\/[\da-f-]+\/intake\/[\da-f-]+$/);
       await expect(page.getByRole("heading", { name: "会员身体信息", exact: true })).toBeVisible();
       await page.goto("/workspace");
@@ -126,9 +156,9 @@ test("student directory preserves roles and adapts the table to mobile cards", a
           const cards = [(await activeCard.boundingBox())!, (await archivedCard.boundingBox())!].sort((a, b) => a.y - b.y);
           expect(Math.abs(cards[0].x - cards[1].x)).toBeLessThan(2);
           expect(cards[1].y).toBeGreaterThanOrEqual(cards[0].y + cards[0].height);
-          await expect(mobileNavigation.getByRole("button", { name: "档案", exact: true })).toBeVisible();
-          await expect(mobileNavigation.getByRole("button", { name: "评估", exact: true })).toBeVisible();
-          await expect(mobileNavigation.getByRole("button", { name: "我的", exact: true })).toBeVisible();
+          await expect(mobileNavigation.getByRole("link", { name: "学生档案", exact: true })).toBeVisible();
+          await expect(mobileNavigation.getByRole("link", { name: "体态评估", exact: true })).toBeVisible();
+          await expect(page.getByRole("button", { name: "我的", exact: true })).toBeVisible();
         }
         if (process.env.YOGA_CAPTURE_LAYOUT === "1") {
           await page.evaluate(async () => {
@@ -143,12 +173,15 @@ test("student directory preserves roles and adapts the table to mobile cards", a
       }
 
       await page.setViewportSize({ width: 390, height: 956 });
-      await mobileNavigation.getByRole("button", { name: "评估", exact: true }).click({ timeout: 10_000 });
+      await mobileNavigation.getByRole("link", { name: "体态评估", exact: true }).click({ timeout: 10_000 });
+      await expect(page).toHaveURL(/\/workspace\/assessment\/new$/);
+      await page.goto("/workspace");
+      await filters.getByRole("button", { name: /待采/ }).click();
       await expect(activeCard).toBeVisible();
       await expect(archivedCard).toHaveCount(0);
-      await mobileNavigation.getByRole("button", { name: "档案", exact: true }).click({ timeout: 10_000 });
+      await mobileNavigation.getByRole("link", { name: "学生档案", exact: true }).click({ timeout: 10_000 });
       await expect(archivedCard).toBeVisible();
-      await mobileNavigation.getByRole("button", { name: "我的", exact: true }).click({ timeout: 10_000 });
+      await page.getByRole("button", { name: "我的", exact: true }).click({ timeout: 10_000 });
       const account = page.getByRole("dialog", { name: "我的", exact: true });
       await expect(account.getByText(`目录教练 ${stamp}`, { exact: true })).toBeVisible();
       await expect(account.getByRole("link", { name: "服务配置", exact: true })).toHaveCount(0);

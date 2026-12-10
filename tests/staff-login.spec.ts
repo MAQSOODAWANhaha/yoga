@@ -63,9 +63,6 @@ test("responsive staff login authenticates by alias and remembers only on reques
     for (const { width, height } of [{ width: 1280, height: 1024 }, { width: 768, height: 1024 }, { width: 390, height: 884 }, { width: 320, height: 760 }]) {
       await page.setViewportSize({ width, height });
       await expect(page.getByText("请使用门店教练账号或绑定手机号登录", { exact: true })).toBeVisible();
-      if (width <= 390) {
-        await expect(page.getByText("融合三视角站姿采集与 AI 体态链路分析，让每一次体态评估与周期规划都有据可依。", { exact: true })).toBeVisible();
-      }
       await expect(fields.identifier).toBeVisible();
       await expect(fields.password).toBeVisible();
       await expect(fields.remember).toBeVisible();

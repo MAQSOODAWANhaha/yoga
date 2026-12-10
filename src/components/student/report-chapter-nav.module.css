@@ -1,0 +1,43 @@
+/* 报告吸顶横向章节标签栏（精修版）：桌面与手机共用 */
+.bar {
+  position: sticky;
+  z-index: 9;
+  top: var(--chapter-nav-top, 0px);
+  margin-inline: calc(var(--report-gutter, 1rem) * -1);
+  border-block-end: 1px solid var(--hairline);
+  background: rgb(255 255 255 / 0.95);
+  backdrop-filter: blur(8px);
+}
+
+.scroller {
+  display: flex;
+  gap: 0.375rem;
+  overflow-x: auto;
+  padding: 0.375rem var(--report-gutter, 1rem);
+  scrollbar-width: none;
+  /* 两端淡出遮罩，提示还可以横向滑动 */
+  mask-image: linear-gradient(to right, transparent 0, #000 1rem, #000 calc(100% - 1rem), transparent 100%);
+}
+
+.scroller::-webkit-scrollbar { display: none; }
+
+.tab {
+  display: inline-flex;
+  flex: none;
+  min-height: 2.25rem;
+  align-items: center;
+  border-radius: var(--radius-pill);
+  padding: 0.25rem 0.875rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tab:hover { background: var(--surface-muted); color: var(--ink); }
+.tab[aria-current="true"] { background: var(--primary-soft); color: var(--primary); }
+
+@media (hover: none) {
+  .tab { min-height: 2.75rem; }
+}

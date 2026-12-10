@@ -93,22 +93,22 @@ export function SharePanel({
 
   return (
     <Panel title="学生分享" action={<Status tone={active ? "green" : "neutral"}>{active ? "已开通" : "未开通"}</Status>}>
-      <div className="grid min-w-0 gap-4 p-4 md:p-6">
-        <p className="max-w-[70ch] text-sm leading-6 text-[#52645b]">学生凭专属链接与访问码查看已发布的评估和方案，并可以留言。</p>
-        <div className={"grid min-w-0 items-start gap-4 " + (active && editable ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" : "max-w-2xl")}>
+      <div className="@container grid min-w-0 gap-4 p-4 md:p-6">
+        <p className="max-w-[70ch] text-sm leading-6 text-muted">学生凭专属链接与访问码查看已发布的评估和方案，并可以留言。</p>
+        <div className={"grid min-w-0 items-start gap-4 " + (active && editable ? "@2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" : "max-w-2xl")}>
           {active && (
-            <div className="grid min-w-0 gap-3 rounded-[10px] border border-[#d8ded4] bg-[#edf1e8] p-3.5 md:p-4">
-              <h3 className="flex items-center gap-2 text-sm font-semibold text-[#193f35]"><Link2 size={17} aria-hidden="true" />学生专属链接</h3>
+            <div className="grid min-w-0 gap-3 rounded-[var(--radius-md)] bg-surface-muted/70 p-4 md:p-5">
+              <h3 className="flex items-center gap-2 text-sm font-medium text-primary"><Link2 size={17} aria-hidden="true" />学生专属链接</h3>
               <dl className="grid gap-0.5 text-sm sm:flex sm:flex-wrap sm:gap-2">
-                <dt className="text-[#52645b]">有效期</dt>
-                <dd className="tabular-nums text-[#193f35]">{share.expiresAt ? new Date(share.expiresAt).toLocaleString("zh-CN") : "长期有效"}</dd>
+                <dt className="text-muted">有效期</dt>
+                <dd className="tabular-nums text-ink">{share.expiresAt ? new Date(share.expiresAt).toLocaleString("zh-CN") : "长期有效"}</dd>
               </dl>
               <div className="flex flex-wrap gap-2">
                 {editable && <Button kind="secondary" onClick={() => copy(new URL(path, window.location.origin).href, "已复制学生链接。")}><Copy size={15} aria-hidden="true" /> 复制学生链接</Button>}
                 <a href={path} target="_blank" rel="noreferrer" className={buttonClass("plain")}>打开学生页面 <ExternalLink size={15} aria-hidden="true" /></a>
               </div>
               {editable && issuedCode && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-[#d8ded4] pt-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2 border-t border-[var(--divider)] pt-2 text-sm">
                   <span>本次访问码 <strong className="tabular-nums">{issuedCode}</strong></span>
                   <Button kind="plain" onClick={() => copy(issuedCode, "已复制访问码。")}>复制访问码</Button>
                 </div>
@@ -116,7 +116,7 @@ export function SharePanel({
             </div>
           )}
           {editable && (
-            <form onSubmit={save} className="grid min-w-0 gap-3.5 rounded-[10px] border border-[#d8ded4] bg-[#fbfaf4] p-3.5 md:p-4">
+            <form onSubmit={save} className="grid min-w-0 gap-3.5 rounded-[var(--radius-md)] bg-surface-muted/40 p-4 md:p-5">
               <div className="grid min-w-0 gap-2">
                 <Field label={active ? "设置新的访问码" : "访问码"} hint="使用 6–12 位数字。保存新访问码后，学生需重新验证。">
                   <Input
@@ -132,20 +132,47 @@ export function SharePanel({
                 </Field>
                 <div><Button kind="secondary" onClick={fillCode}><RotateCcw size={15} aria-hidden="true" /> 生成访问码</Button></div>
               </div>
-              <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-                <input className="size-4 shrink-0 accent-[#193f35]" type="checkbox" checked={limited} onChange={(event) => setLimited(event.target.checked)} />
-                指定到期时间
-              </label>
-              {limited && <Field label="到期时间"><Input type="datetime-local" required value={expiry} onChange={(event) => setExpiry(event.target.value)} /></Field>}
-              <div className="flex flex-wrap gap-2 border-t border-[#d8ded4] pt-3">
+              <div className="grid gap-2">
+                <span className="text-xs font-medium text-muted">链接有效期</span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={!limited}
+                    onClick={() => { setLimited(false); setExpiry(""); }}
+                    className={"rounded-full border px-3 py-1.5 text-xs font-medium transition-colors " + (!limited ? "border-transparent bg-primary-soft text-primary" : "border-[var(--field-border)] bg-white text-muted hover:bg-surface-muted")}
+                  >
+                    永久有效
+                  </button>
+                  {[7, 30].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() => {
+                        setLimited(true);
+                        const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+                        setExpiry(dateInput(target.toISOString()));
+                      }}
+                      className="rounded-full border border-[var(--field-border)] bg-white px-3 py-1.5 text-xs font-medium text-muted hover:bg-surface-muted"
+                    >
+                      {days} 天有效
+                    </button>
+                  ))}
+                </div>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
+                  <input className="size-4 shrink-0 accent-primary" type="checkbox" checked={limited} onChange={(event) => setLimited(event.target.checked)} />
+                  指定到期时间
+                </label>
+                {limited && <Field label="到期时间"><Input type="datetime-local" required value={expiry} onChange={(event) => setExpiry(event.target.value)} /></Field>}
+              </div>
+              <div className="flex flex-wrap gap-2 border-t border-[var(--divider)] pt-3">
                 <Button type="submit" disabled={busy}>{busy ? "正在保存…" : active ? "更新学生分享" : "开通学生分享"}</Button>
                 {active && !confirm && <Button kind="plain" disabled={busy} onClick={() => setConfirm(true)}>撤销分享</Button>}
               </div>
             </form>
           )}
         </div>
-        {confirm && <div className="grid gap-2 rounded-md border border-[#e7cfc2] bg-[#f7ece4] p-3">
-          <p className="text-sm leading-6 text-[#874832]">撤销后，学生已有的访问会话将失效。</p>
+        {confirm && <div className="grid gap-2 rounded-[var(--radius-sm)] bg-warning-soft/70 p-3.5">
+          <p className="text-sm leading-6 text-on-warning-soft">撤销后，学生已有的访问会话将失效。</p>
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={revoke}>确认撤销</Button>
             <Button kind="plain" disabled={busy} onClick={() => setConfirm(false)}>取消</Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BookOpen, Leaf, LockKeyhole } from "lucide-react";
+import { Accessibility, ArrowRight, BookOpen, Link2Off, LockKeyhole } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { Comment } from "@/lib/contracts";
@@ -43,8 +43,11 @@ async function readShare(url: string, signal?: AbortSignal): Promise<Access> {
 function Header() {
   return (
     <header className={styles.accessBrand}>
-      <Leaf size={19} strokeWidth={1.6} aria-hidden="true" />
-      <span>瑜伽训练档案</span>
+      <span className={styles.accessMark}><Accessibility size={18} aria-hidden="true" /></span>
+      <div>
+        <strong>禅逸瑜伽</strong>
+        <span>会员体态评估报告专属通道</span>
+      </div>
     </header>
   );
 }
@@ -89,9 +92,9 @@ function CodeForm({
   return (
     <AccessCard>
       <header className={styles.accessHead}>
-        <LockKeyhole size={22} strokeWidth={1.6} aria-hidden="true" />
-        <h1>进入训练档案</h1>
-        <p>输入老师随链接发给你的访问码。</p>
+        <span className={styles.accessTag}><LockKeyhole size={14} aria-hidden="true" />隐私报告验证</span>
+        <h1>查看你的身体评估报告</h1>
+        <p>请输入老师随链接发给你的访问码。</p>
       </header>
       <form onSubmit={submit} className={styles.accessForm}>
         <label htmlFor="share-code">访问码</label>
@@ -112,13 +115,13 @@ function CodeForm({
           aria-invalid={Boolean(error)}
           aria-describedby={error ? "share-code-error" : undefined}
         />
-        {error && <p id="share-code-error" role="alert">{error}</p>}
+        {error && <p id="share-code-error" role="alert" className={styles.accessNotice} data-tone="error">{error}</p>}
         <button
           type="submit"
           disabled={pending || !code.trim()}
           className={styles.primaryButton}
         >
-          {pending ? "正在验证" : "查看训练档案"}
+          {pending ? "正在验证" : "查看身体评估报告"}
           <ArrowRight size={17} aria-hidden="true" />
         </button>
       </form>
@@ -212,11 +215,15 @@ export function StudentShare({ token }: { token: string }) {
       ) : (
         <AccessCard>
           <header className={styles.accessHead}>
-            <BookOpen size={24} strokeWidth={1.6} aria-hidden="true" />
+            <span className={styles.accessTag} data-tone={access.state === "unavailable" ? "warning" : access.state === "error" ? "error" : undefined}>
+              {access.state === "unavailable" ? <Link2Off size={14} aria-hidden="true" /> : <BookOpen size={14} aria-hidden="true" />}
+              {access.state === "unavailable" ? "已停止访问" : access.state === "error" ? "连接异常" : "专属报告"}
+            </span>
             <h1>
               {access.state === "loading" ? "正在打开训练档案" : access.state === "unavailable" ? "分享链接已失效" : "暂时无法打开档案"}
             </h1>
-            {access.state === "unavailable" && <p>请联系老师获取有效的分享链接。</p>}
+            {access.state === "unavailable" && <p className={styles.accessNotice} data-tone="warning">该分享链接已到期或被老师撤销，请联系老师获取有效的分享链接。</p>}
+            {access.state === "error" && <p className={styles.accessNotice} data-tone="error">网络或服务暂时不可用，请稍后重试。</p>}
             {access.state === "loading" && <p role="status">正在检查访问状态…</p>}
           </header>
           {access.state === "error" && (
