@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { and, eq, sql } from "drizzle-orm";
 import { fromDrizzle, PgBoss, type Job } from "pg-boss";
 import { db, type Transaction } from "@/server/db";
@@ -8,8 +7,7 @@ import {
   isEvaluationMock,
   ModelError,
 } from "@/server/model";
-import { generateSchedule, SCHEDULE_PROMPT_VERSION } from "@/server/schedule-model";
-import { assessmentTasks, assessments, plans, type ScheduleSnapshot } from "@/server/schema";
+import { assessmentTasks, assessments, plans } from "@/server/schema";
 import { getRuntimeSettings, SettingsError } from "@/server/settings";
 import { StorageError } from "@/server/storage";
 
@@ -109,79 +107,32 @@ async function saveAssessment(
   });
 }
 
-const scheduleChanged = "草案或评估已变化。请刷新后重新生成排课。";
-
-function matchesSchedule(
-  snapshot: ScheduleSnapshot,
-  plan: Pick<typeof plans.$inferSelect, "status" | "revision" | "content"> | undefined,
-  assessment: Pick<typeof assessments.$inferSelect, "latestTaskId" | "result"> | undefined,
-) {
-  return plan?.status === "draft" && plan.revision === snapshot.planRevision
-    && isDeepStrictEqual(plan.content.cycle, snapshot.plan.cycle)
-    && Boolean(assessment?.result) && assessment?.latestTaskId === snapshot.assessmentVersion;
-}
-
-async function ensureScheduleCurrent(task: TaskRecord, snapshot: ScheduleSnapshot) {
-  const [state] = await db.select({
-    plan: { status: plans.status, revision: plans.revision, content: plans.content },
-    assessment: { latestTaskId: assessments.latestTaskId, result: assessments.result },
-  }).from(plans).innerJoin(assessments, eq(plans.assessmentId, assessments.id))
-    .where(and(eq(plans.id, snapshot.planId), eq(assessments.id, task.assessmentId)));
-  if (!matchesSchedule(snapshot, state?.plan, state?.assessment)) throw new ModelError(scheduleChanged, false);
-}
-
-async function saveSchedule(
-  task: TaskRecord,
-  snapshot: ScheduleSnapshot,
-  generated: Awaited<ReturnType<typeof generateSchedule>>,
-) {
-  await db.transaction(async (tx) => {
-    const [assessment] = await tx.select().from(assessments)
-      .where(eq(assessments.id, task.assessmentId)).for("update");
-    const [plan] = await tx.select().from(plans)
-      .where(and(eq(plans.id, snapshot.planId), eq(plans.assessmentId, task.assessmentId))).for("update");
-    const current = matchesSchedule(snapshot, plan, assessment);
-    const [finished] = await tx.update(assessmentTasks).set({
-      status: current ? "succeeded" : "failed",
-      error: current ? null : scheduleChanged,
-      openaiRequestId: generated.requestId ?? null,
-      updatedAt: new Date(),
-    }).where(and(eq(assessmentTasks.id, task.id), eq(assessmentTasks.status, "running"))).returning();
-    if (finished && current && plan) {
-      await tx.update(plans).set({
-        content: { ...plan.content, schedule: generated.schedule },
-        revision: plan.revision + 1,
-      }).where(eq(plans.id, plan.id));
-    }
-  });
-}
-
 async function processEvaluation(job: EvaluationJob) {
   const task = await claimTask(job);
   if (!task) return;
   const { snapshot } = task;
-  const scheduling = snapshot.kind === "schedule";
+  if (snapshot.kind === "schedule") {
+    await db.update(assessmentTasks).set({
+      status: "failed",
+      error: "逐节排课功能已停用，请在报告页直接规划阶段周期。",
+      updatedAt: new Date(),
+    }).where(and(eq(assessmentTasks.id, task.id), eq(assessmentTasks.status, "running")));
+    return;
+  }
   try {
     const configuration = await getRuntimeSettings();
     await db.update(assessmentTasks).set({
       model: isEvaluationMock() ? "synthetic-local" : configuration.openai.model,
       configRevision: configuration.revision,
-      promptVersion: scheduling ? SCHEDULE_PROMPT_VERSION : EVALUATION_PROMPT_VERSION,
+      promptVersion: EVALUATION_PROMPT_VERSION,
       updatedAt: new Date(),
     }).where(and(eq(assessmentTasks.id, task.id), eq(assessmentTasks.status, "running")));
-    if (scheduling) {
-      await ensureScheduleCurrent(task, snapshot);
-      const generated = await generateSchedule(configuration.openai, snapshot, job.signal);
-      job.signal.throwIfAborted();
-      await saveSchedule(task, snapshot, generated);
-    } else {
-      const evaluated = await generateEvaluation(configuration.openai, snapshot, job.signal);
-      job.signal.throwIfAborted();
-      await saveAssessment(task, evaluated);
-    }
+    const evaluated = await generateEvaluation(configuration.openai, snapshot, job.signal);
+    job.signal.throwIfAborted();
+    await saveAssessment(task, evaluated);
   } catch (error) {
     const safeError = error instanceof ModelError || error instanceof StorageError || error instanceof SettingsError;
-    const message = safeError ? error.message : `本次${scheduling ? "排课" : "评估"}未完成，请检查服务后重新发起。`;
+    const message = safeError ? error.message : "本次评估未完成，请检查服务后重新发起。";
     const mayRetry = error instanceof ModelError && error.retryable && !job.signal.aborted
       && job.retryCount < retryLimit;
     await db.update(assessmentTasks)

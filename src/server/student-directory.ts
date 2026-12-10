@@ -1,11 +1,11 @@
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { bodyReportMetrics } from "@/lib/assessment-metrics";
 import type { AssessmentInput, AssessmentResult, StaffUser } from "@/lib/contracts";
 import type { StudentDirectoryEntry, StudentDirectoryStatus, StudentTrainingProgress } from "@/lib/student-directory";
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
 import { getStudent } from "./records";
-import { assessments, plans, students, trainingProgress, user } from "./schema";
+import { assessments, comments, plans, students, trainingProgress, user } from "./schema";
 
 const shanghaiDay = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
@@ -77,6 +77,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
   const records = await db.select({
     id: students.id,
     name: students.name,
+    teacherId: students.ownerId,
     createdAt: students.createdAt,
     teacherName: user.name,
     archivedAt: students.archivedAt,
@@ -87,7 +88,12 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
   if (!records.length) return [];
 
   const ids = records.map(({ id }) => id);
-  const [assessmentRows, planRows] = await Promise.all([directoryAssessments(ids), directoryPlans(db, ids)]);
+  const [assessmentRows, planRows, commentCountRows] = await Promise.all([
+    directoryAssessments(ids),
+    directoryPlans(db, ids),
+    db.select({ studentId: comments.studentId, total: count() }).from(comments).where(inArray(comments.studentId, ids)).groupBy(comments.studentId),
+  ]);
+  const commentsByStudent = new Map(commentCountRows.map((row) => [row.studentId, Number(row.total)]));
   const assessmentsByStudent = new Map<string, DirectoryAssessment[]>();
   for (const assessment of assessmentRows) {
     const group = assessmentsByStudent.get(assessment.studentId);
@@ -99,7 +105,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
     if (!activePlans.has(plan.studentId)) activePlans.set(plan.studentId, plan);
   }
   const today = shanghaiDay.format();
-  return records.map(({ id, name, teacherName, createdAt, archivedAt, phone }) => {
+  return records.map(({ id, name, teacherId, teacherName, createdAt, archivedAt, phone }) => {
     const history = assessmentsByStudent.get(id) ?? [];
     const baseline = history.find(({ kind }) => kind === "initial");
     const recent = history.find(({ completed }) => completed);
@@ -114,7 +120,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
       if (issues.size === 3) break;
     }
     return {
-      id, name, teacherName,
+      id, name, teacherId, teacherName,
       createdAt: createdAt.toISOString(),
       body: baseline?.body ? bodyReportMetrics(baseline.body) : null,
       ...maskedPhone(phone),
@@ -124,6 +130,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
       pendingAssessmentId: followUp?.id ?? (baseline && !baseline.completed ? baseline.id : null),
       planId: plan?.id ?? null,
       progress,
+      commentCount: commentsByStudent.get(id) ?? 0,
     };
   });
 }
@@ -134,13 +141,14 @@ async function lockStudent(tx: Transaction, id: string) {
   return student;
 }
 
-export async function updateStudentProgress(actor: StaffUser, studentId: string, input: StudentTrainingProgress & { planId: string }) {
+export async function updateStudentProgress(actor: StaffUser, studentId: string, input: { planId: string; total: number; completed?: number }) {
   await getStudent(actor, studentId, true);
   return db.transaction(async (tx) => {
     await lockStudent(tx, studentId);
     const [plan] = await directoryPlans(tx, [studentId]).limit(1);
     if (!plan || plan.id !== input.planId) fail(409, "当前训练方案已变化，请刷新档案后重试");
-    const { completed, total } = input;
+    const total = input.total;
+    const completed = Math.min(input.completed ?? plan.completed ?? 0, total);
     if (plan.total !== total || plan.completed !== completed) {
       await tx.insert(trainingProgress).values({ planId: plan.id, total, completed }).onConflictDoUpdate({
         target: trainingProgress.planId,

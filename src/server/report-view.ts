@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { bodyReportMetrics } from "@/lib/assessment-metrics";
+import { assessmentReportMetrics } from "@/lib/assessment-metrics";
 import { photoViews, planSchema, type Photo, type Publication } from "@/lib/contracts";
-import type { ReportAssessment, ReportPhotoComparison, ReportPlan, ShareView } from "@/lib/report-contracts";
+import type { ReportAssessment, ReportMetricsComparison, ReportPhotoComparison, ReportPlan, ShareView } from "@/lib/report-contracts";
 import { cycleLessonBounds, trainingCycleTimeline } from "@/lib/training-cycle";
 import { db } from "./db";
 import { latestPhotos, previousCompletedAssessment } from "./records";
@@ -29,9 +29,10 @@ function projectAssessment(assessment: AssessmentRow, scope: Publication, photoR
     kind,
     stage,
     createdAt: createdAt.toISOString(),
-    metrics: scope.metrics && kind === "initial" ? bodyReportMetrics(data) : undefined,
+    metrics: scope.metrics ? assessmentReportMetrics(kind, data) : undefined,
     summary: {
       text: scope.summary,
+      grade: details?.grade,
       status: details?.status,
       priority: details?.priority,
       dailyImpact: details?.dailyImpact,
@@ -40,8 +41,8 @@ function projectAssessment(assessment: AssessmentRow, scope: Publication, photoR
     findings: (scope.observations ?? []).flatMap((index) => {
       const finding = result?.observations[index];
       if (!finding) return [];
-      const { title, text, view, evidence, comparable, impact, source } = finding;
-      return [{ title, text, view, evidence, comparable, impact, source }];
+      const { title, text, view, evidence, comparable, impact, source, severity } = finding;
+      return [{ title, text, view, evidence, comparable, impact, source, severity: severity ?? null }];
     }),
     highlights: scope.highlights ? result?.highlights ?? [] : [],
     photos: latestPhotos(photoRows).filter((photo) => scope.photoViews.includes(photo.view))
@@ -49,6 +50,19 @@ function projectAssessment(assessment: AssessmentRow, scope: Publication, photoR
     photoComparisons: [],
     analysis: details ? { chain: details.chain, causes: details.causes, risks: details.risks } : undefined,
   };
+}
+
+/** 上次与本次都公开了身体数据时，给出体重、腰围和 BMI 的上次读数，供报告画对比条 */
+function compareMetrics(current: ReportAssessment, previous: ReportAssessment): ReportMetricsComparison | undefined {
+  if (!current.metrics || !previous.metrics) return undefined;
+  const comparison = {
+    previousKind: previous.kind,
+    previousDate: previous.createdAt,
+    weightKg: current.metrics.weightKg != null ? previous.metrics.weightKg : null,
+    waistCm: current.metrics.waistCm != null ? previous.metrics.waistCm : null,
+    bmi: current.metrics.bmi ? previous.metrics.bmi?.value ?? null : null,
+  };
+  return comparison.weightKg != null || comparison.waistCm != null || comparison.bmi != null ? comparison : undefined;
 }
 
 function pairPhotos(currentAssessment: ReportAssessment, previousAssessment: ReportAssessment): ReportPhotoComparison[] {
@@ -81,6 +95,7 @@ function projectPlan(plan: typeof plans.$inferSelect, plannedTotal: number | und
     publishedAt: publishedAt?.toISOString() ?? null,
     content: { goals, rationale, trainingDirections, expectedAt, nutrition, recovery, cycle, schedule },
     timeline: cycle ? trainingCycleTimeline(cycle, timelineTotal) : undefined,
+    plannedSessions: timelineTotal ?? null,
   };
 }
 
@@ -93,7 +108,7 @@ export async function loadReportView(studentId: string, access: { type: "share" 
     db.select().from(plans).where(and(eq(plans.studentId, studentId), preview ? undefined : eq(plans.status, "published")))
       .orderBy(desc(plans.stage), desc(plans.publishedAt), desc(plans.createdAt)),
     db.select().from(assessments).where(eq(assessments.studentId, studentId)).orderBy(desc(assessments.createdAt)),
-    preview ? [] : db.select().from(comments).where(eq(comments.studentId, studentId)).orderBy(comments.createdAt),
+    db.select().from(comments).where(eq(comments.studentId, studentId)).orderBy(comments.createdAt),
   ]);
   const planRows = savedPlans.flatMap((plan) => {
     const content = planSchema.safeParse(plan.content);
@@ -128,7 +143,12 @@ export async function loadReportView(studentId: string, access: { type: "share" 
     const previous = previousCompletedAssessment(record, assessmentRows);
     const visiblePrevious = previous && assessmentById.get(previous.id);
     if (!visiblePrevious) return current;
-    return { ...current, comparisonId: visiblePrevious.id, photoComparisons: pairPhotos(current, visiblePrevious) };
+    return {
+      ...current,
+      comparisonId: visiblePrevious.id,
+      photoComparisons: pairPhotos(current, visiblePrevious),
+      metricsComparison: compareMetrics(current, visiblePrevious),
+    };
   });
   const planIds = new Set(planRows.map(({ id }) => id));
   const planTotals = new Map(progressRows.map(({ planId, total }) => [planId, total]));

@@ -24,6 +24,9 @@ export const assessmentInputSchema = z.object({
   heightCm: z.number().min(bounds.heightCm.min).max(bounds.heightCm.max).nullable(),
   weightKg: z.number().min(bounds.weightKg.min).max(bounds.weightKg.max).nullable(),
   waistCm: z.number().min(bounds.waistCm.min).max(bounds.waistCm.max).nullable().optional(),
+  /** 阶段复测时本次重新测量的体重与腰围（可选）；与沿用的档案身体信息分开保存，便于对比上次记录 */
+  reviewWeightKg: z.number().min(bounds.weightKg.min).max(bounds.weightKg.max).nullable().optional(),
+  reviewWaistCm: z.number().min(bounds.waistCm.min).max(bounds.waistCm.max).nullable().optional(),
   goals: goalsSchema,
   experience: optionalText,
   discomfort: optionalText,
@@ -134,7 +137,14 @@ const assessmentDetailItemSchema = z.object({
   evidence: z.string().trim().min(1).max(600),
 });
 
+export const postureGrades = ["A", "B", "C", "D"] as const;
+export const postureGradeLabels = { A: "体态良好", B: "轻度失衡", C: "中度失衡", D: "明显失衡" } as const;
+export const observationSeverities = ["mild", "moderate", "marked"] as const;
+export const observationSeverityLabels = { mild: "轻度", moderate: "中度", marked: "明显" } as const;
+
 const assessmentDetailsSchema = z.object({
+  /** 整体体态等级（v8 起由模型给出，历史记录可能没有） */
+  grade: z.enum(postureGrades).optional(),
   status: z.string().trim().max(300),
   priority: z.string().trim().max(300),
   dailyImpact: z.string().trim().max(400),
@@ -154,6 +164,8 @@ export const assessmentResultSchema = z.object({
     comparable: z.boolean().nullable(),
     impact: z.string().trim().max(600).nullable(),
     source: z.enum(["photo", "metric", "reported", "record"]),
+    /** 该问题的程度（v8 起由模型给出，证据不足或历史记录为 null/缺省） */
+    severity: z.enum(observationSeverities).nullable().optional(),
   })).max(20),
   reviewNotes: z.array(z.string().trim().max(600)).max(20),
   highlights: z.array(z.string().trim().min(1).max(600)).max(6),

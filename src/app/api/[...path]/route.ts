@@ -1,20 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { desc, eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { assessmentInputSchema, photoViews, planSchema, publicationSchema, scheduleRequestSchema } from "@/lib/contracts";
-import { getStaffAuth, readStaff, requireAdmin, requireStaff, staffView } from "@/server/auth";
+import { assessmentInputSchema, photoViews, planSchema, publicationSchema } from "@/lib/contracts";
+import { getAdminOverview } from "@/server/admin-overview";
+import { readStaff, requireAdmin, requireStaff } from "@/server/auth";
 import { db } from "@/server/db";
 import { fail, HttpError, idFrom, json, parseJson, verifyOrigin } from "@/server/http";
 import {
-  addPhoto, addStudent, generateAssessment, generatePlanSchedule, getStudent, newAssessment, planScheduleTask, publishAssessment,
+  addPhoto, addStudent, generateAssessment, getStudent, newAssessment, publishAssessment,
   publishPlan, revisePlan, studentDetail, updateAssessment, updatePlan,
 } from "@/server/records";
-import { assessments, photos, user } from "@/server/schema";
+import { assessments, photos } from "@/server/schema";
 import { getSettingsView, saveServiceSettings, SettingsError, testService } from "@/server/settings";
 import { addComment, readShareSession, reportPreview, requireShare, revokeShare, setShare, sharedDetail, sharedPhotoAllowed, verifyShare } from "@/server/sharing";
 import { loginStudio, staffAliasInput } from "@/server/staff-login";
 import { MAX_PHOTO_BYTES, readPhoto, StorageError } from "@/server/storage";
 import { listStudents, updateStudentArchive, updateStudentProgress } from "@/server/student-directory";
+import { createTeacher, deleteTeacher, listTeachers, updateTeacher } from "@/server/teachers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,15 +36,10 @@ const commentInput = z.object({
 const progressInput = z.object({
   planId: z.uuid(),
   total: z.number().int().min(1).max(120),
-  completed: z.number().int().min(0),
-}).refine(({ completed, total }) => completed <= total, {
+  completed: z.number().int().min(0).optional(),
+}).refine(({ completed, total }) => completed === undefined || completed <= total, {
   path: ["completed"], message: "已完成节数不能超过计划节数",
 });
-
-function staffAccountConflict(error: unknown) {
-  const cause = error instanceof Error ? error.cause ?? error : error;
-  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === "23505";
-}
 
 async function photoResponse(request: Request, id: string) {
   const [row] = await db.select({ photo: photos, assessment: assessments }).from(photos)
@@ -88,30 +85,34 @@ async function dispatch(request: Request, path: string[]) {
   const actor = await requireStaff(request.headers);
   if (resource === "me" && !id && method === "GET") return json({ user: actor });
 
+  if (resource === "admin" && id === "overview" && !operation && method === "GET") {
+    return json(await getAdminOverview(actor));
+  }
+
   if (resource === "teachers" && !id) {
     requireAdmin(actor);
-    if (method === "GET") {
-      const rows = await db.select().from(user).where(eq(user.role, "user")).orderBy(desc(user.createdAt));
-      return json({ teachers: rows.map((account) => ({ ...staffView(account), loginAlias: account.loginAlias })) });
-    }
+    if (method === "GET") return json({ teachers: await listTeachers() });
     if (method === "POST") {
       const input = await parseJson(request, z.object({ name, email: z.email().max(254), password: z.string().min(12).max(128), loginAlias: staffAliasInput }));
-      const email = input.email.toLowerCase();
-      const loginAlias = input.loginAlias ?? null;
-      const existing = await db.select({ email: user.email }).from(user)
-        .where(or(eq(user.email, email), loginAlias ? eq(user.loginAlias, loginAlias) : undefined));
-      if (existing.some((account) => account.email === email)) fail(409, "该邮箱已有账户");
-      if (existing.length) fail(409, "该手机号或员工编号已有账户");
-      try {
-        const created = await getStaffAuth().api.createUser({
-          headers: request.headers,
-          body: { name: input.name, email, password: input.password, role: "user", data: loginAlias ? { loginAlias } : undefined },
-        });
-        return json({ user: { ...staffView({ ...created.user, role: "user" }), loginAlias } }, 201);
-      } catch (error) {
-        if (staffAccountConflict(error)) fail(409, "该邮箱、手机号或员工编号已有账户");
-        throw error;
-      }
+      return json({ user: await createTeacher(request.headers, input) }, 201);
+    }
+  }
+
+  if (resource === "teachers" && id && !operation) {
+    requireAdmin(actor);
+    if (method === "PATCH") {
+      const input = await parseJson(request, z.object({
+        name: name.optional(),
+        email: z.email().max(254).optional(),
+        loginAlias: staffAliasInput,
+        password: z.string().min(12).max(128).optional(),
+        banned: z.boolean().optional(),
+      }));
+      return json({ user: await updateTeacher(request.headers, id, input) });
+    }
+    if (method === "DELETE") {
+      await deleteTeacher(id);
+      return json({ deleted: true });
     }
   }
 
@@ -186,18 +187,17 @@ async function dispatch(request: Request, path: string[]) {
 
   if (resource === "plans" && id) {
     const planId = idFrom(id);
-    if (operation === "schedule" && method === "GET") return json({ task: await planScheduleTask(actor, planId) });
-    if (operation === "schedule" && method === "POST") {
-      const input = await parseJson(request, scheduleRequestSchema);
-      return json({ task: await generatePlanSchedule(actor, planId, input) }, 202);
-    }
     if (!operation && method === "PATCH") {
       const input = await parseJson(request, z.object({ revision, content: planSchema }));
       return json({ plan: await updatePlan(actor, planId, input.revision, input.content) });
     }
     if (operation === "publish" && method === "POST") {
-      const input = await parseJson(request, z.object({ revision, publication: publicationSchema.optional() }));
-      return json({ plan: await publishPlan(actor, planId, input.revision, input.publication) });
+      const input = await parseJson(request, z.object({
+        revision,
+        publication: publicationSchema.optional(),
+        totalSessions: z.number().int().min(1).max(120).optional(),
+      }));
+      return json({ plan: await publishPlan(actor, planId, input.revision, input.publication, input.totalSessions) });
     }
     if (operation === "revise" && method === "POST") return json({ plan: await revisePlan(actor, planId) }, 201);
   }

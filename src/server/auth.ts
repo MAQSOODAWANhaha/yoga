@@ -35,7 +35,8 @@ export function staffView(value: Pick<typeof user.$inferSelect, "id" | "name" | 
 
 export async function readStaff(headers: Headers) {
   const current = await getStaffAuth().api.getSession({ headers });
-  return current?.user ? staffView({ ...current.user, role: current.user.role ?? "user" }) : null;
+  if (!current?.user || current.user.banned) return null;
+  return staffView({ ...current.user, role: current.user.role ?? "user" });
 }
 
 export async function requireStaff(headers: Headers) {

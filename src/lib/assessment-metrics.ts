@@ -65,3 +65,20 @@ export function bodyReportMetrics(input: Partial<BodyInput>): BodyReportMetrics 
   const bmi = age !== null && age >= 18 && heightCm !== null && weightKg !== null ? adultBmi(heightCm, weightKg) : null;
   return { age, gender, heightCm, weightKg, waistCm, bmi };
 }
+
+type AssessmentMetricInput = Partial<BodyInput> & Pick<Partial<AssessmentInput>, "reviewWeightKg" | "reviewWaistCm">;
+
+/** 阶段复测是否录入了本次重新测量的体重或腰围 */
+export function hasReviewMeasurements(input: AssessmentMetricInput) {
+  return input.reviewWeightKg != null || input.reviewWaistCm != null;
+}
+
+/**
+ * 报告中的身体数据：初评使用录入值；阶段复测只有录入了本次实测时才显示，
+ * 身高、年龄、性别沿用档案，体重与腰围使用本次实测值（未测的项为空）。
+ */
+export function assessmentReportMetrics(kind: "initial" | "review", input: AssessmentMetricInput): BodyReportMetrics | undefined {
+  if (kind === "initial") return bodyReportMetrics(input);
+  if (!hasReviewMeasurements(input)) return undefined;
+  return bodyReportMetrics({ ...input, weightKg: input.reviewWeightKg ?? null, waistCm: input.reviewWaistCm ?? null });
+}

@@ -10,6 +10,7 @@ export type StudentTrainingProgress = {
 export type StudentDirectoryEntry = {
   id: string;
   name: string;
+  teacherId: string;
   teacherName: string;
   createdAt: string;
   body: BodyReportMetrics | null;
@@ -21,4 +22,5 @@ export type StudentDirectoryEntry = {
   pendingAssessmentId: string | null;
   planId: string | null;
   progress: StudentTrainingProgress | null;
+  commentCount: number;
 };

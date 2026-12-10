@@ -1,17 +1,16 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
+import { hasReviewMeasurements } from "@/lib/assessment-metrics";
 import {
   blankAssessment, photoLabels, photoViews, planSchema,
-  type AssessmentInput, type AssessmentTask, type PhotoView, type PlanContent, type Publication,
-  type ScheduleRequest, type ScheduleTask, type StaffUser,
+  type AssessmentInput, type AssessmentTask, type PhotoView, type PlanContent, type Publication, type StaffUser,
 } from "@/lib/contracts";
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
 import { enqueueEvaluation, getEvaluationQueue } from "./queue";
 import {
-  assessments, assessmentTasks, comments, photos, plans, shares, students, type EvaluationSnapshot, type ScheduleSnapshot,
+  assessments, assessmentTasks, comments, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
 } from "./schema";
 import { storePhoto } from "./storage";
 
@@ -115,6 +114,9 @@ export async function newAssessment(actor: StaffUser, studentId: string, kind: "
       studentId, kind, stage: source.stage, sourcePlanId: source.id,
       data: {
         ...(prior?.data ?? blankAssessment),
+        // 上次复测重新测量过体重时，以最新实测作为档案背景；本次实测需重新录入，不沿用
+        weightKg: prior?.data.reviewWeightKg ?? prior?.data.weightKg ?? null,
+        reviewWeightKg: null, reviewWaistCm: null,
         goals: source.content.goals, waistCm: null,
         expectedAt: null, feedback: "",
       },
@@ -242,7 +244,7 @@ function assessmentPublication(assessment: typeof assessments.$inferSelect, publ
   const highlights = Boolean(publication.highlights && assessment.result.highlights?.length);
   const details = Boolean(publication.details && assessment.result.details
     && Object.values(assessment.result.details).some((value) => value?.length));
-  const metrics = assessment.kind === "initial" && publication.metrics;
+  const metrics = publication.metrics && (assessment.kind === "initial" || hasReviewMeasurements(assessment.data));
   const photoViews = [...new Set(publication.photoViews)];
   if (!(publication.summary || metrics || photoViews.length || observations.length || highlights || details)) return null;
   return { ...publication, observations, highlights, details, photoViews, metrics };
@@ -266,72 +268,9 @@ async function getPlan(actor: StaffUser, id: string, write = true) {
   return plan;
 }
 
-async function latestScheduleTask(connection: typeof db | Transaction, planId: string, assessmentId: string) {
-  const [task] = await connection.select().from(assessmentTasks).where(and(
-    eq(assessmentTasks.assessmentId, assessmentId),
-    sql`${assessmentTasks.snapshot}->>'kind' = 'schedule'`,
-    sql`${assessmentTasks.snapshot}->>'planId' = ${planId}`,
-  )).orderBy(desc(assessmentTasks.createdAt), desc(assessmentTasks.id)).limit(1);
-  return task;
-}
-
-function scheduleSummary(task: typeof assessmentTasks.$inferSelect, snapshot: ScheduleSnapshot): ScheduleTask {
-  return { ...taskSummary(task), lessonCount: snapshot.lessonCount, planRevision: snapshot.planRevision };
-}
-
-function schedulePlanContext(content: PlanContent): ScheduleSnapshot["plan"] {
+function schedulePlanContext(content: PlanContent) {
   const { goals, rationale, trainingDirections, nutrition, recovery, expectedAt, cycle } = content;
   return { goals, rationale, trainingDirections, nutrition, recovery, expectedAt, cycle };
-}
-
-export async function planScheduleTask(actor: StaffUser, id: string) {
-  const plan = await getPlan(actor, id, false);
-  const task = await latestScheduleTask(db, plan.id, plan.assessmentId);
-  return task?.snapshot.kind === "schedule" ? scheduleSummary(task, task.snapshot) : null;
-}
-
-export async function generatePlanSchedule(actor: StaffUser, id: string, request: ScheduleRequest) {
-  const known = await getPlan(actor, id);
-  await getEvaluationQueue();
-  const requestKey = `schedule/${id}/${createHash("sha256").update(request.requestId).digest("hex")}`;
-
-  return db.transaction(async (tx) => {
-    const assessment = await lockAssessment(tx, known.assessmentId);
-    const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
-    if (!plan) fail(404, "计划不存在");
-    const [existing] = await tx.select().from(assessmentTasks).where(and(
-      eq(assessmentTasks.assessmentId, assessment.id), eq(assessmentTasks.requestId, requestKey),
-    ));
-    if (existing) {
-      const { snapshot } = existing;
-      if (snapshot.kind !== "schedule" || snapshot.planRevision !== request.revision
-        || snapshot.lessonCount !== request.lessonCount) fail(409, "排课请求重复且参数不同，请重新提交");
-      return scheduleSummary(existing, snapshot);
-    }
-    if (plan.status !== "draft") fail(409, "请在训练建议草案中生成详细排课");
-    if (plan.revision !== request.revision) fail(409, "草案已变化，请刷新后重试");
-    if (!assessment.result) fail(409, "请先完成与草案关联的评估");
-    const active = await latestScheduleTask(tx, id, assessment.id);
-    if (active?.snapshot.kind === "schedule" && active.snapshot.planRevision === plan.revision
-      && active.snapshot.assessmentVersion === assessment.latestTaskId
-      && isDeepStrictEqual(active.snapshot.plan.cycle, plan.content.cycle)
-      && (active.status === "queued" || active.status === "running")) fail(409, "当前草案正在生成排课");
-    const snapshot: ScheduleSnapshot = {
-      kind: "schedule",
-      planId: id,
-      planRevision: plan.revision,
-      assessmentVersion: assessment.latestTaskId,
-      lessonCount: request.lessonCount,
-      input: assessment.data,
-      result: assessment.result,
-      plan: schedulePlanContext(plan.content),
-    };
-    const [task] = await tx.insert(assessmentTasks).values({
-      assessmentId: assessment.id, requestId: requestKey, snapshot, createdAt: sql`clock_timestamp()`,
-    }).returning();
-    await enqueueEvaluation(tx, task.id);
-    return scheduleSummary(task, snapshot);
-  });
 }
 
 export async function updatePlan(actor: StaffUser, id: string, revision: number, content: PlanContent) {
@@ -347,7 +286,13 @@ export async function updatePlan(actor: StaffUser, id: string, revision: number,
   return saved;
 }
 
-export async function publishPlan(actor: StaffUser, id: string, revision: number, publication?: Publication) {
+export async function publishPlan(
+  actor: StaffUser,
+  id: string,
+  revision: number,
+  publication?: Publication,
+  totalSessions?: number,
+) {
   const known = await getPlan(actor, id);
   return db.transaction(async (tx) => {
     await tx.select({ id: students.id }).from(students).where(eq(students.id, known.studentId)).for("update");
@@ -362,6 +307,15 @@ export async function publishPlan(actor: StaffUser, id: string, revision: number
     if (latest && latest.stage > plan.stage) fail(409, "此阶段已结束，请选择当前阶段");
     const [published] = await tx.update(plans).set({ status: "published", publishedAt: new Date() })
       .where(eq(plans.id, id)).returning();
+    if (totalSessions !== undefined) {
+      const [existingProgress] = await tx.select({ completed: trainingProgress.completed }).from(trainingProgress)
+        .where(eq(trainingProgress.planId, id));
+      const completed = Math.min(existingProgress?.completed ?? 0, totalSessions);
+      await tx.insert(trainingProgress).values({ planId: id, total: totalSessions, completed }).onConflictDoUpdate({
+        target: trainingProgress.planId,
+        set: { total: totalSessions, completed, updatedAt: new Date() },
+      });
+    }
     if (publication && !assessment.publication) {
       const approved = assessmentPublication(assessment, publication);
       await tx.update(assessments).set({ publication: approved }).where(eq(assessments.id, assessment.id));
