@@ -97,7 +97,7 @@ export function PhotoUploadField({
                 alt={alt}
                 loading={isLocalPreview ? undefined : "eager"}
                 decoding="async"
-                className="block size-full object-contain object-center"
+                className="ui-photo-preview block size-full object-contain object-center"
               />
               {showCenterGuide && (
                 <span
@@ -108,9 +108,9 @@ export function PhotoUploadField({
               {ready && (
                 <span
                   aria-hidden="true"
-                  className="absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full bg-primary text-white shadow-sm"
+                  className="ui-photo-badge absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full bg-primary text-white shadow-sm"
                 >
-                  <Check size={13} strokeWidth={2.5} />
+                  <Check size={13} strokeWidth={2.5} className="ui-check" />
                 </span>
               )}
             </>
@@ -123,7 +123,7 @@ export function PhotoUploadField({
             </span>
           )}
           {uploading && (
-            <span className="absolute inset-0 grid place-items-center bg-white/70 text-xs font-medium text-primary">
+            <span className="ui-photo-uploading absolute inset-0 grid place-items-center text-xs font-medium text-primary">
               上传中…
             </span>
           )}
@@ -150,14 +150,14 @@ export function PhotoUploadField({
         </p>
       )}
 
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-1.5 px-0.5 max-sm:flex-col max-sm:items-stretch">
-        <div className="min-w-0 flex-1 text-xs text-muted">{footerLeft}</div>
-        <div className="inline-flex shrink-0 items-center justify-end gap-1.5 max-sm:justify-between">
+      <div className="flex min-h-9 flex-wrap items-center gap-2 px-0.5 max-sm:flex-col max-sm:items-stretch">
+        {footerLeft && <div className="min-w-0 max-w-full flex-auto text-xs text-muted *:max-w-full">{footerLeft}</div>}
+        <div className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 max-sm:ms-0 max-sm:justify-start">
           <button
             type="button"
             disabled={disabled}
             onClick={() => inputRef.current?.click()}
-            className="inline-flex min-h-8 items-center justify-center gap-1 rounded-full bg-primary-soft px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-55 max-sm:w-full"
+            className="inline-flex min-h-8 max-w-full shrink-0 items-center justify-center gap-1 rounded-full bg-primary-soft px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-55 max-sm:grow"
           >
             <Upload size={12} aria-hidden="true" />
             {triggerText}
@@ -168,7 +168,7 @@ export function PhotoUploadField({
               disabled={disabled}
               aria-label={removeAriaLabel}
               onClick={onRemove}
-              className="inline-flex min-h-8 items-center gap-1 rounded-full px-2 text-xs font-medium text-muted transition-colors hover:bg-error-soft/60 hover:text-error disabled:cursor-not-allowed disabled:opacity-55"
+              className="inline-flex min-h-8 max-w-full shrink-0 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium text-muted transition-colors hover:bg-error-soft/60 hover:text-error disabled:cursor-not-allowed disabled:opacity-55 max-sm:grow"
             >
               <Trash2 size={12} aria-hidden="true" />
               删除

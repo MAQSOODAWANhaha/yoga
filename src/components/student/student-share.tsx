@@ -129,7 +129,7 @@ function CodeForm({
           checked={rememberMe}
           onCheckedChange={setRememberMe}
           className="min-h-9 items-center"
-          label={<span className="text-[13px] font-normal text-muted">记住此设备（7 天内免重复验证）</span>}
+          label={<span className="text-sm font-normal text-muted">记住此设备（7 天内免重复验证）</span>}
         />
         {error && <p id="share-code-error" role="alert" className={styles.accessNotice} data-tone="error">{error}</p>}
         <button

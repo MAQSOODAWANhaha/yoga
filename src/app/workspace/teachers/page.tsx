@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { ArrowRightLeft, Ban, CheckCircle2, KeyRound, Pencil, Search, Trash2, UserRoundPlus } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, useRef } from "react";
 import type { StaffUser } from "@/lib/contracts";
 import { useStaffAccount } from "@/components/staff/account";
 import { errorMessage, request, send } from "@/lib/request";
 import { AppDialog, AppInput, AppSelect, Button, Feedback, Field, Input, PageHeading, Status } from "@/components/staff/ui";
+import { useSlidingIndicator } from "@/components/ui/motion";
 
 type TeacherAccount = StaffUser & {
   login_alias: string | null;
@@ -27,6 +28,8 @@ export default function TeachersPage() {
   const [teachers, setTeachers] = useState<TeacherAccount[]>();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "banned">("all");
+  const filterRef = useRef<HTMLDivElement>(null);
+  useSlidingIndicator(filterRef, statusFilter);
   const [modal, setModal] = useState<ModalState>();
   const [transferTargetId, setTransferTargetId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -209,7 +212,7 @@ export default function TeachersPage() {
 
       <section className="overflow-hidden rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)] px-6 py-4">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="按账号状态筛选">
+          <div ref={filterRef} className="ui-indicator flex flex-wrap items-center gap-2" role="group" aria-label="按账号状态筛选">
             {([
               { id: "all", label: `全部 (${teachers?.length ?? 0})` },
               { id: "active", label: `启用 (${activeCount})` },
@@ -221,7 +224,7 @@ export default function TeachersPage() {
                 aria-pressed={statusFilter === id}
                 onClick={() => setStatusFilter(id)}
                 className={"rounded-full px-3 py-1 text-xs font-medium transition-colors " +
-                  (statusFilter === id ? "bg-primary-soft text-primary" : "text-muted hover:bg-surface-muted hover:text-ink")}
+                  (statusFilter === id ? "text-primary" : "text-muted hover:bg-surface-muted hover:text-ink")}
               >
                 {label}
               </button>
@@ -267,7 +270,7 @@ export default function TeachersPage() {
                     <tr key={teacher.id} className="transition-colors hover:bg-surface-muted/45">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary-soft text-sm font-medium text-on-secondary-soft">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-medium text-primary">
                             {Array.from(teacher.name.trim())[0]}
                           </span>
                           <div className="min-w-0">
@@ -277,7 +280,7 @@ export default function TeachersPage() {
                         </div>
                       </td>
                       <td className="px-3 py-4 tabular-nums text-ink">
-                        {teacher.login_alias || <span className="text-outline">未设置</span>}
+                        {teacher.login_alias || <span className="text-meta">未设置</span>}
                       </td>
                       <td className="px-3 py-4 tabular-nums font-semibold text-ink">
                         {teacher.student_count > 0 ? (
@@ -288,7 +291,7 @@ export default function TeachersPage() {
                             {teacher.student_count} 名
                           </Link>
                         ) : (
-                          <span className="text-outline">0 名</span>
+                          <span className="text-meta">0 名</span>
                         )}
                       </td>
                       <td className="px-3 py-4">
@@ -339,12 +342,12 @@ export default function TeachersPage() {
               </table>
             </div>
 
-            <div className="grid gap-3 p-4 md:hidden" role="region" aria-label="老师账号卡片列表">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 md:hidden" role="region" aria-label="老师账号卡片列表">
               {filtered.map((teacher) => (
-                <article key={teacher.id} className="grid gap-3 rounded-[var(--radius-md)] border border-[var(--divider)] bg-white p-4">
+                <article key={teacher.id} data-reveal="" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary-soft text-sm font-medium text-on-secondary-soft">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-medium text-primary">
                         {Array.from(teacher.name.trim())[0]}
                       </span>
                       <div className="min-w-0">
@@ -365,7 +368,7 @@ export default function TeachersPage() {
                         {teacher.student_count} 名学生 →
                       </Link>
                     ) : (
-                      <span className="text-outline">0 名学生</span>
+                      <span className="text-meta">0 名学生</span>
                     )}
                   </div>
 

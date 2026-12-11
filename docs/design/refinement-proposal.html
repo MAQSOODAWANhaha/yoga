@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>禅逸瑜伽 · 高级感精修方案（色彩 / 字号 / 动效）</title>
+<style>
+/* 与应用相同的本地字体（public/fonts），不依赖外部字体服务 */
+@font-face { font-family: "Lato"; src: url("../../public/fonts/lato-regular-latin.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Lato"; src: url("../../public/fonts/lato-bold-latin.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("../../public/fonts/poppins-medium-latin.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("../../public/fonts/poppins-semibold-latin.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+
+:root {
+  interpolate-size: allow-keywords;
+  /* 精修版令牌（提案） */
+  --paper: #f8fafc; --surface: #fff; --surface-2: #f1f5f9; --track: #e2e8f0;
+  --ink: #0f172a; --ink-2: #334155; --meta: #5b6779;
+  --ring: 0 0 0 1px rgb(15 23 42 / 0.05);
+  --shadow-card: var(--ring), 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px rgb(15 23 42 / 0.04);
+  --shadow-hover: 0 0 0 1px rgb(67 56 202 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05), 0 16px 36px rgb(15 23 42 / 0.08);
+  --indigo-50: #eef0fb; --indigo-100: #e0e3f8; --indigo-200: #c7cbf2; --indigo-600: #4338ca; --indigo-500: #4f46e5;
+  --pos-bg: #e3f7ea; --pos: #166534; --att-bg: #fdf3d4; --att: #92400e; --crit-bg: #ffe6e2; --crit: #93000a;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1); --ease-in: cubic-bezier(0.3, 0, 1, 1);
+  --t-state: 120ms; --t-enter: 220ms; --t-surface: 260ms; --t-data: 640ms;
+  --body: "Lato", "PingFang SC", "Microsoft YaHei", sans-serif; --display: "Poppins", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/22px var(--body); -webkit-font-smoothing: antialiased; }
+main { max-width: 1120px; margin: 0 auto; padding: 40px 24px 96px; display: grid; gap: 40px; }
+h1 { font: 600 28px/36px var(--display); letter-spacing: -0.02em; margin: 0; }
+h2 { font: 600 20px/28px var(--display); letter-spacing: -0.01em; margin: 0 0 4px; }
+h3 { font: 600 17px/24px var(--display); margin: 0; }
+p { margin: 0; }
+.lead { color: var(--meta); margin-top: 6px; max-width: 70ch; }
+.sub { color: var(--meta); font-size: 13px; }
+section > header { margin-bottom: 16px; }
+.card { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-card); padding: 24px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); } }
+.card, .stage { min-width: 0; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; line-height: 20px; font-weight: 700; }
+.label { font-size: 11px; letter-spacing: 0.06em; color: var(--meta); font-weight: 700; }
+.num { font-family: var(--display); font-variant-numeric: tabular-nums; }
+button { font: inherit; cursor: pointer; border: 0; transition: background-color var(--t-state) ease-out, color var(--t-state) ease-out, box-shadow var(--t-state) ease-out; }
+@media (prefers-reduced-motion: no-preference) { button:active { scale: 0.98; } }
+.btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 6px 16px; background: var(--indigo-600); color: #fff; font-weight: 700; font-size: 13px; }
+.btn:hover { background: var(--indigo-500); }
+.btn.ghost { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px rgb(203 213 225 / 0.7); }
+.btn.ghost:hover { background: var(--surface-2); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.col-title { font-weight: 700; margin-bottom: 12px; display: flex; gap: 8px; align-items: center; }
+
+/* ---------- 色彩对比 ---------- */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.sw { border-radius: 10px; overflow: hidden; box-shadow: var(--ring); font-size: 11px; line-height: 16px; background: var(--surface); }
+.sw i { display: block; height: 44px; }
+.sw span { display: block; padding: 6px 8px; color: var(--meta); }
+.sw b { color: var(--ink); display: block; }
+.issue { display: grid; gap: 10px; }
+.issue-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+/* 当前：五种色块 */
+.old .t-warn { background: #fef3c799; color: #78350f; } .old .t-ter { background: #fed7aa8c; color: #9a3412; }
+.old .t-err { background: #ffdad6a6; color: #93000a; } .old .t-ok { background: #dcfce799; color: #14532d; }
+.old .t-pri { background: #4338ca1a; color: #4338ca; } .old .t-sec { background: #e0f2fe; color: #0c4a6e; }
+/* 精修：程度用同一色相阶梯 + 圆点，其余一律中性 */
+.dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.new .sev-1 { background: var(--att-bg); color: var(--att); }
+.new .sev-2 { background: #fde3c8; color: #9a3412; }
+.new .sev-3 { background: var(--crit-bg); color: var(--crit); }
+.new .neutral { background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1px rgb(203 213 225 / 0.8); }
+.info { background: var(--indigo-50); color: var(--indigo-600); }
+/* 指标条：当前按指标换色，精修只表达「在不在范围内」 */
+.metric { display: grid; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); }
+.metric .between strong { font: 600 20px/28px var(--display); font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.zone { position: absolute; inset-block: 0; background: #cdeed8; }
+.fill { position: absolute; inset-block: 0; left: 0; border-radius: 99px; transform-origin: left; }
+.metrics { display: grid; gap: 10px; }
+
+/* ---------- 字号阶梯 ---------- */
+.scale { display: grid; gap: 10px; }
+.scale div { display: grid; grid-template-columns: 120px 1fr; align-items: baseline; gap: 16px; border-bottom: 1px solid rgb(203 213 225 / 0.3); padding-bottom: 10px; }
+.scale code { font-size: 12px; color: var(--meta); }
+.bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; font-size: 11px; color: #fff; font-weight: 700; }
+.bar span { display: grid; place-items: center; }
+
+/* ---------- 动效演示 ---------- */
+.demo { position: relative; }
+.demo .between { margin-bottom: 14px; }
+.stage { border-radius: 12px; background: var(--paper); padding: 16px; min-height: 160px; }
+.mini { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-card); padding: 14px; }
+.mini .ln { height: 8px; border-radius: 4px; background: var(--track); margin-top: 8px; }
+/* 1 页面进入：一次性错落淡入上移，最多 6 块、总时长 < 500ms */
+@keyframes enter { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .play .enter { animation: enter var(--t-enter) var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .enter { animation: fade 160ms ease-out both; }
+}
+@keyframes fade { from { opacity: 0; } }
+/* 2 数据：指标条填充 + 数值滚动 */
+@keyframes grow { from { scale: 0 1; } }
+.play .fill { animation: grow var(--t-data) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 80ms + 120ms); }
+@media (prefers-reduced-motion: reduce) { .play .fill { animation: none; } }
+/* 3 弹窗：@starting-style 进入，allow-discrete 退出 */
+dialog { border: 0; border-radius: 16px; padding: 24px; width: min(420px, calc(100% - 32px)); box-shadow: 0 24px 64px rgb(15 23 42 / 0.22); color: var(--ink);
+  opacity: 0; transition-property: opacity, scale, translate, display, overlay; transition-duration: 180ms; transition-timing-function: var(--ease-in); transition-behavior: allow-discrete; }
+@media (prefers-reduced-motion: no-preference) { dialog { scale: 0.96; translate: 0 6px; } }
+dialog[open] { opacity: 1; transition-duration: var(--t-surface); transition-timing-function: var(--ease-out);
+  @starting-style { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { dialog[open] { scale: 1; translate: 0 0; @starting-style { scale: 0.96; translate: 0 6px; } } }
+dialog::backdrop { background: rgb(15 23 42 / 0); backdrop-filter: blur(0); transition-property: background-color, backdrop-filter, display, overlay; transition-duration: var(--t-surface); transition-behavior: allow-discrete; }
+dialog[open]::backdrop { background: rgb(15 23 42 / 0.45); backdrop-filter: blur(4px); @starting-style { background: rgb(15 23 42 / 0); backdrop-filter: blur(0); } }
+dialog.drawer { margin: 0 0 0 auto; height: 100dvh; max-height: none; border-radius: 16px 0 0 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.drawer { scale: 1; translate: 24px 0; }
+  dialog.drawer[open] { translate: 0 0; @starting-style { translate: 24px 0; } }
+}
+/* 手机：抽屉改为底部面板，从下方升起，顶部带拖拽把手 */
+@media (max-width: 760px) {
+  dialog.drawer { margin: auto 0 0; width: 100%; max-width: none; height: fit-content; max-height: 85dvh; border-radius: 20px 20px 0 0; padding-top: 28px; }
+  dialog.drawer::before { content: ""; position: absolute; top: 10px; left: 50%; translate: -50% 0; width: 36px; height: 4px; border-radius: 2px; background: var(--track); }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.drawer { translate: 0 32px; }
+    dialog.drawer[open] { translate: 0 0; @starting-style { translate: 0 32px; } }
+  }
+}
+/* 4 折叠：details 平滑展开（Chromium 渐进增强，其余浏览器直接展开） */
+details { border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-card); padding: 0 16px; }
+summary { list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 14px 0; cursor: pointer; font-weight: 700; color: var(--indigo-600); }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "⌄"; transition: rotate var(--t-enter) var(--ease-out); }
+details[open] summary::after { rotate: 180deg; }
+details::details-content { block-size: 0; overflow: hidden; opacity: 0; transition: block-size var(--t-surface) var(--ease-out), opacity var(--t-enter) ease-out, content-visibility var(--t-surface) allow-discrete; }
+details[open]::details-content { block-size: auto; opacity: 1; }
+details .body { padding-bottom: 14px; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { details::details-content { transition-property: opacity, content-visibility; } }
+/* 5 章节导航：选中底色滑动 */
+.tabs { position: relative; display: inline-flex; max-width: 100%; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-card); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; scroll-padding-inline: 24px; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { position: relative; z-index: 1; flex: none; white-space: nowrap; min-height: 36px; background: none; padding: 6px 14px; border-radius: 999px; color: var(--meta); font-size: 13px; font-weight: 700; }
+.tabs button[aria-selected="true"] { color: var(--indigo-600); }
+.tabs .pill { position: absolute; z-index: 0; top: 4px; bottom: 4px; border-radius: 999px; background: var(--indigo-50); transition: left var(--t-surface) var(--ease-out), width var(--t-surface) var(--ease-out); }
+/* 6 卡片悬停：只给可点击卡片 */
+.hover-card { display: block; text-align: left; width: 100%; background: var(--surface); border-radius: 16px; padding: 16px; box-shadow: var(--shadow-card); transition: box-shadow var(--t-enter) var(--ease-out), translate var(--t-enter) var(--ease-out); }
+@media (hover: hover) {
+  .hover-card:hover { box-shadow: var(--shadow-hover); }
+  @media (prefers-reduced-motion: no-preference) { .hover-card:hover { translate: 0 -2px; } }
+}
+@media (hover: none) { .hover-card:active { background: var(--surface-2); } }
+.hover-card:focus-visible { outline: 2px solid var(--indigo-600); outline-offset: 2px; }
+/* 7 骨架屏 */
+.sk { border-radius: 8px; background: var(--track); }
+@media (prefers-reduced-motion: no-preference) {
+  .sk { background: linear-gradient(90deg, var(--track) 0 40%, #eef2f7 50%, var(--track) 60% 100%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.steps { display: flex; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--meta); }
+.steps span { padding: 2px 10px; border-radius: 999px; background: var(--surface); box-shadow: var(--ring); }
+.steps span[data-on] { background: var(--indigo-50); color: var(--indigo-600); box-shadow: none; }
+/* 8 滚动出现：页面自身滚动，进入视口播放一次（时间驱动，不跟手指进度） */
+.js .reveal:not([data-shown]) { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .js .reveal:not([data-shown]) { translate: 0 var(--reveal-shift, 12px); }
+  .reveal[data-shown] { transition: opacity 260ms var(--ease-out), translate 260ms var(--ease-out); transition-delay: var(--reveal-delay, 0ms); }
+}
+@media (prefers-reduced-motion: reduce) { .reveal[data-shown] { transition: opacity 160ms ease-out; } }
+@media (max-width: 760px) { :root { --reveal-shift: 6px; } }
+.reveal-list { display: grid; gap: 16px; }
+.reveal-list .card { padding: 20px; }
+.reveal-list .ln { height: 8px; border-radius: 4px; background: var(--track); margin-top: 10px; }
+/* 9 成功反馈：勾选描边 */
+.check { width: 56px; height: 56px; }
+.check circle { fill: var(--pos-bg); }
+.check path { fill: none; stroke: var(--pos); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 30; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .play .check circle { animation: pop 260ms var(--ease-out) both; transform-origin: center; }
+  .play .check path { animation: draw 360ms 160ms var(--ease-out) both; }
+}
+@keyframes pop { from { scale: 0.6; opacity: 0; } }
+@keyframes draw { from { stroke-dashoffset: 30; } }
+.toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; background: var(--ink); color: #fff; border-radius: 12px; padding: 10px 16px; font-size: 13px; box-shadow: 0 12px 32px rgb(15 23 42 / 0.24);
+  opacity: 0; transition: opacity 180ms ease-out, translate 180ms var(--ease-out), display 180ms allow-discrete; display: none; }
+.toast.show { display: block; opacity: 1; @starting-style { opacity: 0; translate: -50% 12px; } }
+/* 等级徽章：细腻渐变描边 */
+.grade { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; font: 600 26px/1 var(--display); color: var(--indigo-600);
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(135deg, #818cf8, #4338ca 60%, #0e7490) border-box; border: 2px solid transparent; }
+.hero { background: radial-gradient(120% 140% at 100% 0%, #eef0fb 0%, #fff 55%); }
+.note { font-size: 12px; color: var(--meta); margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="label">REFINEMENT PROPOSAL · 现代靛蓝精修</p>
+    <h1>高级感精修：色彩、字号与动效</h1>
+    <p class="lead">左边是当前实现的写法，右边是精修后的写法。每个动效都可以点「重播」；在系统里开启「减少动态效果」后，位移动画会退化为淡入。</p>
+  </header>
+
+  <section>
+    <header><h2>1 · 色彩：少用颜色，颜色只表达状态</h2><p class="lead">当前一屏常同时出现 5–6 种色块；精修后主色只做「品牌与可操作」，程度只用一条琥珀→橙→红的色阶，其余信息一律中性。</p></header>
+    <div class="grid2">
+      <div class="card old">
+        <div class="col-title"><span class="tag t-err">当前</span>问题卡片与标签</div>
+        <div class="issue">
+          <div class="issue-row"><span>骨盆后倾</span><span class="row"><span class="tag t-warn">轻度</span><span class="tag t-pri">侧面照片</span></span></div>
+          <div class="issue-row"><span>高低肩</span><span class="row"><span class="tag t-ter">中度</span><span class="tag t-warn">待核对</span></span></div>
+          <div class="issue-row"><span>体重 · BMI</span><span class="row"><span class="tag t-err">BMI 25.4</span><span class="tag t-sec">测量数据</span></span></div>
+          <div class="issue-row"><span>亮点</span><span class="tag t-ok">3 项优势</span></div>
+        </div>
+        <p class="note">6 种底色并存，「待核对」与「轻度」同色，来源标签也抢眼。</p>
+      </div>
+      <div class="card new">
+        <div class="col-title"><span class="tag info">精修</span>同一内容</div>
+        <div class="issue">
+          <div class="issue-row"><span>骨盆后倾</span><span class="row"><span class="tag dot sev-1">轻度</span><span class="tag neutral">侧面</span></span></div>
+          <div class="issue-row"><span>高低肩</span><span class="row"><span class="tag dot sev-2">中度</span><span class="tag neutral">待核对</span></span></div>
+          <div class="issue-row"><span>体重 · BMI</span><span class="row"><span class="tag dot sev-3">BMI 25.4</span><span class="tag neutral">实测</span></span></div>
+          <div class="issue-row"><span>亮点</span><span class="tag info">3 项优势</span></div>
+        </div>
+        <p class="note">程度 = 色阶 + 圆点（色弱也能分辨）；来源和状态改为描边中性标签。</p>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:24px">
+      <div class="card">
+        <div class="col-title"><span class="tag" style="background:#ffdad6a6;color:#93000a">当前</span>指标条按指标换色</div>
+        <div class="metrics">
+          <div class="metric"><div class="between"><span>BMI</span><strong style="color:#ba1a1a">25.4</strong></div><div class="track"><i class="zone" style="left:15%;width:45%"></i><i class="fill" style="width:76%;background:#ba1a1ab3"></i></div></div>
+          <div class="metric"><div class="between"><span>骨盆后倾角</span><strong style="color:#4338ca">14°</strong></div><div class="track"><i class="zone" style="left:20%;width:35%"></i><i class="fill" style="width:68%;background:#4338cacc"></i></div></div>
+          <div class="metric"><div class="between"><span>双肩高低差</span><strong style="color:#0e7490">1.6 cm</strong></div><div class="track"><i class="zone" style="left:0;width:35%"></i><i class="fill" style="width:64%;background:#0e7490cc"></i></div></div>
+        </div>
+        <p class="note">红、紫、青三种颜色，用户会以为它们代表不同严重程度。</p>
+      </div>
+      <div class="card play" id="metric-demo">
+        <div class="between"><div class="col-title" style="margin:0"><span class="tag info">精修</span>颜色只说「在不在范围」</div><button class="btn ghost" data-replay="metric-demo">重播</button></div>
+        <div class="metrics" style="margin-top:12px">
+          <div class="metric"><div class="between"><span>BMI <span class="sub">正常 &lt;24.0</span></span><strong class="num" data-count="25.4" data-dec="1" style="color:var(--att)">25.4</strong></div><div class="track"><i class="zone" style="left:15%;width:45%"></i><i class="fill" style="--i:0;width:76%;background:#d97706"></i></div></div>
+          <div class="metric"><div class="between"><span>骨盆后倾角 <span class="sub">正常 5°–10°</span></span><strong class="num" data-count="14" data-dec="0" data-unit="°" style="color:var(--att)">14°</strong></div><div class="track"><i class="zone" style="left:20%;width:35%"></i><i class="fill" style="--i:1;width:68%;background:#d97706"></i></div></div>
+          <div class="metric"><div class="between"><span>腰围 <span class="sub">参考 &lt;80 cm</span></span><strong class="num" data-count="76" data-dec="0" data-unit=" cm" style="color:var(--ink)">76 cm</strong></div><div class="track"><i class="zone" style="left:0;width:62%"></i><i class="fill" style="--i:2;width:56%;background:#16a34a"></i></div></div>
+        </div>
+        <p class="note">超出范围 = 琥珀，范围内 = 绿色、数字保持墨色；数值从 0 滚动到读数，条形 640ms 填充。</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px">
+      <div class="col-title">精修色板（令牌）</div>
+      <div class="swatches">
+        <div class="sw"><i style="background:#f8fafc"></i><span><b>paper</b>#F8FAFC 页面底</span></div>
+        <div class="sw"><i style="background:#f1f5f9"></i><span><b>surface-2</b>#F1F5F9 卡内块</span></div>
+        <div class="sw"><i style="background:#0f172a"></i><span><b>ink</b>#0F172A 标题/数值</span></div>
+        <div class="sw"><i style="background:#334155"></i><span><b>ink-2</b>#334155 正文</span></div>
+        <div class="sw"><i style="background:#5b6779"></i><span><b>meta</b>#5B6779 说明（新）</span></div>
+        <div class="sw"><i style="background:#eef0fb"></i><span><b>indigo-50</b>#EEF0FB 选中底</span></div>
+        <div class="sw"><i style="background:#c7cbf2"></i><span><b>indigo-200</b>#C7CBF2 描边</span></div>
+        <div class="sw"><i style="background:#4338ca"></i><span><b>indigo-600</b>#4338CA 主色</span></div>
+        <div class="sw"><i style="background:#fdf3d4"></i><span><b>轻度</b>#FDF3D4 / #92400E</span></div>
+        <div class="sw"><i style="background:#fde3c8"></i><span><b>中度</b>#FDE3C8 / #9A3412</span></div>
+        <div class="sw"><i style="background:#ffe6e2"></i><span><b>明显</b>#FFE6E2 / #93000A</span></div>
+        <div class="sw"><i style="background:#e3f7ea"></i><span><b>正常</b>#E3F7EA / #166534</span></div>
+      </div>
+      <p class="note">对比度：meta 在浅灰底 5.24（原 #64748B 为 4.34，不达 AA）；正常绿字 6.37（原 4.48）；轻度琥珀字 6.40（原 4.53）。主色浅底统一为 indigo-50/100/200 三档，替换现在 5%、10%、12%、14%、16%、18% 六种透明度。</p>
+    </div>
+
+    <div class="grid2" style="margin-top:24px">
+      <div class="card hero">
+        <div class="between"><div><p class="label">整体体态等级</p><h3 style="margin-top:4px">轻度失衡 · 改善空间大</h3><p class="sub" style="margin-top:4px">腰骶未稳引发连锁代偿，系统训练可明显改善。</p></div><span class="grade">B</span></div>
+      </div>
+      <div class="card">
+        <p class="label">点缀原则</p>
+        <p style="margin-top:6px;color:var(--ink-2)">渐变只出现在两处：报告结论卡的极淡径向光晕、等级徽章的描边。其余保持纯色和留白。比例按 60 中性底 / 30 墨色文字 / 10 靛蓝强调。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <header><h2>2 · 字号与数字：拉开层级，减少 12px</h2><p class="lead">当前样式里 12px 出现 142 次，另有 13 / 15 / 18 / 28px 等设计稿以外的字号，信息看起来密而平。精修后正文回到 14px，说明 12px，数字用 Poppins 等宽。</p></header>
+    <div class="card">
+      <div class="scale">
+        <div><code>36 / display</code><span class="num" style="font-size:36px;line-height:44px;font-weight:600">25.4<span style="font-size:16px;color:var(--meta)"> BMI</span></span></div>
+        <div><code>24 / 页面标题</code><span style="font:600 24px/32px var(--display)">苏女士 · 体态分析报告</span></div>
+        <div><code>20 / 章节标题</code><span style="font:600 20px/28px var(--display)">关键指标与数值对比</span></div>
+        <div><code>17 / 卡片标题</code><span style="font:600 17px/24px var(--display)">不改善的风险</span></div>
+        <div><code>14 / 正文</code><span style="color:var(--ink-2)">站久了腰部发僵，起坐瞬间需要缓一下，臀部线条偏平。</span></div>
+        <div><code>12 / 说明</code><span style="font-size:12px;color:var(--meta)">照片估算 · 侧面骨盆标志点</span></div>
+        <div><code>11 / 标签</code><span class="label">首要问题 1</span></div>
+      </div>
+      <p class="note" style="margin-top:14px">当前字号使用分布（按样式声明次数）：</p>
+      <div class="bar" style="margin-top:6px">
+        <span style="width:57%;background:#94a3b8">12px · 142</span><span style="width:14%;background:#a5b4fc">13px · 34</span><span style="width:11%;background:#4338ca">14px · 27</span><span style="width:5%;background:#cbd5e1;color:#334155">11</span><span style="width:5%;background:#cbd5e1;color:#334155">16</span><span style="width:8%;background:#e2e8f0;color:#334155">其他</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <header><h2>3 · 动效：少而准，每个都在说明状态变化</h2><p class="lead">时长 120ms（状态）/ 220ms（进入）/ 260ms（弹层）/ 640ms（数据），只动 opacity 与 transform，入场用减速曲线、退场用加速曲线。</p></header>
+
+    <div class="grid2">
+      <div class="card demo play" id="enter-demo">
+        <div class="between"><h3>① 页面进入：错落淡入</h3><button class="btn ghost" data-replay="enter-demo">重播</button></div>
+        <div class="stage" style="display:grid;gap:10px">
+          <div class="mini enter" style="--i:0"><b>结论总览</b><div class="ln" style="width:70%"></div></div>
+          <div class="grid3"><div class="mini enter" style="--i:1"><div class="ln"></div></div><div class="mini enter" style="--i:2"><div class="ln"></div></div><div class="mini enter" style="--i:3"><div class="ln"></div></div></div>
+          <div class="mini enter" style="--i:4"><div class="ln" style="width:50%"></div></div>
+        </div>
+        <p class="note">只在首次进入页面时播放；刷新数据、切换筛选不重播。</p>
+      </div>
+
+      <div class="card demo">
+        <div class="between"><h3>② 滚动出现</h3><a class="btn ghost" href="#reveal-demo" style="text-decoration:none">去页面底部看</a></div>
+        <div class="stage">
+          <p style="color:var(--ink-2)">跟随页面自身滚动：卡片进入屏幕时淡入上移一次（桌面 12px、手机 6px），往回滚不会重播；打开页面时已在屏幕内的卡片直接显示。</p>
+          <p class="sub" style="margin-top:8px">不用内嵌滚动框，也不把动画进度绑在手指上，手机上更跟手。</p>
+        </div>
+      </div>
+
+      <div class="card demo">
+        <div class="between"><h3>③ 弹窗与抽屉</h3><span class="row"><button class="btn ghost" data-open="dlg">照片放大</button><button class="btn" data-open="drawer">分享抽屉</button></span></div>
+        <div class="stage"><p class="sub">打开：淡入 + 从 96% 放大（抽屉在桌面从右侧滑入，手机改为底部面板升起），背景同时模糊变暗；关闭：反向 180ms 加速退出。</p></div>
+      </div>
+
+      <div class="card demo">
+        <div class="between"><h3>④ 章节导航：选中底色滑动</h3><span class="sub">手机可横向滑动</span></div>
+        <div class="stage"><div class="tabs" role="tablist" id="tabs"><span class="pill"></span>
+          <button role="tab" aria-selected="true">亮点与风险</button><button role="tab" aria-selected="false">指标对比</button><button role="tab" aria-selected="false">核心问题</button><button role="tab" aria-selected="false">三视角照片</button><button role="tab" aria-selected="false">饮食与恢复</button><button role="tab" aria-selected="false">训练方案</button></div></div>
+      </div>
+
+      <div class="card demo">
+        <div class="between"><h3>⑤ 问题卡片展开</h3></div>
+        <details><summary>查看评估依据与关联照片</summary><div class="body">评估依据：侧面观腰椎生理前凸减弱，骨盆向后旋转约 14°（照片估算）。</div></details>
+        <p class="note">Chrome / Edge 平滑展开，其他浏览器直接展开。</p>
+      </div>
+
+      <div class="card demo">
+        <div class="between"><h3>⑥ 可点击卡片悬停</h3></div>
+        <div class="grid2" style="gap:12px">
+          <button class="hover-card"><b>苏女士</b><p class="sub">B 级 · 第 12 / 48 节</p></button>
+          <button class="hover-card"><b>王先生</b><p class="sub">待复评 · 第 24 / 36 节</p></button>
+        </div>
+        <p class="note">鼠标悬停：上浮 2px + 主色淡描边；手机没有悬停，改为按下时底色变深。只读卡片不加。</p>
+      </div>
+
+      <div class="card demo">
+        <div class="between"><h3>⑦ 生成中：骨架屏 + 阶段提示</h3></div>
+        <div class="stage" style="display:grid;gap:10px">
+          <div class="sk" style="height:18px;width:40%"></div><div class="sk" style="height:12px"></div><div class="sk" style="height:12px;width:80%"></div>
+          <div class="steps"><span data-on>照片已上传</span><span data-on>模型分析中</span><span>生成方案</span></div>
+        </div>
+      </div>
+
+      <div class="card demo play" id="ok-demo">
+        <div class="between"><h3>⑧ 成功反馈</h3><button class="btn" id="publish">发布方案</button></div>
+        <div class="stage row" style="justify-content:center">
+          <svg class="check" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28"/><path d="M17 29l7 7 15-16"/></svg>
+          <div><b>第 1 阶段方案已发布</b><p class="sub">学生可通过分享链接查看</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="reveal-demo">
+    <header><h2>滚动出现演示</h2><p class="lead">慢慢往下滚：每张卡片进入屏幕时出现一次；同时进入的卡片依次错开 50ms。用手机打开或把浏览器窗口拉窄可以看手机效果。</p></header>
+    <div class="reveal-list">
+      <article class="card reveal"><h3>身体亮点与潜在风险</h3><div class="ln" style="width:90%"></div><div class="ln" style="width:60%"></div></article>
+      <article class="card reveal"><h3>关键指标与数值对比</h3><div class="ln" style="width:85%"></div><div class="ln" style="width:63%"></div></article>
+      <article class="card reveal"><h3>核心体态问题</h3><div class="ln" style="width:80%"></div><div class="ln" style="width:66%"></div></article>
+      <article class="card reveal"><h3>三视角照片对比</h3><div class="ln" style="width:75%"></div><div class="ln" style="width:69%"></div></article>
+      <article class="card reveal"><h3>体态链路与根因分析</h3><div class="ln" style="width:70%"></div><div class="ln" style="width:72%"></div></article>
+      <article class="card reveal"><h3>饮食计划与睡眠恢复</h3><div class="ln" style="width:65%"></div><div class="ln" style="width:75%"></div></article>
+      <article class="card reveal"><h3>照片复测计划</h3><div class="ln" style="width:60%"></div><div class="ln" style="width:78%"></div></article>
+      <article class="card reveal"><h3>训练建议与周期规划</h3><div class="ln" style="width:55%"></div><div class="ln" style="width:81%"></div></article>
+      <article class="card reveal"><h3>教练评估留言</h3><div class="ln" style="width:50%"></div><div class="ln" style="width:84%"></div></article>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlg-t"><div class="between"><h3 id="dlg-t">本次正面照片</h3><button class="btn ghost" data-close>关闭</button></div><div class="sk" style="height:240px;margin-top:14px;border-radius:12px"></div><p class="note">垂直蓝线为重力参考中线</p></dialog>
+<dialog id="drawer" class="drawer" aria-labelledby="dr-t"><div class="between"><h3 id="dr-t">分享报告与可见范围</h3><button class="btn ghost" data-close>关闭</button></div><p class="sub" style="margin-top:10px">访问码、有效期与可见章节。</p></dialog>
+<div class="toast" id="toast" role="status">方案已发布，学生端已同步</div>
+
+<script>
+document.documentElement.classList.add("js");
+(() => {
+  const items = [...document.querySelectorAll(".reveal")];
+  const show = (el, delay = 0) => { el.style.setProperty("--reveal-delay", delay + "ms"); el.dataset.shown = ""; };
+  if (!("IntersectionObserver" in window)) { items.forEach((el) => show(el)); return; }
+  // 首屏已可见的直接显示，不做动画
+  items.forEach((el) => { const r = el.getBoundingClientRect(); if (r.top < innerHeight && r.bottom > 0) { el.dataset.shown = ""; } });
+  const io = new IntersectionObserver((entries) => {
+    entries.filter((e) => e.isIntersecting).forEach((e, i) => { show(e.target, Math.min(i, 4) * 50); io.unobserve(e.target); });
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+  items.filter((el) => !("shown" in el.dataset)).forEach((el) => io.observe(el));
+})();
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function countUp(root) {
+  root.querySelectorAll("[data-count]").forEach((el) => {
+    const to = +el.dataset.count, dec = +el.dataset.dec, unit = el.dataset.unit || "";
+    if (reduce) { el.textContent = to.toFixed(dec) + unit; return; }
+    const start = performance.now(), dur = 640;
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / dur), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = (to * e).toFixed(dec) + unit;
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+function replay(id) {
+  const el = document.getElementById(id);
+  el.classList.remove("play"); void el.offsetWidth; el.classList.add("play"); countUp(el);
+}
+document.querySelectorAll("[data-replay]").forEach((b) => b.addEventListener("click", () => replay(b.dataset.replay)));
+countUp(document.getElementById("metric-demo"));
+document.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => document.getElementById(b.dataset.open).showModal()));
+document.querySelectorAll("dialog").forEach((d) => {
+  d.querySelector("[data-close]").addEventListener("click", () => d.close());
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+});
+const tabs = document.getElementById("tabs"), pill = tabs.querySelector(".pill");
+const place = (btn) => { pill.style.left = btn.offsetLeft + "px"; pill.style.width = btn.offsetWidth + "px"; };
+tabs.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+  tabs.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", x === b)); place(b);
+  b.scrollIntoView({ inline: "center", block: "nearest", behavior: reduce ? "auto" : "smooth" });
+}));
+document.fonts.ready.then(() => place(tabs.querySelector('[aria-selected="true"]')));
+const toast = document.getElementById("toast");
+document.getElementById("publish").addEventListener("click", () => {
+  replay("ok-demo"); toast.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => toast.classList.remove("show"), 2400);
+});
+</script>
+</body>
+</html>

@@ -25,6 +25,35 @@ pnpm db:setup
 
 也可以用 `docker compose up -d --build` 启动全部容器。部署时将 `APP_URL` 设成学生手机能访问的地址。馆内局域网使用时可以将 Web 的 `APP_BIND_ADDRESS` 设为 `0.0.0.0`，并把 `APP_URL` 指向主机的局域网地址。正式外部入口使用 HTTPS，数据库和 RustFS 继续在内网运行。
 
+## 镜像构建与单机部署
+
+提交到 `master` 的 PR 会执行 lint、类型检查、单测、镜像构建和空库启动检查。推送到 `master` 后，同样通过检查的 `linux/amd64` 镜像发布到 `ghcr.io/maqsoodawanhaha/yoga:sha-<完整提交 SHA>`。发布任务的 Actions 摘要会给出可直接使用的 `YOGA_IMAGE`。 [构建流程](.github/workflows/container.yml)
+
+在安装了 Docker 和 Compose 的 Linux 主机上，把 [部署 Compose](deploy/compose.yaml) 和 [环境模板](deploy/.env.example) 放到同一目录，将模板另存为 `.env` 并限制为当前用户可读写（`chmod 600 .env`）。配置镜像引用、正式网址和凭据。若 GHCR 包为私有，先用具有该包读取权限的账号登录 `ghcr.io`。在部署目录运行：
+
+```bash
+docker compose config --quiet
+docker compose pull
+docker compose up -d --wait
+```
+
+Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库表、队列、私有照片桶和首位管理员。初始化容器正常退出后，Web 和 Worker 启动。更新时修改 `YOGA_IMAGE` 并再执行 `pull` 和 `up`，保留原项目名、数据卷和密钥。应用镜像可指回上一个版本，涉及数据库迁移时应先确认旧版本与当前数据库结构兼容。
+
+| 环境变量 | 部署时的值 |
+| --- | --- |
+| `YOGA_IMAGE`、`APP_URL` | Actions 发布的完整镜像引用，以及学生手机可访问的 HTTPS 地址。员工也通过该地址登录。 |
+| `BETTER_AUTH_SECRET`、`APP_CONFIG_ENCRYPTION_KEY` | 分别运行 `openssl rand -hex 32` 生成两个独立密钥。后者用于解密已保存的服务凭据与历史照片位置。 |
+| `POSTGRES_PASSWORD` | 用 `openssl rand -hex 24` 生成十六进制密码。Compose 用它生成容器内的数据库连接。 |
+| `RUSTFS_SECRET_ACCESS_KEY` | 单独用 `openssl rand -hex 24` 生成 RustFS 密钥。访问账号和私有桶默认是 `yoga-storage`、`yoga-photos`，可在模板中配置。 |
+| `ADMIN_EMAIL`、`ADMIN_PASSWORD` | 首位管理员的登录邮箱和至少 12 字符的密码。同一邮箱已经是管理员时，重新部署会保留其当前密码。 |
+| `OPENAI_*` | 可选默认值。管理员可在「服务配置」里填写和测试，后台保存的值优先。 |
+
+Web 在容器内监听 `3000`，默认映射到宿主机 `127.0.0.1:3000`。已有的宿主机反向代理使用 `443` 提供 HTTPS，并转发到该地址。`APP_PORT` 可避开宿主机端口冲突。反代需放行 15 MiB 照片及表单开销，并为同步 AI 规划请求预留响应时间（`OPENAI_TIMEOUT_MS` 默认 180 秒）。PostgreSQL `5432` 和 RustFS `9000` 通过 Compose 内网访问，RustFS 控制台关闭。Worker 和初始化任务无入站端口。
+
+默认项目名为 `yoga`。`yoga_postgres_data` 保存 `/var/lib/postgresql/data` 下的账户、档案、报告及队列，`yoga_rustfs_data` 保存 `/data` 下的私有照片。Docker 管理这两个命名卷。备份时同时保留 PostgreSQL、RustFS 数据和原部署密钥。日常停机用 `docker compose down`，`docker compose down -v` 会删除数据卷。
+
+部署检查覆盖 REQ-01、REQ-03 和 REQ-04 的初始化、身份验证和照片存储。CI 使用临时数据库与照片桶检查管理员登录、Worker 就绪和 RustFS 读写。历史照片保留及配置优先级的完整验收见 AC-16、AC-17。 [验收场景](docs/acceptance.md#验收用例)
+
 ## 验证
 
 ```bash

@@ -34,12 +34,12 @@ export function AppDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-ink/50 backdrop-blur-[1px]" />
+        <Dialog.Overlay className="ui-overlay fixed inset-0 z-[100] bg-ink/50 backdrop-blur-[2px]" />
         <Dialog.Content
           onEscapeKeyDown={(event) => { if (preventClose) event.preventDefault(); }}
           onPointerDownOutside={(event) => { if (preventClose) event.preventDefault(); }}
           onInteractOutside={(event) => { if (preventClose) event.preventDefault(); }}
-          className={`fixed left-1/2 top-1/2 z-[110] flex max-h-[calc(100dvh-2rem)] w-[min(calc(100%-2rem),100vw)] ${maxWidthClass} -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-md)] bg-white text-ink shadow-[var(--shadow-pop)] focus:outline-none`}
+          className={`ui-dialog fixed left-1/2 top-1/2 z-[110] flex max-h-[calc(100dvh-2rem)] w-[min(calc(100%-2rem),100vw)] ${maxWidthClass} -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-md)] bg-white text-ink shadow-[var(--shadow-pop)] focus:outline-none`}
         >
           <header className="flex items-start justify-between gap-4 border-b border-[var(--divider)] px-6 py-4">
             <div className="min-w-0">
@@ -111,12 +111,12 @@ export function AppDrawer({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-ink/50 backdrop-blur-[1px]" />
+        <Dialog.Overlay className="ui-overlay fixed inset-0 z-[100] bg-ink/50 backdrop-blur-[2px]" />
         <Dialog.Content
           onEscapeKeyDown={(event) => { if (preventClose) event.preventDefault(); }}
           onPointerDownOutside={(event) => { if (preventClose) event.preventDefault(); }}
           onInteractOutside={(event) => { if (preventClose) event.preventDefault(); }}
-          className={`fixed inset-y-0 right-0 z-[110] flex w-full ${maxWidthClass} flex-col border-l border-[var(--divider)] bg-paper text-ink shadow-[var(--shadow-pop)] focus:outline-none max-sm:inset-y-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-h-[92dvh] max-sm:max-w-none max-sm:rounded-t-2xl max-sm:border-l-0 max-sm:border-t`}
+          className={`ui-drawer fixed inset-y-0 right-0 z-[110] flex w-full ${maxWidthClass} flex-col border-l border-[var(--divider)] bg-paper text-ink shadow-[var(--shadow-pop)] focus:outline-none max-sm:inset-y-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-h-[92dvh] max-sm:max-w-none max-sm:rounded-t-2xl max-sm:border-l-0 max-sm:border-t`}
         >
           <header className="flex items-center justify-between gap-3 border-b border-[var(--divider)] bg-white px-5 py-4">
             <div className="flex min-w-0 items-center gap-3">

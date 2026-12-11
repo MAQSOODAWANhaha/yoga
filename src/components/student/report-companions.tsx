@@ -31,7 +31,7 @@ export function NutritionCard({ plan }: { plan: ReportPlan }) {
   const icon = <Utensils size={17} aria-hidden="true" />;
   if (!nutrition) {
     return (
-      <section id="report-food" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.dietCard} ${L.orderFood}`}>
+      <section id="report-food" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.dietCard} ${L.orderFood}`} data-reveal="">
         <CompanionHead icon={icon} tone="secondary" title="饮食计划" />
         <p className={styles.pending}>这版计划暂无饮食建议。</p>
       </section>
@@ -46,7 +46,7 @@ export function NutritionCard({ plan }: { plan: ReportPlan }) {
   const fullBasis = !kcal && basisText.length > 16 ? basisText : "";
   const hasFoot = Boolean(hydration || weightGoal);
   return (
-    <section id="report-food" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.dietCard} ${L.orderFood}`}>
+    <section id="report-food" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.dietCard} ${L.orderFood}`} data-reveal="">
       <div className={styles.companionTop}>
         <CompanionHead icon={icon} tone="secondary" title="饮食计划" pill={pill} pillTone={kcal ? "primary" : "secondary"} />
         {fullBasis && <p className={styles.companionBasis}>{fullBasis}</p>}
@@ -98,7 +98,7 @@ export function RecoveryCard({ plan }: { plan: ReportPlan }) {
   const icon = <Moon size={17} aria-hidden="true" />;
   if (!recovery) {
     return (
-      <section id="report-rest" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.recoveryCard} ${L.orderRest}`}>
+      <section id="report-rest" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.recoveryCard} ${L.orderRest}`} data-reveal="">
         <CompanionHead icon={icon} tone="primary" title="睡眠与恢复" />
         <p className={styles.pending}>这版计划暂无睡眠与恢复建议。</p>
       </section>
@@ -115,7 +115,7 @@ export function RecoveryCard({ plan }: { plan: ReportPlan }) {
   const pill = sleepHours ? `建议 ${sleepHours}` : basisText && basisText.length <= 16 ? basisText : basisText ? "作息恢复建议" : undefined;
   const fullBasis = !sleepHours && basisText.length > 16 ? basisText : "";
   return (
-    <section id="report-rest" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.recoveryCard} ${L.orderRest}`}>
+    <section id="report-rest" tabIndex={-1} className={`${styles.card} ${styles.companionCard} ${L.recoveryCard} ${L.orderRest}`} data-reveal="">
       <div className={styles.companionTop}>
         <CompanionHead icon={icon} tone="primary" title="睡眠与恢复" pill={pill} pillTone="neutral" />
         {fullBasis && <p className={styles.companionBasis}>{fullBasis}</p>}
