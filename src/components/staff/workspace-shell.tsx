@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Accessibility, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { LotusMark } from "@/components/ui/lotus-mark";
 import type { StaffUser } from "@/lib/contracts";
 import { errorMessage, send } from "@/lib/request";
 import { AccountContext, ProfileMenuContext, WorkspaceBarActionContext, type WorkspaceBarAction } from "@/components/staff/account";
@@ -59,7 +60,7 @@ function WorkspaceNavigation({ account, current, dossier, immersive, barAction, 
           <header className={styles.mobileHeader}>
             <div className={styles.mobileHeaderInner}>
               <Link href={homeHref} className={styles.mobileBrand}>
-                <span className={styles.mark}><Accessibility size={19} aria-hidden="true" /></span>
+                <span className={styles.mark}><LotusMark size={19} /></span>
                 <span>
                   <strong>禅逸瑜伽</strong>
                   <small>{account.role === "admin" ? "管理工作台" : "教练工作台"}</small>

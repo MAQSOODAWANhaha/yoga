@@ -806,8 +806,30 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     }
     await success(await teacher.patch(review, { data: reviewConfirmation }));
     expect((await detail()).assessments.find(({ id }) => id === reviewId)?.analysis_result).toBeNull();
+    // 发起复测后再发布同阶段修订：分析时应对照当前生效的修订版本
+    const { plan: revisionDraft } = await success<{ plan: Plan }>(await teacher.post(`/api/plans/${firstPlan.id}/revise`));
+    const revisedGuidance = "阶段一修订内容";
+    const { plan: revisionEdited } = await success<{ plan: Plan }>(await teacher.patch(`/api/plans/${revisionDraft.id}`, {
+      data: {
+        revision: revisionDraft.revision,
+        content: {
+          goals: revisionDraft.content.goals,
+          training_directions: [{ ...firstDirection, guidance: revisedGuidance }],
+          expected_at: null,
+        },
+      },
+    }));
+    const { plan: revisionPlanned } = await success<{ plan: Plan }>(await teacher.post(`/api/plans/${revisionDraft.id}/cycle`, {
+      data: { revision: revisionEdited.revision, total_sessions: 48 },
+    }));
+    const revisedFirstPlan = (await success<{ plan: Plan }>(await teacher.post(`/api/plans/${revisionDraft.id}/publish`, {
+      data: { revision: revisionPlanned.revision },
+    }))).plan;
+    expect(revisedFirstPlan).toMatchObject({ stage: 1, status: "published" });
+    const evaluationsBeforeReview = seen.evaluations.length;
     await success(await requestGeneration(review));
     await waitForAssessment(reviewId, "succeeded");
+    expect(seen.evaluations.slice(evaluationsBeforeReview).some(({ text }) => text.includes(revisedGuidance))).toBe(true);
     const secondPlan = await publish(reviewId, "阶段二审核内容");
     expect(secondPlan.stage).toBe(2);
     expect(seen.cyclePlans.length).toBeGreaterThanOrEqual(1);
@@ -820,9 +842,9 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         daily_action: "每日复习站姿练习。",
       })),
     });
-    expect((await detail()).plans.filter((plan) => plan.status === "published")).toHaveLength(2);
+    expect((await detail()).plans.filter((plan) => plan.status === "published")).toHaveLength(3);
     expect((await detail()).assessments.find((entry) => entry.id === reviewId))
-      .toMatchObject({ source_plan_id: firstPlan.id, comparison_id: initialId });
+      .toMatchObject({ source_plan_id: revisedFirstPlan.id, comparison_id: initialId });
     const sharedAfterReview = await shared();
     const reviewView = sharedAfterReview.assessments.find((entry) => entry.id === reviewId);
     const reviewBack = reviewView!.photos.find((photo) => photo.view === "back")!;
@@ -867,7 +889,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect(latestRequest.fingerprints.slice(3)).not.toEqual(latestRequest.fingerprints.slice(0, 3));
     expect((await detail()).assessments.find((entry) => entry.id === latestReviewId))
       .toMatchObject({ source_plan_id: secondPlan.id, comparison_id: reviewId });
-    expect((await shared()).plans).toHaveLength(2);
+    expect((await shared()).plans).toHaveLength(3);
     expect((await shared()).assessments).toHaveLength(2);
 
     for (const width of [320, 390, 768, 1280, 1440]) {
@@ -1158,7 +1180,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await expect(staffPage.getByText("方案与对应完整评估报告已发布，会员可通过分享链接查看。")).toBeVisible();
       await expect(staffPage.getByText(/^已发布 · \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
       const publishedShare = await shared();
-      expect(publishedShare.plans).toHaveLength(3);
+      expect(publishedShare.plans).toHaveLength(4);
       expect(publishedShare.assessments).toHaveLength(3);
       const publishedPlan = publishedShare.plans.find(({ id }) => id === reviewDraft.id);
       expect(publishedPlan?.content).not.toHaveProperty("schedule");

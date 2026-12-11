@@ -68,7 +68,7 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 客户端流量从 HTTPS 入口到达 Web。数据库、RustFS 对象接口和管理端口位于内网。PostgreSQL 和 RustFS 使用独立持久卷，容器替换时继续挂载原卷。进程启动参数、数据库连接和服务配置加密密钥由部署环境注入。
 
-GitHub Actions 检查 PR 和 `master` 的应用及容器部署，并将通过空库启动检查的 `master` 镜像按提交 SHA 发布到 GHCR。同一镜像用于初始化、Web 和 Worker。正式部署 Compose 拉取指定镜像，由一次性初始化任务在依赖就绪后迁移数据库、初始化队列、创建私有照片桶及首位管理员。宿主将 Web 的回环映射端口交给 HTTPS 入口，PostgreSQL 和 RustFS 使用各自的内部端口。部署变量、端口及数据卷见 [镜像构建与单机部署](../README.md#镜像构建与单机部署)。涉及 REQ-01、REQ-03、REQ-04 和 AC-16、AC-17。
+GitHub Actions 检查 PR 和 `master` 的应用、端到端验收及容器部署，并将通过空库启动检查的 `master` 镜像按提交 SHA 发布到 GHCR。同一镜像用于初始化、Web 和 Worker。正式部署 Compose 拉取指定镜像，由一次性初始化任务在依赖就绪后迁移数据库、初始化队列、创建私有照片桶及首位管理员。宿主将 Web 的回环映射端口交给 HTTPS 入口，PostgreSQL 和 RustFS 使用各自的内部端口。部署变量、端口及数据卷见 [镜像构建与单机部署](../README.md#镜像构建与单机部署)。涉及 REQ-01、REQ-03、REQ-04 和 AC-16、AC-17。
 
 ## 数据与版本
 
@@ -76,7 +76,7 @@ GitHub Actions 检查 PR 和 `master` 的应用及容器部署，并将通过空
 | --- | --- | --- |
 | 员工认证 | `staff_user`、`staff_account`、`staff_session`、`staff_verification` | 分别保存账号身份、认证凭据、登录会话及认证框架的验证记录。`ban_expires_at` 保存封禁到期时间，`password_hash` 保存密码哈希，`impersonator_id` 保存代登录的发起者。Better Auth 通过 Drizzle 映射读取。 |
 | 学生档案 | `student` | 保存姓名、可选电话和归档时间。`owner_id` 记录当前负责老师，移交档案时更新。身体资料、目标及照片分析授权随对应评估保存。 |
-| 评估记录 | `assessment` | 每名学生一份初评，每阶段至多一份复测。`input_data` 保存录入资料，`analysis_result` 保存模型结果。复测用 `source_plan_id` 记录发起时的生效版本，`latest_task_id` 指向当前评估任务。 |
+| 评估记录 | `assessment` | 每名学生一份初评，每阶段至多一份复测。`input_data` 保存录入资料，`analysis_result` 保存模型结果。复测用 `source_plan_id` 记录该阶段生效版本，发起分析时更新为本阶段最新发布的修订，`latest_task_id` 指向当前评估任务。 |
 | 评估照片 | `assessment_photo`、`storage_location` | 照片通过 `assessment_id` 归属评估，保存视角、侧别、上传时间、像素尺寸（`width_px`、`height_px`）和对象键。`storage_location_id` 引用历史存储位置，`encrypted_config` 保存该位置的加密配置。换桶后仍可按原位置读取。 |
 | 评估任务 | `assessment_task` | 每次任务保存所属评估、请求编号、输入与照片快照（`input_snapshot`）、运行状态、错误消息（`error_message`）和模型标识（`model_id`）。`assessment_id` 与 `request_id` 共同保证同一次请求的幂等性。pg-boss 在独立的 `pgboss` schema 保存队列投递和重试状态。 |
 | 训练计划与阶段 | `training_plan` | 每行是一版计划，关联所属学生及来源评估。阶段由评估和计划的 `stage` 表达。内容保存训练方向、周期和预计复测日期等资料，`revision` 用于草案并发编辑校验。 |
@@ -214,7 +214,7 @@ Worker 用官方 `openai` SDK 的 `client.responses.create` 调用 `POST /v1/res
 
 1. **建档和初评。** 打通管理员服务配置、环境变量回退、两项服务的连通性与可用性测试、老师档案范围、RustFS 私有上传及评估。用测试图片和固定模型回复验证必填校验、Responses API 传参、结构校验、重复提交和老师用原快照重试。
 2. **计划及学生查看。** 核对建议编辑、方案修订、周期保存、确认发布、内嵌融合版行动思维导图、访问码和留言。覆盖草案隔离、工作台真实记录预览与管理员只读、越权访问、分享失效和重复发布请求。
-3. **复测及下一阶段。** 从同一名学生的初评走完两次复测和下一阶段建议发布。验证每次引用锁定到当时生效的计划，只发送本次与上次完成评估的三视图。核对同视角配对、不充分证据提示、方案关联开放范围和历史照片回看。
+3. **复测及下一阶段。** 从同一名学生的初评走完两次复测和下一阶段建议发布。验证每次分析对照本阶段当前生效的计划（发起复测后发布的同阶段修订同样生效），只发送本次与上次完成评估的三视图。核对同视角配对、不充分证据提示、方案关联开放范围和历史照片回看。
 
 Node.js 内置测试覆盖照片格式、方向处理和模型探针契约。Playwright 使用合成模型服务，覆盖真实 RustFS、评估队列、权限、发布版本和分享生命周期。在 1,280 px 与 390 px 对照设计稿，并在 1,440 px、768 px 与 320 px 检查自适应布局。实体手机验收关注系统照片选择、导图排版与实际分享浏览器。 [验收文档](acceptance.md)
 

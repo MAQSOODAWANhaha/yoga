@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Accessibility, ArrowRight, Camera, ChartNoAxesCombined, FolderOpen, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Camera, ChartNoAxesCombined, FolderOpen, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { version } from "../../../package.json";
+import { LotusMark } from "@/components/ui/lotus-mark";
 import { errorMessage, request, RequestError, send } from "@/lib/request";
 import { AppCheckbox, AppInput } from "@/components/staff/ui";
 import styles from "./login.module.css";
@@ -72,7 +73,7 @@ export default function Login() {
     <div className={styles.layout}>
       <header className={styles.cover}>
         <div className={styles.brand}>
-          <span className={styles.mark}><Accessibility size={20} aria-hidden="true" /></span>
+          <span className={styles.mark}><LotusMark size={20} /></span>
           <div className={styles.brandName}>
             <strong className={styles.desktop}>禅逸瑜伽 · 教练工作台</strong>
             <h1 className={styles.mobile}>禅逸瑜伽 · 教练工作台</h1>

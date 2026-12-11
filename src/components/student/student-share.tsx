@@ -1,8 +1,9 @@
 "use client";
 
-import { Accessibility, ArrowRight, BookOpen, Link2Off, LockKeyhole, ShieldCheck } from "lucide-react";
+import { ArrowRight, BookOpen, Link2Off, LockKeyhole, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { LotusMark } from "@/components/ui/lotus-mark";
 import { AppCheckbox, AppInput } from "@/components/ui/input";
 import type { Comment } from "@/lib/contracts";
 import type { ShareView } from "@/lib/report-contracts";
@@ -45,7 +46,7 @@ function Header() {
   return (
     <header className={styles.accessBrand}>
       <div className={styles.accessBrandMain}>
-        <span className={styles.accessMark}><Accessibility size={18} aria-hidden="true" /></span>
+        <span className={styles.accessMark}><LotusMark size={18} /></span>
         <div>
           <strong>禅逸瑜伽</strong>
           <span>会员体态评估报告专属通道</span>

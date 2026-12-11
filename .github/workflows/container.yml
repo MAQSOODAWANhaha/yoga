@@ -31,9 +31,80 @@ jobs:
           docker build --tag yoga-workspace:ci .
           bash scripts/smoke-container.sh yoga-workspace:ci
 
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: yoga
+          POSTGRES_PASSWORD: ci-e2e-only
+          POSTGRES_DB: yoga_e2e
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U yoga -d yoga_e2e"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+      rustfs:
+        image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        env:
+          RUSTFS_ACCESS_KEY: yoga-storage
+          RUSTFS_SECRET_KEY: ci-e2e-only-rustfs
+          RUSTFS_CONSOLE_ENABLE: "false"
+        ports: ["127.0.0.1:9000:9000"]
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 9000"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Prepare isolated test environment
+        run: |
+          corepack pnpm install --frozen-lockfile
+          umask 077
+          cat > .env.e2e <<EOF
+          APP_URL=http://127.0.0.1:32170
+          BETTER_AUTH_SECRET=$(openssl rand -hex 32)
+          APP_CONFIG_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          DATABASE_URL=postgresql://yoga:ci-e2e-only@127.0.0.1:5432/yoga_e2e
+          ADMIN_EMAIL=admin@example.test
+          ADMIN_PASSWORD=$(openssl rand -hex 18)
+          RUSTFS_ENDPOINT=http://127.0.0.1:9000
+          RUSTFS_BUCKET=yoga-e2e
+          RUSTFS_ACCESS_KEY_ID=yoga-storage
+          RUSTFS_SECRET_ACCESS_KEY=ci-e2e-only-rustfs
+          INIT_RUSTFS_BUCKET=1
+          OPENAI_TIMEOUT_MS=180000
+          EOF
+          corepack pnpm exec tsx --env-file=.env.e2e src/server/setup.ts
+          corepack pnpm exec playwright install --with-deps chromium
+      - name: Run end-to-end acceptance
+        run: |
+          corepack pnpm dev:e2e > dev.log 2>&1 &
+          corepack pnpm exec tsx --env-file=.env.e2e src/worker.ts > worker.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl --silent --fail --output /dev/null http://127.0.0.1:32170/api/health && break
+            sleep 2
+          done
+          corepack pnpm test:e2e
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure
+          path: |
+            dev.log
+            worker.log
+            test-results/
+          retention-days: 7
+
   publish:
     if: github.event_name == 'push'
-    needs: verify
+    needs: [verify, e2e]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

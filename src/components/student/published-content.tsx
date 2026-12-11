@@ -1,8 +1,9 @@
 "use client";
 
-import { Accessibility, AlertTriangle, CalendarDays, MessageCircle, Star, Target } from "lucide-react";
+import { AlertTriangle, CalendarDays, MessageCircle, Star, Target } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { LotusMark } from "@/components/ui/lotus-mark";
 import { PlanDiagram } from "@/components/plan-diagram";
 import { AppSelect } from "@/components/ui/select";
 import { postureGradeLabels } from "@/lib/contracts";
@@ -311,7 +312,7 @@ export function PublishedContent({
           <div className={styles.mastLeading}>
             {previewDesktopBack && <div className={styles.desktopBack}>{previewDesktopBack}</div>}
             <div className={styles.reportIdentity}>
-              <span className={styles.reportIcon}><Accessibility size={22} aria-hidden="true" /></span>
+              <span className={styles.reportIcon}><LotusMark size={22} /></span>
               <div>
                 <h1>
                   {preview && <span className={`${styles.desktopTitle} ${L.mastTitle}`}>{view.name} · 体态分析报告</span>}
