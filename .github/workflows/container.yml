@@ -50,6 +50,7 @@ jobs:
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --tag "$image" .
           bash scripts/smoke-container.sh "$image"
+          docker tag "$image" "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
           printf 'YOGA_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
       - name: Publish to GitHub Container Registry
         env:
@@ -57,4 +58,5 @@ jobs:
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$YOGA_IMAGE"
-          printf 'Deployment image\n\n```text\nYOGA_IMAGE=%s\n```\n' "$YOGA_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          docker push "ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+          printf 'Deployment image\n\n```text\nYOGA_IMAGE=%s\n```\n\nAlso published as `ghcr.io/%s:latest` (the compose.yaml default).\n' "$YOGA_IMAGE" "${GITHUB_REPOSITORY,,}" >> "$GITHUB_STEP_SUMMARY"

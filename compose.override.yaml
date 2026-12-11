@@ -1,0 +1,23 @@
+# 仅本地开发使用：与 compose.yaml 同目录时由 docker compose 自动合并，部署服务器不需要此文件。
+# 用当前代码构建应用镜像，并把 PostgreSQL、RustFS 开放到本机供 pnpm dev 与端到端测试连接。
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-15432}:5432"
+
+  rustfs:
+    ports:
+      - "127.0.0.1:${RUSTFS_LOCAL_PORT:-19000}:9000"
+
+  setup:
+    image: yoga-workspace:local
+    build: .
+
+  web:
+    image: yoga-workspace:local
+    build: .
+
+  worker:
+    image: yoga-workspace:local
+    build: .

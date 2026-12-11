@@ -1,14 +1,25 @@
 name: yoga
 
+# 部署只需要本文件和同目录的 .env：docker compose pull && docker compose up -d --wait
+# 应用镜像从 GHCR 拉取；PostgreSQL 与 RustFS 只在 Compose 内网按服务名访问。
+# 仓库内的 compose.override.yaml 仅供本地开发（本地构建镜像、开放调试端口），部署时不需要。
+
 x-application: &application
-  image: yoga-workspace:local
-  build:
-    context: .
-  env_file: .env
-  environment:
-    APP_URL: ${APP_URL:-http://localhost:3000}
-    DATABASE_URL: ${COMPOSE_DATABASE_URL}
-    RUSTFS_ENDPOINT: ${RUSTFS_INTERNAL_ENDPOINT:-http://rustfs:9000}
+  image: ${YOGA_IMAGE:-ghcr.io/maqsoodawanhaha/yoga:latest}
+  environment: &application-env
+    APP_URL: ${APP_URL:?Set APP_URL to the address students and staff open}
+    YOGA_STUDIO_NAME: ${YOGA_STUDIO_NAME:-禅逸瑜伽}
+    BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+    APP_CONFIG_ENCRYPTION_KEY: ${APP_CONFIG_ENCRYPTION_KEY:?Set APP_CONFIG_ENCRYPTION_KEY}
+    DATABASE_URL: postgresql://yoga:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/yoga
+    RUSTFS_ENDPOINT: http://rustfs:9000
+    RUSTFS_BUCKET: ${RUSTFS_BUCKET:-yoga-photos}
+    RUSTFS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY_ID:-yoga-storage}
+    RUSTFS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_ACCESS_KEY:?Set RUSTFS_SECRET_ACCESS_KEY}
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_MODEL: ${OPENAI_MODEL:-}
+    OPENAI_TIMEOUT_MS: ${OPENAI_TIMEOUT_MS:-}
 
 services:
   postgres:
@@ -16,13 +27,11 @@ services:
     environment:
       POSTGRES_USER: yoga
       POSTGRES_DB: yoga
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-15432}:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U yoga -d yoga"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "yoga", "-d", "yoga"]
       interval: 2s
       timeout: 3s
       retries: 20
@@ -31,15 +40,13 @@ services:
   rustfs:
     image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     environment:
-      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY_ID}
-      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_ACCESS_KEY}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY_ID:-yoga-storage}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_ACCESS_KEY:?Set RUSTFS_SECRET_ACCESS_KEY}
       RUSTFS_CONSOLE_ENABLE: "false"
-    ports:
-      - "127.0.0.1:${RUSTFS_LOCAL_PORT:-19000}:9000"
     volumes:
       - rustfs_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 9000"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
       interval: 2s
       timeout: 3s
       retries: 20
@@ -47,7 +54,13 @@ services:
 
   setup:
     <<: *application
-    command: ["./node_modules/.bin/tsx", "--env-file-if-exists=.env", "src/server/setup.ts"]
+    command: ["./node_modules/.bin/tsx", "src/server/setup.ts"]
+    environment:
+      <<: *application-env
+      INIT_RUSTFS_BUCKET: "1"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      ADMIN_NAME: ${ADMIN_NAME:-馆内管理员}
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,10 +84,11 @@ services:
 
   worker:
     <<: *application
-    command: ["./node_modules/.bin/tsx", "--env-file-if-exists=.env", "src/worker.ts"]
+    command: ["./node_modules/.bin/tsx", "src/worker.ts"]
     depends_on:
       setup:
         condition: service_completed_successfully
+    stop_grace_period: 30s
     restart: unless-stopped
 
 volumes:

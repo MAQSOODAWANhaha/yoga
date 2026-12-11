@@ -9,7 +9,7 @@ url="http://127.0.0.1:$port"
 email=admin@example.test
 password=$(openssl rand -hex 18)
 fixture=$(mktemp -d)
-compose=(docker compose -p "$project" --env-file "$fixture/.env" -f "$root/deploy/compose.yaml")
+compose=(docker compose -p "$project" --env-file "$fixture/.env" -f "$root/compose.yaml")
 
 cleanup() {
   local status=$?
