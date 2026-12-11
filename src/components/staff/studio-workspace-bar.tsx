@@ -1,6 +1,7 @@
-import { Accessibility, Camera, LayoutDashboard, Settings, UserRoundCog, UsersRound } from "lucide-react";
+import { Camera, LayoutDashboard, Settings, UserRoundCog, UsersRound } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { LotusMark } from "@/components/ui/lotus-mark";
 import type { StaffUser } from "@/lib/contracts";
 import { useOpenProfile } from "./account";
 import styles from "./studio-workspace-bar.module.css";
@@ -40,7 +41,7 @@ export function StudioWorkspaceBar({ account, current, action, primary, onItemCl
     <header className={styles.bar}>
       <div className={styles.inner}>
         <Link href={homeHref} className={styles.brand}>
-          <span className={styles.mark}><Accessibility size={21} aria-hidden="true" /></span>
+          <span className={styles.mark}><LotusMark size={21} /></span>
           <span><strong>禅逸瑜伽 · {account.role === "admin" ? "管理工作台" : "教练工作台"}</strong><small>会员档案与体态评估管理系统</small></span>
         </Link>
         <nav aria-label="主导航" className={styles.navigation}>

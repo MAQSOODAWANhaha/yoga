@@ -571,7 +571,8 @@ export async function generateCyclePlan(config: OpenAIConfig, input: CycleGenera
     const validatedCycle = planSchema.shape.cycle.safeParse({
       recommended_min: minBound,
       recommended_max: maxBound,
-      weekly_lessons: Math.min(7, Math.max(1, cycle.weekly_lessons || input.weekly_lessons)),
+      // 每周节数以老师指定或评估建议为准，不采用模型改写的值
+      weekly_lessons: input.weekly_lessons,
       phases: cycle.phases,
     });
     const validatedRetests = planSchema.shape.retests.safeParse(retests);

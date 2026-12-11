@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowDownUp, ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, ClipboardClock, Camera,
+  ArrowDownUp, ArrowRight, Archive, ChevronLeft, ChevronRight, ClipboardClock, Camera,
   Dumbbell, FolderOpen, MessageCircle, Pencil, RefreshCw, Search, ShieldCheck, SlidersHorizontal,
 } from "lucide-react";
 import Link from "next/link";
@@ -192,7 +192,7 @@ function ArchiveSummary({ summary, loading, admin }: { summary: ReturnType<typeo
     },
     admin
       ? { key: "archive", label: "累计会员反馈", mobile: "会员反馈", count: commentCount, detail: "含阶段复测反馈", short: "复测反馈", icon: MessageCircle }
-      : { key: "archive", label: "已结课归档", mobile: "已结课归档", count: counts.archived, detail: "体态评估达标", short: "已达标", icon: BadgeCheck },
+      : { key: "archive", label: "已结课归档", mobile: "已结课归档", count: counts.archived, detail: "记录完整保留", short: "记录保留", icon: Archive },
   ];
   return (
     <section className={styles.kpis} aria-label="档案统计概览" aria-busy={loading}>
@@ -276,7 +276,7 @@ function Metrics({ body }: { body: StudentDirectoryEntry["body"] }) {
 function Issues({ student, mobile = false }: { student: StudentDirectoryEntry; mobile?: boolean }) {
   if (!student.issues.length) {
     if (mobile) return null;
-    if (student.status === "archived") return <span className={styles.achievedBadge}>体态对称 · 已达标</span>;
+    if (student.status === "archived") return <span className={styles.archivedBadge}>已结课归档</span>;
     if (student.status === "pending-capture") {
       const phase = pendingPhase(student);
       const text = phase === "analyzing" ? "三视角照片已齐 · AI 正在分析" :
@@ -346,7 +346,7 @@ function Progress({ student, onEdit, mobile = false }: { student: StudentDirecto
         : phase === "failed"
           ? `已完成 ${progress.completed_sessions} / ${progress.total_sessions} 节 · 复评失败`
           : `已完成 ${progress.completed_sessions} / ${progress.total_sessions} 节 · 需阶段复评`)
-      : `${progress.completed_sessions} / ${progress.total_sessions} 节 · 体态对称已达标`;
+      : `${progress.completed_sessions} / ${progress.total_sessions} 节 · 已结课`;
     return onEdit ? (
       <button className={styles.progressNote} data-tone={phase === "analyzing" ? "analyzing" : status} type="button" aria-label={`更新${name}的课程进度`} onClick={onEdit}>{label}</button>
     ) : <span className={styles.progressNote} data-tone={phase === "analyzing" ? "analyzing" : status}>{label}</span>;

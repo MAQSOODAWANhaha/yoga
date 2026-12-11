@@ -351,10 +351,15 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       source_plan: null,
     };
     if (record.kind === "review") {
-      const [source] = record.source_plan_id ? await tx.select().from(plans)
-        .where(and(eq(plans.id, record.source_plan_id), eq(plans.student_id, record.student_id), eq(plans.status, "published"))) : [];
+      // 分析时对照本阶段当前生效的版本：发起复测后若发布了同阶段修订，改用最新修订并更新引用
+      const [source] = await tx.select().from(plans).where(and(
+        eq(plans.student_id, record.student_id), eq(plans.stage, record.stage), eq(plans.status, "published"),
+      )).orderBy(desc(plans.published_at), desc(plans.created_at), desc(plans.id)).limit(1);
       if (!source) fail(409, "未找到该阶段已发布的训练计划");
       snapshot.source_plan = source.content;
+      if (record.source_plan_id !== source.id) {
+        await tx.update(assessments).set({ source_plan_id: source.id }).where(eq(assessments.id, id));
+      }
       const history = await tx.select().from(assessments)
         .where(eq(assessments.student_id, record.student_id)).orderBy(desc(assessments.created_at));
       const previous = previousCompletedAssessment(record, history);

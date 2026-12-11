@@ -27,7 +27,7 @@ pnpm db:setup
 
 ## 镜像构建与单机部署
 
-提交到 `master` 的 PR 会执行 lint、类型检查、单测、镜像构建和空库启动检查。推送到 `master` 后，同样通过检查的 `linux/amd64` 镜像发布到 `ghcr.io/maqsoodawanhaha/yoga`，同时打 `latest` 和 `sha-<完整提交 SHA>` 两个标签。发布任务的 Actions 摘要会给出固定版本的 `YOGA_IMAGE`。 [构建流程](.github/workflows/container.yml)
+提交到 `master` 的 PR 会执行 lint、类型检查、单测、端到端验收（临时 PostgreSQL 与 RustFS 服务容器、合成模型接口）、镜像构建和空库启动检查。`master` 已开启分支保护，须经 PR 且 `verify`、`e2e` 检查通过后合并。推送到 `master` 后，同样通过检查的 `linux/amd64` 镜像发布到 `ghcr.io/maqsoodawanhaha/yoga`，同时打 `latest` 和 `sha-<完整提交 SHA>` 两个标签。发布任务的 Actions 摘要会给出固定版本的 `YOGA_IMAGE`。 [构建流程](.github/workflows/container.yml)
 
 部署主机只需要 [compose.yaml](compose.yaml) 和由 [环境模板](.env.example) 另存的 `.env`，无需拉取代码或构建镜像。两个文件放在同一目录，`.env` 限制为当前用户可读写（`chmod 600 .env`），填写正式网址和凭据，模板末尾的本地开发项可删除。镜像默认拉取 `latest`，需要固定版本时设置 `YOGA_IMAGE`。在部署目录运行：
 
@@ -51,7 +51,7 @@ Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库�
 | `TRUSTED_PROXY_IPS`、`TRUST_X_REAL_IP` | 通过反代提供工作台时，填写受信代理地址并由入口清洗客户端地址头。仅在 Web 只经受信入口访问且入口覆盖 `X-Real-IP` 时，可使用 `TRUST_X_REAL_IP=1`。 |
 | `ALLOW_PRIVATE_OPENAI_URL` | 使用经授权的内网模型网关时设为 `1`。 |
 
-Web 在容器内监听 `3000`，默认映射到宿主机 `127.0.0.1:3000`。已有的宿主机反向代理使用 `443` 提供 HTTPS，并转发到该地址。`APP_PORT` 可避开宿主机端口冲突。反代需放行 15 MiB 照片及表单开销，并为同步 AI 规划请求预留响应时间（`OPENAI_TIMEOUT_MS` 默认 180 秒）。PostgreSQL `5432` 和 RustFS `9000` 通过 Compose 内网访问，RustFS 控制台关闭。Worker 和初始化任务无入站端口。
+Web 在容器内监听 `3000`，默认映射到宿主机 `127.0.0.1:3000`。已有的宿主机反向代理使用 `443` 提供 HTTPS，并转发到该地址。`APP_PORT` 可避开宿主机端口冲突。反代需放行 15 MiB 照片及表单开销，并为同步 AI 规划请求预留至少 90 秒响应时间（周期规划请求上限 90 秒且不重试，可在 Cloudflare 隧道 100 秒限制内完成；后台评估任务按 `OPENAI_TIMEOUT_MS`，默认 180 秒）。PostgreSQL `5432` 和 RustFS `9000` 通过 Compose 内网访问，RustFS 控制台关闭。Worker 和初始化任务无入站端口。
 
 默认项目名为 `yoga`。`yoga_postgres_data` 保存 `/var/lib/postgresql/data` 下的账户、档案、报告及队列，`yoga_rustfs_data` 保存 `/data` 下的私有照片。Docker 管理这两个命名卷。备份时同时保留 PostgreSQL、RustFS 数据和原部署密钥。日常停机用 `docker compose down`，`docker compose down -v` 会删除数据卷。
 
