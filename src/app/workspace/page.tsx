@@ -11,12 +11,12 @@ function WorkspaceHome() {
 
   useEffect(() => {
     if (account.role === "admin") {
-      router.replace("/workspace/teachers");
+      router.replace("/workspace/overview");
     }
   }, [account.role, router]);
 
   if (account.role === "admin") {
-    return <p role="status" className="p-6 text-sm text-muted">正在前往老师列表…</p>;
+    return <p role="status" className="p-6 text-sm text-muted">正在前往数据概览…</p>;
   }
 
   return <StudentDirectoryView />;

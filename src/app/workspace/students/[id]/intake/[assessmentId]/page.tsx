@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AssessmentEditor } from "@/components/staff/assessment-editor";
 import { useStaffAccount } from "@/components/staff/account";
-import { errorMessage } from "@/components/staff/request";
+import { errorMessage } from "@/lib/request";
 import { useStudentDetail } from "@/components/staff/student-detail";
 import { Feedback } from "@/components/staff/ui";
 import styles from "@/components/staff/assessment-intake.module.css";
@@ -18,10 +18,10 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
   const [submittedTaskId, setSubmittedTaskId] = useState<string>();
   const [pollError, setPollError] = useState("");
   const assessment = detail?.assessments.find((record) => record.id === assessmentId);
-  const previous = detail?.assessments.find((record) => record.id === assessment?.comparisonId);
-  const ownsRecord = account.role === "teacher" && detail?.student.ownerId === account.id;
-  const locked = Boolean(assessment?.publication || detail?.plans.some((plan) =>
-    plan.assessmentId === assessmentId && plan.status === "published"));
+  const previous = detail?.assessments.find((record) => record.id === assessment?.comparison_id);
+  const ownsRecord = account.role === "teacher" && detail?.student.owner_id === account.id;
+  const locked = Boolean(detail?.plans.some((plan) =>
+    plan.assessment_id === assessmentId && plan.status === "published"));
   const edit = query.get("edit") === "1";
   const fromReport = edit || query.get("from") === "report";
   const dossier = `/workspace/students/${id}`;
@@ -29,7 +29,7 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
   const reportHref = `${dossier}/preview?assessment=${assessmentId}`;
   const pendingSubmission = Boolean(submittedTaskId && assessment?.task?.id !== submittedTaskId);
   const working = pendingSubmission || assessment?.task?.status === "queued" || assessment?.task?.status === "running";
-  const shouldOpenReport = Boolean(assessment?.result && !working && (!edit || locked || !ownsRecord || submittedTaskId));
+  const shouldOpenReport = Boolean(assessment?.analysis_result && !working && (!edit || locked || !ownsRecord || submittedTaskId));
 
   useEffect(() => {
     if (shouldOpenReport) router.replace(reportHref);
@@ -59,7 +59,7 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
       !shouldOpenReport && assessment && (!ownsRecord || locked) ? "请由建档老师录入未发布的评估资料。" : "");
     return (
       <main className={styles.main}>
-        <Link className="text-sm font-semibold text-pine" href={fromReport || shouldOpenReport ? reportHref : "/workspace"}>
+        <Link className="text-sm font-semibold text-primary" href={fromReport || shouldOpenReport ? reportHref : "/workspace"}>
           {fromReport || shouldOpenReport ? "返回评估报告" : "返回档案列表"}
         </Link>
         {reason ? <Feedback message={reason} /> : <p role="status">{shouldOpenReport ? "正在打开评估报告…" : "正在加载评估资料…"}</p>}
@@ -67,8 +67,11 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
     );
   }
 
+  const planStage = detail?.plans.find((plan) => plan.id === assessment?.source_plan_id)?.stage
+    ?? detail?.plans.find((plan) => plan.status === "published")?.stage;
+
   return (
-    <AssessmentEditor assessment={assessment} previous={previous} student={detail.student} working={working}
+    <AssessmentEditor assessment={assessment} previous={previous} planStage={planStage} student={detail.student} working={working}
       backToReport={fromReport} pollError={pollError} reload={reload} onQueued={(task) => setSubmittedTaskId(task.id)} />
   );
 }

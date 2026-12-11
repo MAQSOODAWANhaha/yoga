@@ -3,8 +3,8 @@
 import { Copy, ExternalLink, Link2, RotateCcw } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Share } from "@/lib/contracts";
-import { errorMessage, send } from "./request";
-import { Button, Feedback, Field, Input, Panel, Status, buttonClass } from "./ui";
+import { errorMessage, send } from "@/lib/request";
+import { AppCheckbox, AppDatePicker, Button, Feedback, Field, Input, Panel, Status, buttonClass } from "./ui";
 
 function dateInput(value: string | null | undefined) {
   if (!value) return "";
@@ -24,35 +24,58 @@ export function SharePanel({
   reload: () => Promise<unknown>;
 }) {
   const [code, setCode] = useState("");
-  const [expiry, setExpiry] = useState(dateInput(share?.expiresAt));
-  const [limited, setLimited] = useState(Boolean(share?.expiresAt));
+  const [expiry, setExpiry] = useState(dateInput(share?.expires_at));
+  const [limited, setLimited] = useState(Boolean(share?.expires_at));
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
   const [clock, setClock] = useState(() => Date.now());
-  const active = share && !share.revokedAt && (!share.expiresAt || new Date(share.expiresAt).getTime() > clock);
+  const active = share && !share.revoked_at && (!share.expires_at || new Date(share.expires_at).getTime() > clock);
   const path = share ? "/s/" + share.token : "";
   const endpoint = "/api/students/" + studentId + "/share";
 
   useEffect(() => {
-    if (!share?.expiresAt || share.revokedAt) return;
+    if (!share?.expires_at || share.revoked_at) return;
     const timer = setInterval(() => setClock(Date.now()), 15_000);
     return () => clearInterval(timer);
-  }, [share?.expiresAt, share?.revokedAt]);
+  }, [share?.expires_at, share?.revoked_at]);
 
   function fillCode() {
-    setCode(String(10000000 + crypto.getRandomValues(new Uint32Array(1))[0] % 90000000));
+    setCode(String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function saveExpiryOnly() {
+    if (limited && !expiry) {
+      setError("请选择链接到期时间。");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await send(endpoint, "POST", { code, expiresAt: limited ? new Date(expiry).toISOString() : null });
+      await send(endpoint, "PATCH", { expires_at: limited && expiry ? new Date(expiry).toISOString() : null });
+      await reload();
+      setNotice("分享有效期已更新（原访问码与当前会话继续有效）。");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (limited && !expiry) {
+      setError("请选择分享过期日期。");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await send(endpoint, "POST", { code, expires_at: limited ? new Date(expiry).toISOString() : null });
       await reload();
       setIssuedCode(code);
       setCode("");
@@ -101,7 +124,7 @@ export function SharePanel({
               <h3 className="flex items-center gap-2 text-sm font-medium text-primary"><Link2 size={17} aria-hidden="true" />学生专属链接</h3>
               <dl className="grid gap-0.5 text-sm sm:flex sm:flex-wrap sm:gap-2">
                 <dt className="text-muted">有效期</dt>
-                <dd className="tabular-nums text-ink">{share.expiresAt ? new Date(share.expiresAt).toLocaleString("zh-CN") : "长期有效"}</dd>
+                <dd className="tabular-nums text-ink">{share.expires_at ? new Date(share.expires_at).toLocaleString("zh-CN") : "长期有效"}</dd>
               </dl>
               <div className="flex flex-wrap gap-2">
                 {editable && <Button kind="secondary" onClick={() => copy(new URL(path, window.location.origin).href, "已复制学生链接。")}><Copy size={15} aria-hidden="true" /> 复制学生链接</Button>}
@@ -158,14 +181,33 @@ export function SharePanel({
                     </button>
                   ))}
                 </div>
-                <label className="flex min-h-10 items-center gap-2 text-sm font-medium">
-                  <input className="size-4 shrink-0 accent-primary" type="checkbox" checked={limited} onChange={(event) => setLimited(event.target.checked)} />
-                  指定到期时间
-                </label>
-                {limited && <Field label="到期时间"><Input type="datetime-local" required value={expiry} onChange={(event) => setExpiry(event.target.value)} /></Field>}
+                <AppCheckbox
+                  id="share-panel-limited"
+                  checked={limited}
+                  disabled={busy}
+                  onCheckedChange={(checked) => {
+                    setLimited(checked);
+                    if (!checked) setExpiry("");
+                  }}
+                  label="指定到期时间"
+                />
+                {limited && (
+                  <Field label="到期时间">
+                    <AppDatePicker
+                      ariaLabel="到期时间"
+                      mode="datetime"
+                      disabled={busy}
+                      clearable={false}
+                      value={expiry}
+                      placeholder="选择到期日期与时间"
+                      onChange={setExpiry}
+                    />
+                  </Field>
+                )}
               </div>
               <div className="flex flex-wrap gap-2 border-t border-[var(--divider)] pt-3">
                 <Button type="submit" disabled={busy}>{busy ? "正在保存…" : active ? "更新学生分享" : "开通学生分享"}</Button>
+                {active && <Button kind="secondary" disabled={busy} onClick={() => void saveExpiryOnly()}>仅保存有效期</Button>}
                 {active && !confirm && <Button kind="plain" disabled={busy} onClick={() => setConfirm(true)}>撤销分享</Button>}
               </div>
             </form>

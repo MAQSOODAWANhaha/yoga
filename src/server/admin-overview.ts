@@ -1,5 +1,5 @@
 import { desc, eq, isNotNull } from "drizzle-orm";
-import type { StaffUser } from "@/lib/contracts";
+import type { AdminOverview, StaffUser } from "@/lib/contracts";
 import { requireAdmin } from "./auth";
 import { db } from "./db";
 import { assessments, students, user } from "./schema";
@@ -18,50 +18,7 @@ export function isSameShanghaiMonth(isoDate: string, now = new Date()) {
   return monthFormatter.format(date) === monthFormatter.format(now);
 }
 
-export type AdminOverview = {
-  kpis: {
-    totalStudents: number;
-    newThisMonth: number;
-    trainingCount: number;
-    averageProgress: number | null;
-    pendingFollowUp: number;
-    pendingPlan: number;
-    pendingCapture: number;
-    reassessCount: number;
-    archivedCount: number;
-    activeTeachers: number;
-    disabledTeachers: number;
-  };
-  teachers: {
-    id: string;
-    name: string;
-    email: string;
-    loginAlias: string | null;
-    banned: boolean;
-    studentCount: number;
-    trainingCount: number;
-    followUpCount: number;
-    archivedCount: number;
-  }[];
-  recentAssessments: {
-    id: string;
-    studentId: string;
-    studentName: string;
-    teacherName: string;
-    kind: "initial" | "review";
-    stage: number;
-    completed: boolean;
-    createdAt: string;
-  }[];
-  services: {
-    openaiConfigured: boolean;
-    openaiModel: string | null;
-    openaiSource: "manual" | "env" | "unset";
-    rustfsConfigured: boolean;
-    rustfsBucket: string | null;
-    rustfsSource: "manual" | "env" | "unset";
-  };
-};
+export type { AdminOverview };
 
 export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview> {
   requireAdmin(actor);
@@ -70,17 +27,17 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
     db.select().from(user).where(eq(user.role, "user")).orderBy(desc(user.createdAt)),
     db.select({
       id: assessments.id,
-      studentId: assessments.studentId,
-      studentName: students.name,
-      teacherName: user.name,
+      student_id: assessments.student_id,
+      student_name: students.name,
+      teacher_name: user.name,
       kind: assessments.kind,
-      completed: isNotNull(assessments.result),
+      completed: isNotNull(assessments.analysis_result),
       stage: assessments.stage,
-      createdAt: assessments.createdAt,
+      created_at: assessments.created_at,
     }).from(assessments)
-      .innerJoin(students, eq(students.id, assessments.studentId))
-      .innerJoin(user, eq(user.id, students.ownerId))
-      .orderBy(desc(assessments.createdAt))
+      .innerJoin(students, eq(students.id, assessments.student_id))
+      .innerJoin(user, eq(user.id, students.owner_id))
+      .orderBy(desc(assessments.created_at))
       .limit(8),
     getSettingsView(),
   ]);
@@ -94,12 +51,12 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
   let archivedCount = 0;
   const rates: number[] = [];
 
-  const teacherStats = new Map<string, { studentCount: number; trainingCount: number; followUpCount: number; archivedCount: number }>();
+  const teacherStats = new Map<string, { student_count: number; training_count: number; follow_up_count: number; archived_count: number }>();
   for (const entry of directory) {
-    if (isSameShanghaiMonth(entry.createdAt, now)) newThisMonth++;
+    if (isSameShanghaiMonth(entry.created_at, now)) newThisMonth++;
     if (entry.status === "training") {
       trainingCount++;
-      if (entry.progress) rates.push(entry.progress.completed / entry.progress.total);
+      if (entry.progress) rates.push(entry.progress.completed_sessions / entry.progress.total_sessions);
     } else if (entry.status === "pending-plan") {
       pendingPlan++;
     } else if (entry.status === "pending-capture") {
@@ -110,12 +67,12 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
       archivedCount++;
     }
 
-    const current = teacherStats.get(entry.teacherId) ?? { studentCount: 0, trainingCount: 0, followUpCount: 0, archivedCount: 0 };
-    current.studentCount++;
-    if (entry.status === "training") current.trainingCount++;
-    if (entry.status === "pending-plan" || entry.status === "reassess") current.followUpCount++;
-    if (entry.status === "archived") current.archivedCount++;
-    teacherStats.set(entry.teacherId, current);
+    const current = teacherStats.get(entry.teacher_id) ?? { student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0 };
+    current.student_count++;
+    if (entry.status === "training") current.training_count++;
+    if (entry.status === "pending-plan" || entry.status === "reassess") current.follow_up_count++;
+    if (entry.status === "archived") current.archived_count++;
+    teacherStats.set(entry.teacher_id, current);
   }
 
   const averageProgress = rates.length
@@ -123,12 +80,12 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
     : null;
 
   const teachers = teacherRows.map((row) => {
-    const stat = teacherStats.get(row.id) ?? { studentCount: 0, trainingCount: 0, followUpCount: 0, archivedCount: 0 };
+    const stat = teacherStats.get(row.id) ?? { student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0 };
     return {
       id: row.id,
       name: row.name,
       email: row.email,
-      loginAlias: row.loginAlias,
+      login_alias: row.login_alias,
       banned: Boolean(row.banned),
       ...stat,
     };
@@ -138,44 +95,44 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
   const disabledTeachers = teachers.length - activeTeachers;
 
   const openaiConfigured = Boolean(
-    settings.OPENAI_BASE_URL?.value &&
-    settings.OPENAI_MODEL?.value &&
-    settings.OPENAI_API_KEY?.configured,
+    settings.openai_base_url?.value &&
+    settings.openai_model?.value &&
+    settings.openai_api_key?.configured,
   );
   const rustfsConfigured = Boolean(
-    settings.RUSTFS_ENDPOINT?.value &&
-    settings.RUSTFS_BUCKET?.value &&
-    settings.RUSTFS_ACCESS_KEY_ID?.configured &&
-    settings.RUSTFS_SECRET_ACCESS_KEY?.configured,
+    settings.rustfs_endpoint?.value &&
+    settings.rustfs_bucket?.value &&
+    settings.rustfs_access_key_id?.configured &&
+    settings.rustfs_secret_access_key?.configured,
   );
 
   return {
     kpis: {
-      totalStudents: directory.length,
-      newThisMonth,
-      trainingCount,
-      averageProgress,
-      pendingFollowUp: pendingPlan + reassessCount,
-      pendingPlan,
-      pendingCapture,
-      reassessCount,
-      archivedCount,
-      activeTeachers,
-      disabledTeachers,
+      total_students: directory.length,
+      new_this_month: newThisMonth,
+      training_count: trainingCount,
+      average_progress: averageProgress,
+      pending_follow_up: pendingPlan + reassessCount,
+      pending_plan: pendingPlan,
+      pending_capture: pendingCapture,
+      reassess_count: reassessCount,
+      archived_count: archivedCount,
+      active_teachers: activeTeachers,
+      disabled_teachers: disabledTeachers,
     },
     teachers,
-    recentAssessments: recentRows.map((row) => ({
+    recent_assessments: recentRows.map((row) => ({
       ...row,
       completed: Boolean(row.completed),
-      createdAt: row.createdAt.toISOString(),
+      created_at: row.created_at.toISOString(),
     })),
     services: {
-      openaiConfigured,
-      openaiModel: settings.OPENAI_MODEL?.value ?? null,
-      openaiSource: settings.OPENAI_MODEL?.source ?? "unset",
-      rustfsConfigured,
-      rustfsBucket: settings.RUSTFS_BUCKET?.value ?? null,
-      rustfsSource: settings.RUSTFS_BUCKET?.source ?? "unset",
+      openai_configured: openaiConfigured,
+      openai_model: settings.openai_model?.value ?? null,
+      openai_source: settings.openai_model?.source ?? "unset",
+      rustfs_configured: rustfsConfigured,
+      rustfs_bucket: settings.rustfs_bucket?.value ?? null,
+      rustfs_source: settings.rustfs_bucket?.source ?? "unset",
     },
   };
 }

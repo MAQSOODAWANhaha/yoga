@@ -1,18 +1,19 @@
 "use client";
 
 import {
-  ArrowDownUp, ArrowRight, BadgeCheck, Camera, ClipboardClock,
-  Dumbbell, FolderOpen, MessageCircle, RefreshCw, Search, SlidersHorizontal, X,
+  ArrowDownUp, ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, ClipboardClock, Camera,
+  Dumbbell, FolderOpen, MessageCircle, Pencil, RefreshCw, Search, ShieldCheck, SlidersHorizontal,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { enterDelay } from "@/lib/motion";
 import type { Assessment } from "@/lib/contracts";
 import type { StudentDirectoryEntry } from "@/lib/student-directory";
 import { useStaffAccount } from "@/components/staff/account";
-import { errorMessage, request, send } from "@/components/staff/request";
-import { Feedback } from "@/components/staff/ui";
+import { errorMessage, request, send } from "@/lib/request";
+import { AppCheckbox } from "@/components/ui/input";
+import { AppDialog, AppInput, AppSelect, Feedback } from "@/components/staff/ui";
 import styles from "@/app/workspace/directory.module.css";
 
 const statuses = [
@@ -24,7 +25,7 @@ const statuses = [
   { id: "archived", label: "已结课归档", mobile: "已结课" },
 ] as const;
 type Filter = typeof statuses[number]["id"];
-type DialogState = { kind: "progress" | "restore"; student: StudentDirectoryEntry };
+type DialogState = { kind: "progress" | "restore" | "profile"; student: StudentDirectoryEntry };
 type ActionIcon = "arrow" | "tune" | "refresh" | "camera" | "folder";
 type EntryAction =
   | { label: string; icon: ActionIcon; href: string }
@@ -43,11 +44,109 @@ const dateFormatter = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month:
 const formatNumber = (value: number) => numberFormatter.format(value);
 const dossierPath = (id: string) => `/workspace/students/${id}`;
 const intakePath = (id: string, assessmentId: string) => `${dossierPath(id)}/intake/${assessmentId}`;
-const reportPath = ({ id, recentAssessment }: StudentDirectoryEntry) =>
+const reportPath = ({ id, recent_assessment: recentAssessment }: StudentDirectoryEntry) =>
   `${dossierPath(id)}/preview${recentAssessment ? `?assessment=${recentAssessment.id}` : ""}`;
+
+type PendingPhase = "analyzing" | "failed" | "ready" | "capturing";
+
+function pendingPhase(student: StudentDirectoryEntry): PendingPhase | null {
+  const pending = student.pending_assessment;
+  if (!pending) return null;
+  if (student.status === "pending-capture" && pending.kind !== "initial") return null;
+  if (student.status === "reassess" && pending.kind !== "review") return null;
+  if (student.status !== "pending-capture" && student.status !== "reassess") return null;
+  if (pending.task_status === "queued" || pending.task_status === "running") return "analyzing";
+  if (pending.task_status === "failed") return "failed";
+  if (pending.photo_count >= 3) return "ready";
+  if (pending.photo_count > 0) return "capturing";
+  return null;
+}
 
 function sectionFilter(section: string | null): Filter {
   return section === "assessment" ? "pending-capture" : section === "plan" ? "pending-plan" : "all";
+}
+
+function pageNumbers(current: number, total: number): (number | "ellipsis-left" | "ellipsis-right")[] {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  if (current <= 4) return [1, 2, 3, 4, 5, "ellipsis-right", total];
+  if (current >= total - 3) return [1, "ellipsis-left", total - 4, total - 3, total - 2, total - 1, total];
+  return [1, "ellipsis-left", current - 1, current, current + 1, "ellipsis-right", total];
+}
+
+function PaginationBar({
+  total,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (next: number) => void;
+  onPageSizeChange: (next: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const current = Math.min(page, totalPages);
+  const start = (current - 1) * pageSize + 1;
+  const end = Math.min(current * pageSize, total);
+  const items = pageNumbers(current, totalPages);
+  return (
+    <nav className={styles.pagination} aria-label="分页导航">
+      <span className={styles.paginationInfo}>显示第 {start}–{end} 条，共 {total} 条</span>
+      <div className={styles.paginationControls}>
+        <AppSelect
+          ariaLabel="每页显示条数"
+          variant="pill"
+          value={String(pageSize)}
+          onValueChange={(value) => onPageSizeChange(Number(value))}
+          options={[
+            { value: "10", label: "每页 10 条" },
+            { value: "20", label: "每页 20 条" },
+            { value: "50", label: "每页 50 条" },
+          ]}
+        />
+        <div className={styles.pageButtons}>
+          <button
+            type="button"
+            className={styles.pageBtn}
+            aria-label="上一页"
+            disabled={current <= 1}
+            onClick={() => onPageChange(current - 1)}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+            <span className={styles.desktop}>上一页</span>
+          </button>
+          {items.map((item) => (
+            typeof item === "number" ? (
+              <button
+                key={item}
+                type="button"
+                className={styles.pageBtn}
+                aria-label={`第 ${item} 页`}
+                aria-current={item === current ? "page" : undefined}
+                onClick={() => onPageChange(item)}
+              >
+                {item}
+              </button>
+            ) : (
+              <span key={item} className={styles.pageEllipsis} aria-hidden="true">…</span>
+            )
+          ))}
+          <button
+            type="button"
+            className={styles.pageBtn}
+            aria-label="下一页"
+            disabled={current >= totalPages}
+            onClick={() => onPageChange(current + 1)}
+          >
+            <span className={styles.desktop}>下一页</span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </nav>
+  );
 }
 
 function getStudents(signal?: AbortSignal) {
@@ -65,18 +164,20 @@ function kpiSummary(students: StudentDirectoryEntry[]) {
   const currentMonth = dateFormatter.format(new Date()).slice(0, 7);
   let newCount = 0;
   const rates: number[] = [];
+  let commentCount = 0;
   for (const student of students) {
     counts[student.status]++;
-    const created = dateFormatter.format(new Date(student.createdAt));
+    commentCount += student.comment_count;
+    const created = dateFormatter.format(new Date(student.created_at));
     if (created.startsWith(currentMonth)) newCount++;
-    if (student.status === "training" && student.progress) rates.push(student.progress.completed / student.progress.total);
+    if (student.status === "training" && student.progress) rates.push(student.progress.completed_sessions / student.progress.total_sessions);
   }
   const averageProgress = rates.length ? Math.round(rates.reduce((sum, rate) => sum + rate, 0) * 100 / rates.length) : null;
-  return { counts, newCount, averageProgress };
+  return { counts, newCount, averageProgress, commentCount };
 }
 
-function ArchiveSummary({ summary, loading }: { summary: ReturnType<typeof kpiSummary>; loading: boolean }) {
-  const { counts, newCount, averageProgress } = summary;
+function ArchiveSummary({ summary, loading, admin }: { summary: ReturnType<typeof kpiSummary>; loading: boolean; admin: boolean }) {
+  const { counts, newCount, averageProgress, commentCount } = summary;
   const cards = [
     { key: "total", label: "在档会员总数", mobile: "在档会员", count: counts.all, detail: `本月新增 +${newCount}`, short: `本月 +${newCount}`, icon: FolderOpen },
     {
@@ -88,7 +189,9 @@ function ArchiveSummary({ summary, loading }: { summary: ReturnType<typeof kpiSu
       key: "followup", label: "待设定节数 / 待复评", mobile: "待设定 / 待复评", count: counts["pending-plan"] + counts.reassess,
       detail: "需教练优先跟进", short: "需跟进", icon: ClipboardClock,
     },
-    { key: "archive", label: "已结课归档", mobile: "已结课归档", count: counts.archived, detail: "体态评估达标", short: "已达标", icon: BadgeCheck },
+    admin
+      ? { key: "archive", label: "累计会员反馈", mobile: "会员反馈", count: commentCount, detail: "含阶段复测反馈", short: "复测反馈", icon: MessageCircle }
+      : { key: "archive", label: "已结课归档", mobile: "已结课归档", count: counts.archived, detail: "体态评估达标", short: "已达标", icon: BadgeCheck },
   ];
   return (
     <section className={styles.kpis} aria-label="档案统计概览" aria-busy={loading}>
@@ -109,36 +212,47 @@ function ArchiveSummary({ summary, loading }: { summary: ReturnType<typeof kpiSu
 }
 
 function bodyReadings(body: StudentDirectoryEntry["body"]) {
-  return [body?.heightCm != null && `${formatNumber(body.heightCm)}cm`, body?.weightKg != null && `${formatNumber(body.weightKg)}kg`].filter(Boolean);
+  return [body?.height_cm != null && `${formatNumber(body.height_cm)}cm`, body?.weight_kg != null && `${formatNumber(body.weight_kg)}kg`].filter(Boolean);
 }
 
-function Member({ student, admin, mobile = false, onStartCapture }: {
+function Member({ student, admin, mobile = false, onStartCapture, onEditProfile }: {
   student: StudentDirectoryEntry;
   admin: boolean;
   mobile?: boolean;
   onStartCapture?: () => void;
+  onEditProfile?: () => void;
 }) {
-  const { body, name, id, phoneDisplay, teacherName, pendingAssessmentId, status } = student;
+  const { body, name, id, phone_display: phoneDisplay, teacher_name: teacherName, pending_assessment_id: pendingAssessmentId, status } = student;
   const needsCapture = !admin && status === "pending-capture";
-  const canOpenReport = admin || Boolean(student.recentAssessment);
+  const canOpenReport = admin || Boolean(student.recent_assessment);
   const href = needsCapture && pendingAssessmentId ? intakePath(id, pendingAssessmentId) : canOpenReport ? reportPath(student) : undefined;
   const caption = [
-    admin && teacherName,
+    mobile && admin && teacherName,
     !mobile && (body?.gender === "female" ? "女" : body?.gender === "male" ? "男" : ""),
     body?.age != null && `${body.age}岁`,
-    ...(mobile ? [...bodyReadings(body), body?.bmi && `BMI ${formatNumber(body.bmi.value)}`] : [phoneDisplay]),
+    ...(mobile ? [...bodyReadings(body), body?.bmi && `BMI ${formatNumber(body.bmi.value)}`] : [admin && body?.bmi ? `BMI ${formatNumber(body.bmi.value)}` : phoneDisplay]),
   ].filter(Boolean).join(" · ");
   return (
     <div className={styles.member}>
       <span aria-hidden="true" className={styles.avatar}>{Array.from(name.trim())[0]}</span>
       <div className={styles.memberText}>
-        <span className={styles.memberName}>
+        <span className={`${styles.memberName} inline-flex items-center gap-1`}>
           {needsCapture && !pendingAssessmentId && onStartCapture ? (
             <button type="button" onClick={onStartCapture}>{name}</button>
           ) : href ? (
             <Link href={href}>{name}</Link>
           ) : (
             <span>{name}</span>
+          )}
+          {onEditProfile && (
+            <button
+              type="button"
+              aria-label={`编辑${name}资料`}
+              onClick={onEditProfile}
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-outline transition-colors hover:bg-primary-soft hover:text-primary"
+            >
+              <Pencil size={12} aria-hidden="true" />
+            </button>
           )}
         </span>
         {caption && <span className={styles.memberCaption}>{caption}</span>}
@@ -162,50 +276,93 @@ function Issues({ student, mobile = false }: { student: StudentDirectoryEntry; m
   if (!student.issues.length) {
     if (mobile) return null;
     if (student.status === "archived") return <span className={styles.achievedBadge}>体态对称 · 已达标</span>;
-    return <span className={styles.muted}>{student.status === "pending-capture" ? "待上传正/背/侧站姿照片" : "—"}</span>;
+    if (student.status === "pending-capture") {
+      const phase = pendingPhase(student);
+      const text = phase === "analyzing" ? "三视角照片已齐 · AI 正在分析" :
+        phase === "failed" ? "AI 分析未完成 · 请重新生成" :
+          phase === "ready" ? "三视角照片已齐 · 待发起分析" :
+            phase === "capturing" ? `已上传 ${student.pending_assessment?.photo_count ?? 0}/3 张站姿照片` :
+              "待上传正/背/侧站姿照片";
+      return <span className={styles.muted}>{text}</span>;
+    }
+    return <span className={styles.muted}>—</span>;
   }
   return <ul className={styles.issues} aria-label="核心体态问题">{student.issues.map((issue) => <li key={issue} title={issue}>{issue}</li>)}</ul>;
 }
 
 function StatusBadge({ student, onRestore }: { student: StudentDirectoryEntry; onRestore?: () => void }) {
-  const label = statusLabels[student.status];
+  const phase = pendingPhase(student);
+  const label = student.status === "pending-capture"
+    ? (phase === "analyzing" ? "AI 分析中" : phase === "failed" ? "分析失败" : phase === "ready" ? "待生成评估" : statusLabels["pending-capture"])
+    : student.status === "reassess" && student.pending_assessment?.kind === "review"
+      ? (phase === "analyzing" ? "复评分析中" : phase === "failed" ? "复评失败" : phase === "ready" ? "待生成复评" : statusLabels.reassess)
+      : statusLabels[student.status];
   return onRestore && student.status === "archived"
     ? <button type="button" className={styles.badge} onClick={onRestore} aria-label={`恢复${student.name}档案`}>{label}</button>
     : <span className={styles.badge}>{label}</span>;
 }
 
 function Progress({ student, onEdit, mobile = false }: { student: StudentDirectoryEntry; onEdit?: () => void; mobile?: boolean }) {
-  const { progress, status, recentAssessment, name } = student;
+  const { progress, status, recent_assessment: recentAssessment, name, pending_assessment: pendingAssessment } = student;
+  const phase = pendingPhase(student);
   if (!progress) {
     if (mobile && status === "pending-plan" && recentAssessment) {
-      return <span className={styles.progressNote}>AI报告已生成 · <EvaluationDate date={recentAssessment.createdAt} /></span>;
+      return <span className={styles.progressNote}>AI报告已生成 · <EvaluationDate date={recentAssessment.created_at} /></span>;
     }
-    const label = status === "pending-capture" ? (mobile ? "待上传正/背/侧站姿照片" : "尚未开始分析") :
-      status === "pending-plan" ? "AI报告已生成 · 未定节数" : "课程进度待记录";
+    let label = "课程进度待记录";
+    let tone: string | undefined;
+    if (status === "pending-capture") {
+      if (phase === "analyzing") {
+        label = "AI 评估分析中…";
+        tone = "analyzing";
+      } else if (phase === "failed") {
+        label = "分析中断 · 请重新发起";
+        tone = "failed";
+      } else if (phase === "ready") {
+        label = mobile ? "三视角照片已齐 · 待开始分析" : "照片已采集 · 待开始分析";
+        tone = "ready";
+      } else if (phase === "capturing") {
+        label = `照片采集中（${pendingAssessment?.photo_count ?? 0}/3）`;
+      } else {
+        label = mobile ? "待上传正/背/侧站姿照片" : "尚未开始分析";
+      }
+    } else if (status === "pending-plan") {
+      label = "AI报告已生成 · 未定节数";
+      tone = "ready";
+    }
     return (
       <div className={styles.progressEmpty}>
         {onEdit && status === "training" ? <button className={styles.muted} type="button" onClick={onEdit}>{label}</button>
-          : <span className={status === "pending-plan" ? styles.progressNote : styles.muted}>{label}</span>}
-        {mobile && recentAssessment && status !== "pending-capture" && <EvaluationDate date={recentAssessment.createdAt} />}
+          : <span className={tone ? styles.progressNote : styles.muted} data-tone={tone}>{label}</span>}
+        {mobile && recentAssessment && status !== "pending-capture" && <EvaluationDate date={recentAssessment.created_at} />}
       </div>
     );
   }
   if (mobile && (status === "reassess" || status === "archived")) {
     const label = status === "reassess"
-      ? `已完成 ${progress.completed} / ${progress.total} 节 · 需阶段复评`
-      : `${progress.completed} / ${progress.total} 节 · 体态对称已达标`;
+      ? (phase === "analyzing"
+        ? `已完成 ${progress.completed_sessions} / ${progress.total_sessions} 节 · 复评分析中…`
+        : phase === "failed"
+          ? `已完成 ${progress.completed_sessions} / ${progress.total_sessions} 节 · 复评失败`
+          : `已完成 ${progress.completed_sessions} / ${progress.total_sessions} 节 · 需阶段复评`)
+      : `${progress.completed_sessions} / ${progress.total_sessions} 节 · 体态对称已达标`;
     return onEdit ? (
-      <button className={styles.progressNote} data-tone={status} type="button" aria-label={`更新${name}的课程进度`} onClick={onEdit}>{label}</button>
-    ) : <span className={styles.progressNote} data-tone={status}>{label}</span>;
+      <button className={styles.progressNote} data-tone={phase === "analyzing" ? "analyzing" : status} type="button" aria-label={`更新${name}的课程进度`} onClick={onEdit}>{label}</button>
+    ) : <span className={styles.progressNote} data-tone={phase === "analyzing" ? "analyzing" : status}>{label}</span>;
   }
-  const percent = Math.round(progress.completed / progress.total * 100);
+  const percent = Math.round(progress.completed_sessions / progress.total_sessions * 100);
   const content = (
     <>
       <span className={styles.progressLabel}>
-        <span>第 {progress.completed} / {progress.total} 节</span>
-        {mobile && recentAssessment ? <EvaluationDate date={recentAssessment.createdAt} /> : <span className={styles.progressPercent}>{percent}%</span>}
+        <span>第 {progress.completed_sessions} / {progress.total_sessions} 节</span>
+        {mobile && recentAssessment ? <EvaluationDate date={recentAssessment.created_at} /> : <span className={styles.progressPercent}>{percent}%</span>}
       </span>
       <span className={styles.track} aria-hidden="true" style={{ "--completed": `${percent}%` } as CSSProperties} />
+      {!mobile && status === "reassess" && (phase === "analyzing" || phase === "failed") && (
+        <span className={styles.progressNote} data-tone={phase}>
+          {phase === "analyzing" ? "AI 复评分析中…" : "复评中断 · 请重试"}
+        </span>
+      )}
     </>
   );
   return onEdit ? (
@@ -252,13 +409,15 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(initialFilter);
   const [teacherFilter, setTeacherFilter] = useState(initialTeacher);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [modal, setModal] = useState<DialogState>();
+  const [clearPhone, setClearPhone] = useState(false);
   const [busyId, setBusyId] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [dialogError, setDialogError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
 
   async function loadStudents() {
     const { students } = await getStudents();
@@ -273,14 +432,30 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
     return () => controller.abort();
   }, []);
 
+  const hasAnalyzing = Boolean(students?.some((student) =>
+    student.pending_assessment?.task_status === "queued" || student.pending_assessment?.task_status === "running"));
+
   useEffect(() => {
-    if (modal && !dialog.current?.open) dialog.current?.showModal();
-  }, [modal]);
+    if (!hasAnalyzing) return;
+    let controller: AbortController | null = null;
+    const timer = window.setInterval(() => {
+      controller?.abort();
+      controller = new AbortController();
+      void getStudents(controller.signal)
+        .then(({ students: next }) => { if (!controller?.signal.aborted) setStudents(next); })
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      window.clearInterval(timer);
+      controller?.abort();
+    };
+  }, [hasAnalyzing]);
 
   useEffect(() => {
     const reset = () => {
       setFilter("all");
       setQuery("");
+      setPage(1);
     };
     window.addEventListener("yoga:reset-directory", reset);
     return () => window.removeEventListener("yoga:reset-directory", reset);
@@ -288,6 +463,7 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
 
   function open(value: DialogState) {
     setDialogError("");
+    setClearPhone(false);
     setModal(value);
   }
 
@@ -301,30 +477,37 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
   function guardedStart(student: StudentDirectoryEntry, kind: Assessment["kind"]) {
     setBusyId(student.id);
     setActionError("");
-    void openIntake(student.id, kind, student.pendingAssessmentId)
+    void openIntake(student.id, kind, student.pending_assessment_id)
       .catch((cause: unknown) => setActionError(errorMessage(cause)))
       .finally(() => setBusyId(undefined));
   }
 
-  async function submitDirectoryChange(event: FormEvent<HTMLFormElement>, student: StudentDirectoryEntry, operation: "progress" | "archive") {
+  async function submitDirectoryChange(event: FormEvent<HTMLFormElement>, student: StudentDirectoryEntry, operation: "progress" | "archive" | "profile") {
     event.preventDefault();
     setSaving(true);
     setDialogError("");
     const values = new FormData(event.currentTarget);
     try {
       if (operation === "progress") {
-        const total = Number(values.get("total"));
-        const completed = Number(values.get("completed"));
+        const total = Number(values.get("total_sessions"));
+        const completed = Number(values.get("completed_sessions"));
         if (completed > total) {
           setDialogError("已完成节数不能大于课程总节数。");
           return;
         }
-        await send(`/api/students/${student.id}/progress`, "PATCH", { planId: student.planId, total, completed });
+        await send(`/api/students/${student.id}/progress`, "PATCH", { plan_id: student.plan_id, total_sessions: total, completed_sessions: completed });
+      } else if (operation === "profile") {
+        const name = String(values.get("name") ?? "").trim();
+        const rawPhone = String(values.get("phone") ?? "").trim();
+        await send(`/api/students/${student.id}`, "PATCH", {
+          name,
+          ...(rawPhone ? { phone: rawPhone } : clearPhone ? { phone: null } : {}),
+        });
       } else {
         await send(`/api/students/${student.id}/archive`, "PATCH", { archived: student.status !== "archived" });
       }
       await loadStudents();
-      dialog.current?.close();
+      setModal(undefined);
     } catch (cause) {
       setDialogError(errorMessage(cause));
     } finally {
@@ -334,44 +517,74 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
 
   function rowAction(student: StudentDirectoryEntry): EntryAction | null {
     if (admin) {
-      return student.recentAssessment || student.commentCount > 0
-        ? { label: "评估与反馈", icon: "folder", href: reportPath(student) }
-        : { label: "查看档案", icon: "folder", href: reportPath(student) };
+      return { label: "查看报告", icon: "arrow", href: reportPath(student) };
     }
+    const phase = pendingPhase(student);
     if (student.status === "pending-capture") {
+      if (phase === "analyzing") {
+        return { label: busyId === student.id ? "正在打开" : "查看进度", icon: "arrow", run: () => guardedStart(student, "initial") };
+      }
+      if (phase === "failed") {
+        return { label: busyId === student.id ? "正在准备" : "重新评估", icon: "refresh", run: () => guardedStart(student, "initial") };
+      }
+      if (phase === "ready") {
+        return { label: busyId === student.id ? "正在打开" : "继续评估", icon: "arrow", run: () => guardedStart(student, "initial") };
+      }
+      if (phase === "capturing") {
+        return { label: busyId === student.id ? "正在准备" : "继续采集", icon: "camera", run: () => guardedStart(student, "initial") };
+      }
       return { label: busyId === student.id ? "正在准备" : "采集照片", icon: "camera", run: () => guardedStart(student, "initial") };
     }
     if (student.status === "reassess") {
+      if (phase === "analyzing") {
+        return { label: busyId === student.id ? "正在打开" : "查看进度", icon: "arrow", run: () => guardedStart(student, "review") };
+      }
+      if (phase === "failed") {
+        return { label: busyId === student.id ? "正在准备" : "重新复评", icon: "refresh", run: () => guardedStart(student, "review") };
+      }
+      if (phase === "ready") {
+        return { label: busyId === student.id ? "正在打开" : "继续复评", icon: "arrow", run: () => guardedStart(student, "review") };
+      }
+      if (phase === "capturing") {
+        return { label: busyId === student.id ? "正在准备" : "继续复评", icon: "camera", run: () => guardedStart(student, "review") };
+      }
       return { label: busyId === student.id ? "正在准备" : "发起复评", icon: "refresh", run: () => guardedStart(student, "review") };
     }
     if (student.status === "pending-plan") {
       return { label: "设定节数", icon: "tune", href: `${reportPath(student)}#report-training` };
     }
-    if (student.recentAssessment && student.status !== "archived") {
+    if (student.recent_assessment && student.status !== "archived") {
       return { label: "评估与方案", icon: "arrow", href: reportPath(student) };
     }
     return { label: "查看档案", icon: "folder", href: reportPath(student) };
   }
 
   const teacherOptions = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { name: string; count: number }>();
     for (const student of students ?? []) {
-      if (!map.has(student.teacherId)) map.set(student.teacherId, student.teacherName);
+      const entry = map.get(student.teacher_id);
+      if (entry) entry.count += 1;
+      else map.set(student.teacher_id, { name: student.teacher_name, count: 1 });
     }
-    return [...map.entries()].map(([id, name]) => ({ id, name }));
+    return [...map.entries()].map(([id, item]) => ({ id, name: item.name, count: item.count }));
   }, [students]);
 
-  const scopedByTeacher = (students ?? []).filter((student) => !admin || !teacherFilter || student.teacherId === teacherFilter);
+  const scopedByTeacher = (students ?? []).filter((student) => !admin || !teacherFilter || student.teacher_id === teacherFilter);
   const filtered = scopedByTeacher.filter((student) => {
     if (filter !== "all" && filter !== student.status) return false;
-    const search = [student.name, admin && student.teacherName, student.phoneLast4, student.phoneDisplay, ...student.issues].filter(Boolean).join(" ");
+    const search = [student.name, admin && student.teacher_name, student.phone_last4, student.phone_display, ...student.issues].filter(Boolean).join(" ");
     return search.normalize("NFKC").toLowerCase().includes(query.trim().normalize("NFKC").toLowerCase());
   });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const summary = kpiSummary(scopedByTeacher);
   const showProgress = (student: StudentDirectoryEntry) =>
-    !admin && student.planId && student.status !== "archived" ? () => open({ kind: "progress", student }) : undefined;
+    !admin && student.plan_id && student.status !== "archived" ? () => open({ kind: "progress", student }) : undefined;
   const showRestore = (student: StudentDirectoryEntry) =>
     !admin ? () => open({ kind: "restore", student }) : undefined;
+  const showEditProfile = (student: StudentDirectoryEntry) =>
+    !admin ? () => open({ kind: "profile", student }) : undefined;
   const featuredStudentId = scopedByTeacher.find((student) => student.status === "training")?.id;
 
   let dialogTitle = "";
@@ -385,16 +598,59 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         void submitDirectoryChange(event, student, submitter?.getAttribute("data-operation") === "archive" ? "archive" : "progress");
       }}>
-        <p>{name}</p>
-        <label>课程总节数<input name="total" type="number" required min={1} max={120} step={1} defaultValue={progress?.total ?? ""} autoFocus /></label>
-        <label>已完成节数<input name="completed" type="number" required min={0} max={120} step={1} defaultValue={progress?.completed ?? 0} /></label>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-medium text-ink">{name}</p>
+          <button
+            type="button"
+            onClick={() => open({ kind: "profile", student })}
+            className="text-xs font-medium text-primary hover:underline"
+          >
+            修改姓名/电话
+          </button>
+        </div>
+        <label>课程总节数<AppInput name="total_sessions" type="number" required min={1} max={120} step={1} defaultValue={progress?.total_sessions ?? ""} autoFocus /></label>
+        <label>已完成节数<AppInput name="completed_sessions" type="number" required min={0} max={120} step={1} defaultValue={progress?.completed_sessions ?? 0} /></label>
         <Link className={styles.planLink} href={reportPath(student)}>查看评估与方案<ArrowRight size={14} aria-hidden="true" /></Link>
         <Feedback message={dialogError} />
         <div className={styles.dialogActions}>
-          {progress && progress.completed >= progress.total && (
+          {progress && progress.completed_sessions >= progress.total_sessions && (
             <button className={styles.secondary} type="submit" data-operation="archive" formNoValidate disabled={saving}>结课归档</button>
           )}
           <button className={styles.primary} type="submit" disabled={saving}>保存进度</button>
+        </div>
+      </form>
+    );
+  } else if (modal?.kind === "profile") {
+    const { student } = modal;
+    dialogTitle = "编辑会员资料";
+    dialogContent = (
+      <form className={styles.dialogForm} onSubmit={(event) => submitDirectoryChange(event, student, "profile")}>
+        <label>
+          会员姓名
+          <AppInput name="name" required maxLength={100} defaultValue={student.name} autoFocus />
+        </label>
+        <label>
+          联系手机号
+          <AppInput
+            name="phone"
+            type="tel"
+            maxLength={24}
+            defaultValue=""
+            disabled={clearPhone}
+            placeholder={student.phone_display ? `当前脱敏号：${student.phone_display}（留空则保持不变）` : "选填，7–15 位手机号"}
+          />
+        </label>
+        {student.phone_display && (
+          <AppCheckbox
+            checked={clearPhone}
+            onCheckedChange={(checked) => setClearPhone(Boolean(checked))}
+            label="清除当前手机号"
+          />
+        )}
+        <Feedback message={dialogError} />
+        <div className={styles.dialogActions}>
+          <button className={styles.secondary} type="button" disabled={saving} onClick={() => setModal(undefined)}>取消</button>
+          <button className={styles.primary} type="submit" disabled={saving}>{saving ? "正在保存…" : "保存资料"}</button>
         </div>
       </form>
     );
@@ -414,17 +670,22 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
       <div className={styles.intro}>
         <div>
           <h1>{admin ? "全馆学生档案" : "学生档案列表"}</h1>
-          <p>{admin ? "管理员只读查看全馆会员评估档案、课程进度与报告记录。" : "集中管理已建档会员的体态评估报告、训练周期进度与阶段复评提醒。"}</p>
         </div>
-        <div className={styles.workflow}><ArrowDownUp size={16} aria-hidden="true" />业务流转：待采集 → 待设定节数 → 训练中 → 待复评 → 已结课</div>
+        {admin ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary-soft px-3 py-1 text-xs font-medium text-on-secondary-soft">
+            <ShieldCheck size={14} aria-hidden="true" />管理员只读视图
+          </span>
+        ) : (
+          <div className={styles.workflow}><ArrowDownUp size={16} aria-hidden="true" />业务流转：待采集 → 待设定节数 → 训练中 → 待复评 → 已结课</div>
+        )}
       </div>
-      <ArchiveSummary summary={summary} loading={!students} />
+      <ArchiveSummary summary={summary} loading={!students} admin={admin} />
       <Feedback message={loadError || actionError} />
       <section className={styles.records} aria-label="学生档案列表">
         <div className={styles.toolbar}>
           <div className={styles.filters} role="group" aria-label="按业务状态筛选">
             {statuses.map(({ id, label, mobile }) => (
-              <button key={id} type="button" data-filter={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+              <button key={id} type="button" data-filter={id} aria-pressed={filter === id} onClick={() => { setFilter(id); setPage(1); }}>
                 <span className={styles.desktop}>{label}{students ? ` (${summary.counts[id]})` : ""}</span>
                 <span className={styles.mobile}>{mobile}</span>
               </button>
@@ -432,22 +693,28 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
           </div>
           <div className={styles.toolbarRight}>
             {admin && teacherOptions.length > 0 && (
-              <select
-                aria-label="按老师筛选"
-                className={styles.teacherSelect}
+              <AppSelect
+                ariaLabel="按老师筛选"
+                variant="pill"
                 value={teacherFilter}
-                onChange={(event) => setTeacherFilter(event.target.value)}
-              >
-                <option value="">全部教练</option>
-                {teacherOptions.map(({ id, name }) => (
-                  <option key={id} value={id}>{name}</option>
-                ))}
-              </select>
+                onValueChange={(next) => { setTeacherFilter(next); setPage(1); }}
+                options={[
+                  { value: "", label: `全部教练 (${students?.length ?? 0})` },
+                  ...teacherOptions.map(({ id, name, count }) => ({ value: id, label: `${name} (${count})` })),
+                ]}
+              />
             )}
-            <label className={styles.search}>
-              <Search size={16} aria-hidden="true" />
-              <input type="search" aria-label="搜索学生" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索会员姓名或手机号后4位" />
-            </label>
+            <div className={styles.search}>
+              <AppInput
+                type="search"
+                variant="pill"
+                aria-label="搜索学生"
+                leadingIcon={<Search size={16} aria-hidden="true" />}
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); setPage(1); }}
+                placeholder="搜索会员姓名或手机号后4位"
+              />
+            </div>
           </div>
         </div>
         {!students && !loadError && <div className={styles.empty} role="status"><p>正在加载档案…</p></div>}
@@ -469,30 +736,50 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
           <>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
-                <thead><tr>{["会员信息", "身体指标", "核心体态问题", "课程进度", "业务状态", "最近评估", "操作"].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-                <tbody>{filtered.map((student, index) => (
-                  <tr key={student.id} className={`${styles.entry} enter-stagger`} style={enterDelay(index + 4)} data-status={student.status} data-featured={student.id === featuredStudentId || undefined}>
-                    <td><Member student={student} admin={admin} onStartCapture={() => guardedStart(student, "initial")} /></td>
-                    <td><Metrics body={student.body} /></td>
+                <thead>
+                  <tr>
+                    {(admin
+                      ? ["会员信息", "所属教练", "核心体态问题", "课程进度", "反馈条数", "业务状态", "操作"]
+                      : ["会员信息", "身体指标", "核心体态问题", "课程进度", "业务状态", "最近评估", "操作"]
+                    ).map((label) => <th scope="col" key={label}>{label}</th>)}
+                  </tr>
+                </thead>
+                <tbody>{paged.map((student) => (
+                  <tr key={student.id} className={styles.entry} data-status={student.status} data-phase={pendingPhase(student) ?? undefined} data-featured={student.id === featuredStudentId || undefined}>
+                    <td><Member student={student} admin={admin} onStartCapture={() => guardedStart(student, "initial")} onEditProfile={showEditProfile(student)} /></td>
+                    <td>{admin ? <span className="font-medium whitespace-nowrap text-ink">{student.teacher_name}</span> : <Metrics body={student.body} />}</td>
                     <td><Issues student={student} /></td>
                     <td><Progress student={student} onEdit={showProgress(student)} /></td>
-                    <td><StatusBadge student={student} onRestore={showRestore(student)} /></td>
-                    <td><EvaluationDate date={student.recentAssessment?.createdAt} /></td>
+                    {admin ? (
+                      <>
+                        <td>
+                          {student.comment_count > 0 ? (
+                            <Link className={styles.feedbackLink} href={`${reportPath(student)}#report-comments`}>
+                              <MessageCircle size={12} aria-hidden="true" />{student.comment_count} 条反馈
+                            </Link>
+                          ) : <span className={styles.muted}>0 条</span>}
+                        </td>
+                        <td><StatusBadge student={student} onRestore={showRestore(student)} /></td>
+                      </>
+                    ) : (
+                      <>
+                        <td><StatusBadge student={student} onRestore={showRestore(student)} /></td>
+                        <td><EvaluationDate date={student.recent_assessment?.created_at} /></td>
+                      </>
+                    )}
                     <td>
                       <RowAction
                         action={rowAction(student)}
                         disabled={Boolean(busyId)}
-                        feedbackHref={admin ? `${reportPath(student)}#report-comments` : undefined}
-                        commentCount={admin ? student.commentCount : undefined}
                       />
                     </td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
-            <section className={styles.cards} aria-label="会员档案卡片列表">{filtered.map((student, index) => (
-              <article key={student.id} className={`${styles.entry} ${styles.card} enter-stagger`} style={enterDelay(index + 4)} data-status={student.status} data-featured={student.id === featuredStudentId || undefined}>
-                <div className={styles.cardHeader}><Member student={student} admin={admin} mobile onStartCapture={() => guardedStart(student, "initial")} /><StatusBadge student={student} onRestore={showRestore(student)} /></div>
+            <section className={styles.cards} aria-label="会员档案卡片列表">{paged.map((student) => (
+              <article key={student.id} className={`${styles.entry} ${styles.card}`} data-status={student.status} data-phase={pendingPhase(student) ?? undefined} data-featured={student.id === featuredStudentId || undefined}>
+                <div className={styles.cardHeader}><Member student={student} admin={admin} mobile onStartCapture={() => guardedStart(student, "initial")} onEditProfile={showEditProfile(student)} /><StatusBadge student={student} onRestore={showRestore(student)} /></div>
                 <Issues student={student} mobile />
                 <div className={styles.cardBottom}>
                   <Progress student={student} onEdit={showProgress(student)} mobile />
@@ -500,27 +787,30 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
                     action={rowAction(student)}
                     disabled={Boolean(busyId)}
                     feedbackHref={admin ? `${reportPath(student)}#report-comments` : undefined}
-                    commentCount={admin ? student.commentCount : undefined}
+                    commentCount={admin ? student.comment_count : undefined}
                   />
                 </div>
               </article>
             ))}</section>
+            <PaginationBar
+              total={filtered.length}
+              page={currentPage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
+            />
           </>
         )}
       </section>
 
-      <dialog ref={dialog} className={styles.dialog} aria-labelledby="directory-dialog-title"
-        onClose={() => { setModal(undefined); setDialogError(""); }}
-        onCancel={(event) => { if (saving) event.preventDefault(); }}
+      <AppDialog
+        open={Boolean(modal)}
+        onOpenChange={(next) => { if (!next && !saving) setModal(undefined); }}
+        title={dialogTitle}
+        preventClose={saving}
       >
-        {modal && <>
-          <header>
-            <h2 id="directory-dialog-title">{dialogTitle}</h2>
-            <button type="button" aria-label="关闭" disabled={saving} onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
-          </header>
-          {dialogContent}
-        </>}
-      </dialog>
+        {dialogContent}
+      </AppDialog>
     </div>
   );
 }

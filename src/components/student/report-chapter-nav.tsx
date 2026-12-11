@@ -3,7 +3,30 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import styles from "./report-chapter-nav.module.css";
 
-export type ReportChapter = { id: string; label: string };
+export type ReportChapter = {
+  id: string;
+  label: string;
+  /** 手机端标签文字（设计稿手机版更短） */
+  mobileLabel?: string;
+  /** 手机端章节顺序与桌面不同时的排序 */
+  mobileOrder?: number;
+  /** 只在桌面或手机端出现的章节 */
+  only?: "desktop" | "mobile";
+};
+
+const DESKTOP = "(min-width: 64rem)";
+
+function useDesktop() {
+  const [desktop, setDesktop] = useState<boolean>();
+  useEffect(() => {
+    const query = matchMedia(DESKTOP);
+    const update = () => setDesktop(query.matches);
+    const frame = requestAnimationFrame(update);
+    query.addEventListener("change", update);
+    return () => { cancelAnimationFrame(frame); query.removeEventListener("change", update); };
+  }, []);
+  return desktop;
+}
 
 /**
  * 报告吸顶横向章节标签栏：滚动时高亮当前章节（scroll-spy），点击平滑跳转，
@@ -14,27 +37,46 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [present, setPresent] = useState<ReportChapter[]>([]);
   const [active, setActive] = useState<string>();
-  const chapterKey = chapters.map((chapter) => chapter.id).join("|");
+  const desktop = useDesktop();
+  const mode = desktop === undefined ? undefined : desktop ? "desktop" : "mobile";
+  const visible = mode === undefined ? [] : chapters
+    .filter((chapter) => !chapter.only || chapter.only === mode)
+    .map((chapter) => ({ ...chapter, label: mode === "mobile" ? chapter.mobileLabel ?? chapter.label : chapter.label }))
+    .sort((a, b) => mode === "mobile" ? (a.mobileOrder ?? 99) - (b.mobileOrder ?? 99) : 0);
+  const chapterKey = visible.map((chapter) => `${chapter.id}:${chapter.label}`).join("|");
 
-  // 吸顶位置跟随页面上方的报告页头，跳转时为页头和标签栏预留高度。
+  const mounted = present.length >= 2;
+
+  // 吸顶位置跟随页面上方的粘性页头（公开报告为报告页头，工作台预览为共用顶栏），跳转时预留高度。
   useEffect(() => {
     const bar = barRef.current;
-    if (!bar) return;
-    const mast = bar.closest("[data-report-root]")?.querySelector<HTMLElement>("[data-report-mast]");
+    if (!mounted || !bar) return;
+    const stickyHeader = () => {
+      const mast = bar.closest("[data-report-root]")?.querySelector<HTMLElement>("[data-report-mast]");
+      if (mast && getComputedStyle(mast).position === "sticky") return mast;
+      return Array.from(document.querySelectorAll<HTMLElement>("header"))
+        .find((el) => getComputedStyle(el).position === "sticky");
+    };
     const update = () => {
-      const top = mast && getComputedStyle(mast).position === "sticky" ? mast.offsetHeight : 0;
+      const header = stickyHeader();
+      const top = header ? header.offsetHeight : 0;
       bar.style.setProperty("--chapter-nav-top", `${top}px`);
       document.documentElement.style.setProperty("--report-scroll-offset", `${top + bar.offsetHeight + 12}px`);
     };
     update();
     const observer = new ResizeObserver(update);
-    if (mast) observer.observe(mast);
+    const initialHeader = stickyHeader();
+    if (initialHeader) observer.observe(initialHeader);
     observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
+    addEventListener("resize", update, { passive: true });
+    return () => {
+      observer.disconnect();
+      removeEventListener("resize", update);
+    };
+  }, [mounted]);
 
   useEffect(() => {
-    const found = chapters.filter((chapter) => document.getElementById(chapter.id));
+    const found = visible.filter((chapter) => document.getElementById(chapter.id));
     // 章节在首次渲染后才挂载到页面上，下一帧再同步标签列表。
     const frame = requestAnimationFrame(() => {
       setPresent(found);
@@ -46,10 +88,12 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
     const spy = () => {
       scheduled = 0;
       const line = (barRef.current?.getBoundingClientRect().bottom ?? 0) + 24;
+      // 手机端章节按视觉顺序重排，取已滚过标签栏且位置最靠下的章节为当前章节
       let current = found[0].id;
+      let best = -Infinity;
       for (const chapter of found) {
-        const element = document.getElementById(chapter.id);
-        if (element && element.getBoundingClientRect().top <= line) current = chapter.id;
+        const top = document.getElementById(chapter.id)?.getBoundingClientRect().top;
+        if (top !== undefined && top <= line && top > best) { best = top; current = chapter.id; }
       }
       setActive(current);
     };

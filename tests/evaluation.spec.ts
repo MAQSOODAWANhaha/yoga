@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test, type APIRequestContext, type APIResponse, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type APIRequestContext, type APIResponse, type Locator, type Page, type TestInfo } from "@playwright/test";
 import sharp from "sharp";
-import { blankAssessment, photoLabels, photoViews, type Plan, type Publication, type Share, type StudentDetail } from "../src/lib/contracts";
+import { blankAssessment, photoLabels, photoViews, type Plan, type Share, type StudentDetail } from "../src/lib/contracts";
 import type { ShareView } from "../src/lib/report-contracts";
 
 async function success<T = unknown>(response: APIResponse): Promise<T> {
@@ -15,6 +14,11 @@ async function success<T = unknown>(response: APIResponse): Promise<T> {
 async function signIn(api: APIRequestContext, email: string, password: string) {
   const response = await api.post("/api/auth/sign-in/email", { data: { email, password } });
   expect(response.ok(), "Staff login").toBeTruthy();
+}
+
+async function chooseSelectOption(page: Page, trigger: Locator, optionText: string | RegExp) {
+  await trigger.click();
+  await page.getByRole("option", { name: optionText }).first().click();
 }
 
 async function captureLayout(page: Page, testInfo: TestInfo, name: string) {
@@ -35,13 +39,14 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
   if (!adminEmail || !adminPassword || !baseURL) throw new Error("Provide the isolated E2E environment");
   const seen = {
     evaluations: [] as { text: string; images: number; fingerprints: string[]; format: string; strict: boolean }[],
+    cyclePlans: [] as { text: string; format: string; strict: boolean }[],
     rejectProbe: false,
     rejectEvaluation: false,
   };
   const cycle = {
-    recommendedMin: 36,
-    recommendedMax: 48,
-    weeklyLessons: 3,
+    recommended_min: 36,
+    recommended_max: 48,
+    weekly_lessons: 3,
     phases: [
       { title: "适应期", guidance: "在舒适站姿中观察双脚支撑。", target: "熟悉练习范围。", milestone: "老师复核站姿支撑。" },
       { title: "强化期", guidance: "在有支撑时练习轻缓的重心转移。", target: "增强稳定感。", milestone: "小幅转身时能稳住。" },
@@ -51,15 +56,15 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
   };
   const defaultCycleRanges = ["第1–9节", "第10–27节", "第28–42节", "第43–48节"];
   const defaultTimeline = {
-    total: 48,
-    weeklyLessons: 3,
-    estimatedWeeks: 16,
+    total_sessions: 48,
+    weekly_lessons: 3,
+    estimated_weeks: 16,
     ticks: [1, 12, 24, 36, 48],
     segments: [
-      { firstLesson: 1, lastLesson: 9, lessonCount: 9, startPercent: 0, widthPercent: 18.75, labelPercent: 19 },
-      { firstLesson: 10, lastLesson: 27, lessonCount: 18, startPercent: 18.75, widthPercent: 37.5, labelPercent: 38 },
-      { firstLesson: 28, lastLesson: 42, lessonCount: 15, startPercent: 56.25, widthPercent: 31.25, labelPercent: 31 },
-      { firstLesson: 43, lastLesson: 48, lessonCount: 6, startPercent: 87.5, widthPercent: 12.5, labelPercent: 12 },
+      { first_lesson: 1, last_lesson: 9, lesson_count: 9, start_percent: 0, width_percent: 18.75, label_percent: 19 },
+      { first_lesson: 10, last_lesson: 27, lesson_count: 18, start_percent: 18.75, width_percent: 37.5, label_percent: 38 },
+      { first_lesson: 28, last_lesson: 42, lesson_count: 15, start_percent: 56.25, width_percent: 31.25, label_percent: 31 },
+      { first_lesson: 43, last_lesson: 48, lesson_count: 6, start_percent: 87.5, width_percent: 12.5, label_percent: 12 },
     ],
   };
   const recovery = {
@@ -76,13 +81,19 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     grade: "B" as const,
     status: "课堂转向练习时需要扶椅。",
     priority: "先核对有支撑时的小幅转向。",
-    dailyImpact: "学生反馈练习中转向比较费力。",
-    outlook: "如受支撑时可以舒适转向，可在复测时观察稳定性变化。",
+    daily_impact: "学生反馈练习中转向比较费力。",
+    outlook: "改善空间大 · 早期易纠正",
     chain: [{ text: "转向前先观察双脚支撑和重心移动。", evidence: "老师记录学生转向时需要扶椅。" }],
     causes: [{ text: "转向时的重心控制有待动作复核。", evidence: "学生反馈单凭脚下支撑完成转向较难。" }],
     risks: [{ text: "现阶段独自练习时的转向稳定性可能不足。", evidence: "课堂记录中扶椅可提供额外支撑。" }],
+    risk_advice: "建议在 4 周适应期内先建立稳固足底支撑。",
+    priorities: [
+      { title: "稳固足底", note: "先建立舒适站姿支撑" },
+      { title: "控制重心", note: "小幅转向先有支撑" },
+      { title: "肩线复核", note: "下次同机位确认" },
+    ],
   };
-  const { chain, causes, risks, ...summaryDetails } = assessmentDetails;
+  const { chain, causes, risks, risk_advice, priorities, ...summaryDetails } = assessmentDetails;
   const service = createServer(async (request, response) => {
     try {
       const body: Buffer[] = [];
@@ -95,6 +106,35 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         const bytes = Buffer.from(images[0].image_url!.split(",")[1], "base64");
         const [r, g, b] = await sharp(bytes).raw().toBuffer();
         value = { color: seen.rejectProbe ? "unexpected" : r > g && r > b ? "red" : g > b ? "green" : "blue" };
+      } else if (input.text.format.name === "yoga_cycle_plan_v1") {
+        const promptText = items.map((entry) => entry.text ?? "").join("\n");
+        seen.cyclePlans.push({
+          text: promptText,
+          format: input.text.format.name,
+          strict: input.text.format.strict,
+        });
+        const { total_sessions: total } = JSON.parse(promptText) as { total_sessions: number };
+        if (!Number.isInteger(total)) throw new Error("Cycle prompt omitted total_sessions");
+        const c1 = Math.max(1, Math.round(total * 0.1875));
+        const c2 = Math.max(1, Math.round(total * 0.375));
+        const c3 = Math.max(1, Math.round(total * 0.3125));
+        const counts = [c1, c2, c3, Math.max(1, total - c1 - c2 - c3)];
+        value = {
+          focus: "稳支撑 · 控重心",
+          retests: [
+            { lesson: Math.max(1, Math.round(total * 0.25)), views: "正/侧", focus: "核对双脚对称站姿与转身控制" },
+            { lesson: Math.max(2, Math.round(total * 0.5)), views: "三视角", focus: "全面复测站姿稳定性" },
+          ],
+          cycle: {
+            weekly_lessons: 3,
+            phases: cycle.phases.map((phase, idx) => ({
+              ...phase,
+              lessons: counts[idx],
+              weekly_action: "",
+              daily_action: "",
+            })),
+          },
+        };
       } else {
         seen.evaluations.push({
           images: images.length,
@@ -103,32 +143,48 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
           format: input.text.format.name, strict: input.text.format.strict,
         });
         value = {
-          result: {
+          analysis_result: {
             summary: "反馈提到转身时需要扶椅，可先关注转向时的稳定感。正面照片受机位影响，肩线待老师确认。",
             observations: [
               {
                 title: "转身支撑", text: "课堂反馈提到转身时需要扶椅。", impact: "练习中转向时需要扶椅。",
-                evidence: "老师录入的课堂反馈。", source: "reported", view: null, comparable: null, severity: "mild",
+                evidence: "老师录入的课堂反馈。", source: "reported", view: null, comparable: null, severity: "mild", measure: "轻度受限", reference: "转向需扶椅辅助",
               },
               {
                 title: "肩线待核对", text: "本次照片中的肩线受机位影响，建议重拍。", impact: null,
-                evidence: "本次评估正面照片，镜头略有倾斜。", source: "photo", view: "front", comparable: false, severity: null,
+                evidence: "本次评估正面照片，镜头略有倾斜。", source: "photo", view: "front", comparable: false, severity: null, measure: null, reference: null,
               },
               {
                 title: "未公开的合成观察", text: "这条背面观察留给老师核对。", impact: null,
-                evidence: "本次评估背面照片。", source: "photo", view: "back", comparable: null, severity: "moderate",
+                evidence: "本次评估背面照片。", source: "photo", view: "back", comparable: null, severity: "moderate", measure: null, reference: null,
               },
             ],
             highlights: ["老师已记录同侧站立表现。"],
             details: assessmentDetails,
-            reviewNotes: [],
+            review_notes: ["正面镜头略有倾斜，建议下次复拍核对水平机位。"],
+            posture_metrics: [
+              { label: "骨盆后倾角", value: 14, unit: "°", normal_min: 5, normal_max: 10, view: "side", note: "站姿骨盆略后倾", target: "目标回归 5°–10°" },
+            ],
+            photo_marks: [
+              { view: "front", caption: "肩线轻度倾斜", points: [{ x: 35, y: 28 }, { x: 65, y: 30 }], line: true },
+            ],
           },
           plan: {
             goals: ["体态调整"],
-            expectedAt: null,
+            expected_at: null,
             rationale: "先建立稳固支撑，再练习重心转移，期末用相同机位复拍。",
-            cycle,
-            trainingDirections: [
+            focus: "稳支撑 · 控重心",
+            retests: [
+              { lesson: 12, views: "正/侧", focus: "核对双脚对称站姿与转身控制" },
+              { lesson: 24, views: "三视角", focus: "全面复测站姿稳定性" },
+            ],
+            cycle_recommendation: {
+              recommended_min: cycle.recommended_min,
+              recommended_max: cycle.recommended_max,
+              weekly_lessons: cycle.weekly_lessons,
+            },
+            cycle: null,
+            training_directions: [
               {
                 title: "巩固足底支撑",
                 ...(seen.rejectEvaluation ? {} : { target: "熟悉转向前的稳定站姿。" }),
@@ -146,9 +202,22 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
                 { label: "午餐", suggestion: "米饭、豆腐和蔬菜。", alternative: "杂粮饭、豆类和蔬菜。" },
                 { label: "晚餐", suggestion: "红薯、蒸蛋和时蔬。", alternative: "杂粮饭、豆腐和时蔬。" },
               ],
-              trainingDay: "练习前按需饮水，练习后照常安排正餐。",
+              training_day: "练习前按需饮水，练习后照常安排正餐。",
+              daily_kcal: 1650,
+              macros: [
+                { label: "蛋白", percent: 30, note: "护肌防流失" },
+                { label: "碳水", percent: 45, note: "稳血糖供能" },
+                { label: "脂肪", percent: 25, note: "抗炎护关节" },
+              ],
+              hydration: "每日饮水 1,800 ml · 少含糖饮料",
+              weight_goal: null,
             },
-            recovery,
+            recovery: {
+              ...recovery,
+              sleep_hours: "7.5–8 小时 / 晚",
+              positions: [{ title: "仰卧 · 膝下垫薄枕", text: "帮助放松腰骶与腿后侧。" }],
+              routine: "睡前放松：腹式呼吸 5 分钟",
+            },
           },
         };
       }
@@ -169,8 +238,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
   const code = "483267";
   const teacherPassword = randomUUID();
   const email = `test-${randomUUID()}@example.test`;
-  const studentName = "手机验收样例";
-  const reportName = new RegExp(`^(体态分析报告 — ${studentName}|${studentName} · (?:体态分析报告|评估与方案))$`);
+  const student_name = "手机验收样例";
+  const reportName = new RegExp(`^(体态分析报告 — ${student_name}|${student_name} · (?:体态分析报告|评估与方案))$`);
   try {
     await signIn(admin, adminEmail, adminPassword);
     await success(await admin.post("/api/teachers", { data: { email, name: "模拟教练", password: teacherPassword } }));
@@ -182,16 +251,16 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect((await teacher.get("/api/settings")).status()).toBe(403);
     expect((await teacher.post("/api/settings/test", { data: { service: "rustfs" } })).status()).toBe(403);
     const modelValues = {
-      OPENAI_BASE_URL: gateway, OPENAI_MODEL: "synthetic-vision", OPENAI_API_KEY: "fixture-only-key", OPENAI_TIMEOUT_MS: "8000",
+      openai_base_url: gateway, openai_model: "synthetic-vision", openai_api_key: "fixture-only-key", openai_timeout_ms: "8000",
     };
     const settings = await success<{ settings: Record<string, { source: string; value: string | null }> }>(
       await admin.patch("/api/settings", { data: { values: modelValues } }),
     );
-    expect(settings.settings.OPENAI_MODEL.source).toBe("manual");
-    expect(settings.settings.OPENAI_API_KEY.value).toBeNull();
-    expect(settings.settings.OPENAI_TIMEOUT_MS).toMatchObject({ source: "manual", value: "8000" });
-    const fallback = await success<typeof settings>(await admin.patch("/api/settings", { data: { values: { OPENAI_TIMEOUT_MS: null } } }));
-    expect(fallback.settings.OPENAI_TIMEOUT_MS.source).toBe("env");
+    expect(settings.settings.openai_model.source).toBe("manual");
+    expect(settings.settings.openai_api_key.value).toBeNull();
+    expect(settings.settings.openai_timeout_ms).toMatchObject({ source: "manual", value: "8000" });
+    const fallback = await success<typeof settings>(await admin.patch("/api/settings", { data: { values: { openai_timeout_ms: null } } }));
+    expect(fallback.settings.openai_timeout_ms.source).toBe("env");
     const storageTest = await success<{ result: { available: boolean } }>(
       await admin.post("/api/settings/test", { data: { service: "rustfs" } }),
     );
@@ -204,12 +273,12 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       .toMatchObject({ connected: true, available: false });
 
     const { student } = await success<{ student: { id: string } }>(
-      await teacher.post("/api/students", { data: { name: studentName } }),
+      await teacher.post("/api/students", { data: { name: student_name } }),
     );
     const studentPath = `/api/students/${student.id}`;
     const studentWorkspace = `/workspace/students/${student.id}`;
     const detail = async () => success<StudentDetail>(await teacher.get(studentPath));
-    const requestGeneration = (path: string, id = randomUUID()) => teacher.post(`${path}/generate`, { data: { requestId: id } });
+    const requestGeneration = (path: string, id = randomUUID()) => teacher.post(`${path}/generate`, { data: { request_id: id } });
     const waitForAssessment = async (id: string, status: "failed" | "succeeded") => {
       await expect.poll(async () => (await detail()).assessments.find((item) => item.id === id)?.task?.status,
         { timeout: 25_000, intervals: [400, 800, 1200] }).toBe(status);
@@ -223,10 +292,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       return `/api/assessments/${data.assessment.id}`;
     };
     const body = {
-      ...blankAssessment, age: 33, gender: "female" as const, weightKg: 62, heightCm: 168, waistCm: 76,
-      dietNotes: "合成饮食记录，较常吃豆制品。", sleepNotes: "合成作息记录，工作日常晚睡。",
+      ...blankAssessment, age: 33, gender: "female" as const, weight_kg: 62, height_cm: 168, waist_cm: 76,
+      diet_notes: "合成饮食记录，较常吃豆制品。", sleep_notes: "合成作息记录，工作日常晚睡。",
       feedback: "练习中转向时需要扶椅。",
-      consent: true, goals: ["体态调整", "测试自定义长目标".repeat(12)], professionalAdvice: "合成专业备注",
+      consent: true, goals: ["体态调整", "测试自定义长目标".repeat(12)], professional_advice: "合成专业备注",
     };
     let initialId = "";
     const intakeBrowser = await browser.newContext({
@@ -238,7 +307,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       expect(oldRoute?.status()).toBe(404);
       await expect(page).toHaveURL(new URL(studentWorkspace, baseURL).href);
       await page.goto("/workspace");
-      const directoryRow = page.getByRole("table").getByRole("row").filter({ hasText: studentName });
+      const directoryRow = page.getByRole("table").getByRole("row").filter({ hasText: student_name });
       const startIntake = directoryRow.getByRole("button", { name: "采集照片", exact: true });
       await startIntake.click();
       await expect(page).toHaveURL(new RegExp(`${studentWorkspace}/intake/[\\da-f-]+$`));
@@ -250,10 +319,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       const photos = page.getByRole("region", { name: "三视角体态照片上传", exact: true });
       await expect(measurements).toBeVisible();
       await expect(photos).toBeVisible();
-      await expect(measurements.getByLabel(/^(会员)?姓名$/)).toHaveValue(studentName);
+      await expect(measurements.getByLabel(/^(会员)?姓名$/)).toHaveValue(student_name);
       await measurements.getByLabel(/^年龄/).fill(String(body.age));
-      await measurements.getByLabel(/^身高/).fill(String(body.heightCm));
-      await measurements.getByLabel(/^体重/).fill(String(body.weightKg));
+      await measurements.getByLabel(/^身高/).fill(String(body.height_cm));
+      await measurements.getByLabel(/^体重/).fill(String(body.weight_kg));
       await measurements.getByRole("radio", { name: "女性", exact: true }).check();
       await expect(measurements.getByLabel("BMI", { exact: true })).toHaveText("22.0");
       await measurements.getByLabel("评估备注与训练诉求", { exact: true }).fill(body.feedback);
@@ -261,21 +330,21 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await measurements.getByLabel("自定义训练目标").fill(body.goals[1]);
       await measurements.getByRole("button", { name: "添加目标", exact: true }).click();
       await measurements.getByText("训练背景、身体数据与作息", { exact: true }).click();
-      await measurements.getByLabel(/^腰围/).fill(String(body.waistCm));
-      await measurements.getByLabel("专业评估建议", { exact: true }).fill(body.professionalAdvice);
-      await measurements.getByLabel("饮食记录", { exact: true }).fill(body.dietNotes);
-      await measurements.getByLabel("睡眠与作息记录", { exact: true }).fill(body.sleepNotes);
+      await measurements.getByLabel(/^腰围/).fill(String(body.waist_cm));
+      await measurements.getByLabel("专业评估建议", { exact: true }).fill(body.professional_advice);
+      await measurements.getByLabel("饮食记录", { exact: true }).fill(body.diet_notes);
+      await measurements.getByLabel("睡眠与作息记录", { exact: true }).fill(body.sleep_notes);
       await page.getByLabel("学生已同意使用照片进行 AI 评估", { exact: true }).check();
       await page.getByRole("button", { name: "保存资料", exact: true }).click();
-      await expect.poll(async () => (await detail()).assessments[0].data).toMatchObject({
-        age: body.age, heightCm: body.heightCm, weightKg: body.weightKg, gender: body.gender,
-        goals: body.goals, consent: true, waistCm: body.waistCm, feedback: body.feedback,
-        professionalAdvice: body.professionalAdvice, dietNotes: body.dietNotes, sleepNotes: body.sleepNotes,
+      await expect.poll(async () => (await detail()).assessments[0].input_data).toMatchObject({
+        age: body.age, height_cm: body.height_cm, weight_kg: body.weight_kg, gender: body.gender,
+        goals: body.goals, consent: true, waist_cm: body.waist_cm, feedback: body.feedback,
+        professional_advice: body.professional_advice, diet_notes: body.diet_notes, sleep_notes: body.sleep_notes,
       });
       expect((await requestGeneration(initial)).status()).toBe(422);
       expect(seen.evaluations).toHaveLength(0);
 
-      await photos.getByLabel("所拍侧别").selectOption("left");
+      await chooseSelectOption(page, photos.getByLabel("所拍侧别"), "左侧");
       const photoBuffer = await sharp({
         create: { width: 360, height: 520, channels: 3, background: "#dad0be" },
       }).png().toBuffer();
@@ -289,7 +358,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       }
 
       await page.goto("/workspace");
-      await startIntake.click();
+      await expect(directoryRow.getByText("待生成评估", { exact: true })).toBeVisible();
+      await directoryRow.getByRole("button", { name: "继续评估", exact: true }).click();
       await expect(page).toHaveURL(new URL(`${studentWorkspace}/intake/${initialId}`, baseURL).href);
       await expect(measurements.getByLabel(/^年龄/)).toHaveValue(String(body.age));
       await expect(photos.getByRole("img", { name: "侧面照片", exact: true })).toBeVisible();
@@ -315,6 +385,16 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       seen.rejectEvaluation = true;
       await page.getByRole("button", { name: "开始AI体态分析", exact: true }).click();
       await waitForAssessment(initialId, "failed");
+      const failedDirectory = await success<{ students: Array<{ id: string; status: string; pending_assessment: { id: string; kind: string; photo_count: number; task_status: string | null } | null }> }>(
+        await teacher.get("/api/students"),
+      );
+      expect(failedDirectory.students.find((entry) => entry.id === student.id)?.pending_assessment).toEqual({
+        id: initialId, kind: "initial", photo_count: 3, task_status: "failed",
+      });
+      await page.goto("/workspace");
+      await expect(page.getByRole("article").filter({ hasText: student_name }).getByText("分析失败", { exact: true })).toBeVisible();
+      await page.setViewportSize({ width: 1280, height: 1024 });
+      await expect(page.getByRole("row").filter({ hasText: student_name }).getByText("分析失败", { exact: true })).toBeVisible();
       seen.rejectEvaluation = false;
     } finally {
       await intakeBrowser.close();
@@ -334,28 +414,34 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       }
     };
     const sharePath = `${studentPath}/share`;
-    const { share } = await success<{ share: Share }>(await teacher.post(sharePath, { data: { code, expiresAt: null } }));
+    const { share } = await success<{ share: Share }>(await teacher.post(sharePath, { data: { code, expires_at: null } }));
     const accessPath = `/api/share/${share.token}`;
     expect((await guest.get(accessPath)).status()).toBe(401);
     await success(await guest.post(`${accessPath}/verify`, { data: { code } }));
     const shared = async () => success<ShareView>(await guest.get(accessPath));
-    expect(await shared()).toEqual({ version: 2, name: studentName, plans: [], assessments: [], comments: [] });
+    expect(await shared()).toEqual({ version: 2, name: student_name, plans: [], assessments: [], comments: [] });
     const initialPhoto = (await detail()).assessments[0].photos[0].id;
     expect((await guest.get(`/api/photos/${initialPhoto}`)).status()).toBe(404);
     expect((await other.get(`/api/photos/${initialPhoto}`)).status()).toBe(404);
-    const requestId = randomUUID();
-    const generated = await success<{ task: { id: string } }>(await requestGeneration(initial, requestId));
-    expect((await success<typeof generated>(await requestGeneration(initial, requestId))).task.id).toBe(generated.task.id);
+    const request_id = randomUUID();
+    const generated = await success<{ task: { id: string } }>(await requestGeneration(initial, request_id));
+    expect((await success<typeof generated>(await requestGeneration(initial, request_id))).task.id).toBe(generated.task.id);
     await waitForAssessment(initialId, "succeeded");
+    const completedDirectory = await success<{ students: Array<{ id: string; status: string; pending_assessment: unknown }> }>(
+      await teacher.get("/api/students"),
+    );
+    expect(completedDirectory.students.find((entry) => entry.id === student.id)).toMatchObject({
+      status: "pending-plan", pending_assessment: null,
+    });
     const initialRequest = seen.evaluations.at(-1)!;
-    expect(initialRequest).toMatchObject({ images: 3, format: "yoga_evaluation_v7", strict: true });
+    expect(initialRequest).toMatchObject({ images: 3, format: "yoga_evaluation_v9", strict: true });
     expect(seen.evaluations.at(-1)?.text).toContain("合成专业备注");
-    expect(seen.evaluations.at(-1)?.text).toContain('"腰围厘米":76');
-    expect(seen.evaluations.at(-1)?.text).toContain(body.dietNotes);
-    expect(seen.evaluations.at(-1)?.text).toContain(body.sleepNotes);
-    expect(initialRequest.text).toContain('"成人BMI":{"数值":22');
-    expect(initialRequest.text).toContain('"对照":null');
-    expect(initialRequest.text).toContain('"反馈口径":"本次初评记录的评估备注与训练诉求"');
+    const initialContext = JSON.parse(initialRequest.text.split("\n", 1)[0]);
+    expect(initialContext.body_metrics).toMatchObject({ waist_cm: 76, adult_bmi: { value: 22 } });
+    expect(seen.evaluations.at(-1)?.text).toContain(body.diet_notes);
+    expect(seen.evaluations.at(-1)?.text).toContain(body.sleep_notes);
+    expect(initialContext.photo_evidence.previous).toBeNull();
+    expect(initialContext.feedback_source).toBe("本次初评记录的评估备注与训练诉求");
     const previewPath = `${studentPath}/report-preview`;
     expect((await other.get(previewPath)).status()).toBe(404);
     expect((await guest.get(previewPath)).status()).toBe(401);
@@ -363,22 +449,41 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     const preview = await success<ShareView>(await teacher.get(previewPath));
     expect(preview.version).toBe(2);
     expect(preview.plans[0].status).toBe("draft");
-    expect(preview.plans[0].content.trainingDirections).toHaveLength(2);
-    expect(preview.plans[0].content.trainingDirections?.[1].target).toBe("提高小幅转向时的稳定感和安全感。");
+    expect(preview.plans[0].content.training_directions).toHaveLength(2);
+    expect(preview.plans[0].content.training_directions?.[1].target).toBe("提高小幅转向时的稳定感和安全感。");
     expect(preview.plans[0].content).not.toHaveProperty("lessons");
     expect(preview.plans[0].content).not.toHaveProperty("metrics");
+    expect(preview.plans[0].content).not.toHaveProperty("schedule");
+    expect(preview.plans[0].action_map.branches.map(({ title }) => title)).toEqual([
+      "1. 体态矫正主线",
+      "2. 饮食与配合",
+      "3. 睡眠与习惯",
+      "4. 复测与闭环",
+    ]);
+    expect(preview.plans[0].action_map.branches.every(({ entries }) => entries.length > 0)).toBe(true);
+    expect(Array.isArray(preview.plans[0].retest_nodes)).toBe(true);
     expect(preview.plans[0].content.nutrition?.meals).toHaveLength(3);
-    expect(preview.plans[0].content.recovery).toEqual(recovery);
-    expect(preview.plans[0].content.cycle).toEqual(cycle);
-    expect(preview.plans[0].timeline).toMatchObject(defaultTimeline);
+    expect(preview.plans[0].content.recovery).toEqual({
+      ...recovery,
+      sleep_hours: "7.5–8 小时 / 晚",
+      positions: [{ title: "仰卧 · 膝下垫薄枕", text: "帮助放松腰骶与腿后侧。" }],
+      routine: "睡前放松：腹式呼吸 5 分钟",
+    });
+    expect(preview.plans[0].content.cycle_recommendation).toEqual({
+      recommended_min: cycle.recommended_min,
+      recommended_max: cycle.recommended_max,
+      weekly_lessons: cycle.weekly_lessons,
+    });
+    expect(preview.plans[0].content.cycle).toBeUndefined();
+    expect(preview.plans[0].timeline).toBeUndefined();
     expect(preview.assessments[0].findings).toHaveLength(3);
     expect(preview.assessments[0].photos).toHaveLength(3);
-    expect(preview.assessments[0].photoComparisons).toEqual([]);
+    expect(preview.assessments[0].photo_comparisons).toEqual([]);
     expect(preview.assessments[0].summary).toMatchObject({ text: expect.any(String), ...summaryDetails });
-    expect(preview.assessments[0].analysis).toEqual({ chain, causes, risks });
+    expect(preview.assessments[0].analysis).toEqual({ chain, causes, risks, risk_advice, priorities });
     expect(preview.assessments[0].metrics).toMatchObject({
-      age: body.age, gender: body.gender, heightCm: body.heightCm, weightKg: body.weightKg, waistCm: body.waistCm,
-      bmi: { value: 22, category: "normal", referenceWeightKg: { min: 52.2, max: 67.7 } },
+      age: body.age, gender: body.gender, height_cm: body.height_cm, weight_kg: body.weight_kg, waist_cm: body.waist_cm,
+      bmi: { value: 22, category: "normal", reference_weight_kg: { min: 52.2, max: 67.7 } },
     });
     expect(preview.assessments[0].metrics?.bmi?.position).toBeGreaterThan(54.3);
     expect(preview.assessments[0].metrics?.bmi?.position).toBeLessThan(54.4);
@@ -395,7 +500,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       const replan = page.getByRole("button", { name: "重新规划方案", exact: true });
       const gantt = page.getByRole("figure", { name: "周期规划甘特图", exact: true });
       await expect(reportHeading).toBeVisible();
-      await expect(page.getByRole("heading", { name: "训练方向与周期规划", exact: true })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "报告章节" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "训练建议与周期规划", exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "详细训练方案生成", exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "请确认课程节数并生成详细方案", exact: true })).toBeVisible();
       await expect(gantt).toHaveCount(0);
@@ -436,7 +542,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
           await expect(page.getByRole("heading", { name: "行动思维导图", exact: true })).toBeVisible();
         }
         if (process.env.YOGA_CAPTURE_LAYOUT === "1") {
-          const photos = page.getByRole("heading", { name: "采集体态原图", exact: true }).locator("xpath=ancestor::section[1]");
+          const photos = page.locator("#report-photos");
           await expect(photos.getByRole("img")).toHaveCount(3);
           await photos.scrollIntoViewIfNeeded();
           await expect.poll(() => photos.getByRole("img").evaluateAll((images) =>
@@ -445,6 +551,15 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         }
       }
       await page.setViewportSize({ width: 1280, height: 1024 });
+      await expect(page.getByRole("note", { name: "待老师复核提醒" }).getByText("正面镜头略有倾斜，建议下次复拍核对水平机位。")).toBeVisible();
+      await page.getByRole("button", { name: "编辑草案", exact: true }).click();
+      const planDrawer = page.getByRole("dialog", { name: "编辑第 1 阶段方案草案", exact: true });
+      await expect(planDrawer).toBeVisible();
+      await planDrawer.getByLabel("方案总体思路", { exact: true }).fill("已由老师复核的阶段训练思路");
+      await planDrawer.getByRole("button", { name: "保存草案", exact: true }).click();
+      await expect(planDrawer).toBeHidden();
+      await expect(page.getByText("已由老师复核的阶段训练思路", { exact: true })).toBeVisible();
+
       const editAssessmentPath = `${studentWorkspace}/intake/${initialId}?edit=1`;
       const reevaluate = page.getByRole("link", { name: "重新评估", exact: true });
       await expect(reevaluate).toHaveAttribute("href", editAssessmentPath);
@@ -456,68 +571,74 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await previewBrowser.close();
     }
     expect((await shared()).assessments).toHaveLength(0);
+    expect((await teacher.patch(`${initial}/publication`, { data: {} })).status()).toBe(404);
     expect((await guest.post(`${accessPath}/comments`, {
-      data: { targetType: "plan", targetId: preview.plans[0].id, body: "草案暂未发布" },
+      data: { target_type: "plan", target_id: preview.plans[0].id, body: "草案暂未发布" },
+    })).status()).toBe(404);
+    expect((await guest.post(`${accessPath}/comments`, {
+      data: { target_type: "assessment", target_id: initialId, body: "评估尚未随方案发布" },
     })).status()).toBe(404);
 
     const retestDate = "2030-04-18";
     const firstDirection = { title: "站立控制", target: "建立转向前的稳定站姿。", guidance: "阶段一审核内容" };
-    const publish = async (assessmentId: string, change: string, publication?: Publication) => {
-      const draft = (await detail()).plans.find((plan) => plan.assessmentId === assessmentId && plan.status === "draft")!;
+    const publish = async (assessment_id: string, change: string) => {
+      let draft = (await detail()).plans.find((plan) => plan.assessment_id === assessment_id && plan.status === "draft")!;
+      if (assessment_id !== initialId) {
+        const cycled = await success<{ plan: Plan }>(
+          await teacher.post(`/api/plans/${draft.id}/cycle`, { data: { revision: draft.revision, total_sessions: 48 } }),
+        );
+        draft = cycled.plan;
+      }
       const content = {
         ...draft.content,
-        trainingDirections: draft.content.trainingDirections.map((direction, i) => i === 0 ? { ...direction, guidance: change } : direction),
+        training_directions: draft.content.training_directions.map((direction, i) => i === 0 ? { ...direction, guidance: change } : direction),
       };
-      if (assessmentId === initialId) {
-        content.trainingDirections = [firstDirection];
+      if (assessment_id === initialId) {
+        content.training_directions = [firstDirection];
         delete content.rationale;
         delete content.nutrition;
         delete content.recovery;
+        delete content.cycle_recommendation;
         delete content.cycle;
       } else {
-        content.expectedAt = retestDate;
+        content.expected_at = retestDate;
       }
       const { plan } = await success<{ plan: Plan }>(
         await teacher.patch(`/api/plans/${draft.id}`, { data: { revision: draft.revision, content } }),
       );
       return (await success<{ plan: Plan }>(
-        await teacher.post(`/api/plans/${draft.id}/publish`, { data: { revision: plan.revision, publication } }),
+        await teacher.post(`/api/plans/${draft.id}/publish`, { data: { revision: plan.revision } }),
       )).plan;
     };
-    const initialPublication: Publication = {
-      summary: "初次评估已经老师核对。", metrics: true, photoViews: ["front", "side"], observations: [0, 1], highlights: true, details: true,
-    };
-    expect((await teacher.post(`/api/plans/${preview.plans[0].id}/publish`, {
-      data: { revision: preview.plans[0].revision, publication: { ...initialPublication, observations: [3] } },
-    })).status()).toBe(422);
     expect((await shared()).plans).toHaveLength(0);
-    const firstPlan = await publish(initialId, firstDirection.guidance, initialPublication);
+    const firstPlan = await publish(initialId, firstDirection.guidance);
     expect(firstPlan.content).not.toHaveProperty("cycle");
     const initialView = (await shared()).assessments.find((entry) => entry.id === initialId);
     expect(initialView).toMatchObject({
-      kind: "initial", summary: { text: initialPublication.summary, ...summaryDetails },
-      metrics: { age: 33, gender: "female", bmi: { value: 22, category: "normal" }, heightCm: 168, weightKg: 62, waistCm: 76 },
+      kind: "initial",
+      summary: { text: "反馈提到转身时需要扶椅，可先关注转向时的稳定感。正面照片受机位影响，肩线待老师确认。", ...summaryDetails },
+      metrics: { age: 33, gender: "female", bmi: { value: 22, category: "normal" }, height_cm: 168, weight_kg: 62, waist_cm: 76 },
       highlights: ["老师已记录同侧站立表现。"],
       analysis: { chain, causes, risks },
-      photoComparisons: [],
+      photo_comparisons: [],
     });
-    expect(initialView?.findings.map((entry) => entry.title)).toEqual(["转身支撑", "肩线待核对"]);
-    expect(initialView?.photos.map((photo) => photo.view).sort()).toEqual(["front", "side"]);
+    expect(initialView?.findings.map((entry) => entry.title)).toEqual(["转身支撑", "肩线待核对", "未公开的合成观察"]);
+    expect(initialView?.photos.map((photo) => photo.view).sort()).toEqual(["back", "front", "side"]);
     const initialReportPlan = (await shared()).plans.find((entry) => entry.id === firstPlan.id);
-    expect(initialReportPlan?.content.trainingDirections).toEqual([firstDirection]);
+    expect(initialReportPlan?.content.training_directions).toEqual([firstDirection]);
     expect(initialReportPlan?.content).not.toHaveProperty("schedule");
     expect(initialReportPlan).not.toHaveProperty("timeline");
-    const initialBack = preview.assessments[0].photos.find((photo) => photo.view === "back")!;
+    const initialBack = initialView!.photos.find((photo) => photo.view === "back")!;
     const initialFront = initialView!.photos.find((photo) => photo.view === "front")!;
-    expect((await guest.get(`/api/photos/${initialBack.id}`)).status()).toBe(404);
+    expect((await guest.get(`/api/photos/${initialBack.id}`)).status()).toBe(200);
     expect((await guest.get(`/api/photos/${initialFront.id}`)).status()).toBe(200);
-    expect(initialView).not.toHaveProperty("data");
+    expect(initialView).not.toHaveProperty("input_data");
     const review = await createAssessment("review");
     const reviewId = review.split("/").at(-1)!;
     expect((await requestGeneration(review)).status()).toBe(422);
-    const reviewInput = (await detail()).assessments.find((entry) => entry.id === reviewId)!.data;
-    expect(reviewInput).toMatchObject({ weightKg: 62, reviewWeightKg: null, reviewWaistCm: null });
-    await success(await teacher.patch(review, { data: { ...reviewInput, reviewWeightKg: 60, reviewWaistCm: 74 } }));
+    const reviewInput = (await detail()).assessments.find((entry) => entry.id === reviewId)!.input_data;
+    expect(reviewInput).toMatchObject({ weight_kg: 62, review_weight_kg: null, review_waist_cm: null });
+    await success(await teacher.patch(review, { data: { ...reviewInput, review_weight_kg: 60, review_waist_cm: 74 } }));
     await uploadViews(review, "#c4cdc4", "right");
     await success(await requestGeneration(review));
     await waitForAssessment(reviewId, "succeeded");
@@ -527,60 +648,51 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect(firstReviewRequest.text).toContain("基线初评");
     expect(firstReviewRequest.text).toContain("档案既有资料，复测未重新测量");
     const firstReviewContext = JSON.parse(firstReviewRequest.text.split("\n", 1)[0]);
-    expect(firstReviewContext.照片依据.可核对的前后视角.sort()).toEqual([photoLabels.front, photoLabels.back].sort());
-    expect(firstReviewContext.反馈口径).toBe("本次复测的阶段反馈");
-    expect(firstReviewContext.本次复测实测).toEqual({ 体重公斤: 60, 腰围厘米: 74, 成人BMI: 21.3 });
+    expect(firstReviewContext.photo_evidence.comparable_views.sort()).toEqual([photoLabels.front, photoLabels.back].sort());
+    expect(firstReviewContext.feedback_source).toBe("本次复测的阶段反馈");
+    expect(firstReviewContext.review_measurements).toEqual({ weight_kg: 60, waist_cm: 74, adult_bmi: 21.3 });
     expect(firstReviewRequest.fingerprints.slice(0, 3)).toEqual(initialRequest.fingerprints);
-    await success(await teacher.patch(`${review}/publication`, {
-      data: { summary: "阶段复测已确认。", metrics: false, photoViews: [] },
-    }));
-    const summaryOnly = (await shared()).assessments.find((entry) => entry.id === reviewId);
-    expect(summaryOnly).toMatchObject({ summary: { text: "阶段复测已确认。" }, photos: [], photoComparisons: [], findings: [], highlights: [] });
-    expect(summaryOnly?.summary).toEqual({ text: "阶段复测已确认。" });
-    expect(summaryOnly).not.toHaveProperty("metrics");
-    expect(summaryOnly).not.toHaveProperty("analysis");
-    const reviewPublication: Publication = { summary: "阶段复测已确认。", metrics: false, photoViews: ["front", "side"] };
-    await success(await teacher.patch(`${review}/publication`, {
-      data: { ...reviewPublication, summary: null },
-    }));
-    const photosOnly = (await shared()).assessments.find((entry) => entry.id === reviewId);
-    expect(photosOnly?.summary).toEqual({ text: null });
-    expect(photosOnly?.photos).toHaveLength(2);
-    await success(await teacher.patch(`${review}/publication`, {
-      data: reviewPublication,
-    }));
+    const reviewDraftPhoto = (await detail()).assessments.find((entry) => entry.id === reviewId)!.photos[0];
+    expect((await shared()).assessments).toHaveLength(1);
+    expect((await guest.get(`/api/photos/${reviewDraftPhoto.id}`)).status()).toBe(404);
     const secondPlan = await publish(reviewId, "阶段二审核内容");
     expect(secondPlan.stage).toBe(2);
-    expect(secondPlan.content.cycle).toEqual(cycle);
+    expect(seen.cyclePlans.length).toBeGreaterThanOrEqual(1);
+    expect(secondPlan.content.cycle).toEqual({
+      ...cycle,
+      phases: cycle.phases.map((phase, idx) => ({
+        ...phase,
+        lessons: [9, 18, 15, 6][idx],
+        weekly_action: "",
+        daily_action: "",
+      })),
+    });
     expect((await detail()).plans.filter((plan) => plan.status === "published")).toHaveLength(2);
     expect((await detail()).assessments.find((entry) => entry.id === reviewId))
-      .toMatchObject({ sourcePlanId: firstPlan.id, comparisonId: initialId });
-    const reviewBack = (await detail()).assessments.find((entry) => entry.id === reviewId)?.photos.find((item) => item.view === "back");
-    expect((await guest.get(`/api/photos/${reviewBack!.id}`)).status()).toBe(404);
+      .toMatchObject({ source_plan_id: firstPlan.id, comparison_id: initialId });
     const sharedAfterReview = await shared();
     const reviewView = sharedAfterReview.assessments.find((entry) => entry.id === reviewId);
+    const reviewBack = reviewView!.photos.find((photo) => photo.view === "back")!;
     const reviewFront = reviewView!.photos.find((photo) => photo.view === "front")!;
     const reviewSide = reviewView!.photos.find((photo) => photo.view === "side")!;
-    expect(reviewView?.comparisonId).toBe(initialId);
-    expect(reviewView).not.toHaveProperty("metrics");
-    expect(reviewView?.photos.map((photo) => photo.view).sort()).toEqual(["front", "side"]);
+    expect((await guest.get(`/api/photos/${reviewBack.id}`)).status()).toBe(200);
+    expect((await guest.get(`/api/photos/${reviewFront.id}`)).status()).toBe(200);
+    expect(reviewView?.comparison_id).toBe(initialId);
+    expect(reviewView?.metrics).toMatchObject({ height_cm: 168, weight_kg: 60, waist_cm: 74, bmi: { value: 21.3 } });
+    expect(reviewView?.metrics_comparison).toMatchObject({ previous_kind: "initial", weight_kg: 62, waist_cm: 76, bmi: 22 });
+    expect(reviewView?.photos.map((photo) => photo.view).sort()).toEqual(["back", "front", "side"]);
     expect(reviewSide.side).toBe("right");
-    expect(reviewView?.photoComparisons).toEqual([{
-      current: reviewFront, previous: initialFront, previousKind: "initial",
-      currentDate: reviewView?.createdAt, previousDate: initialView?.createdAt,
-    }]);
+    expect(reviewView?.photo_comparisons).toEqual([
+      { current: reviewFront, previous: initialFront, previous_kind: "initial", current_date: reviewView?.created_at, previous_date: initialView?.created_at },
+      { current: reviewBack, previous: initialBack, previous_kind: "initial", current_date: reviewView?.created_at, previous_date: initialView?.created_at },
+    ]);
     expect(sharedAfterReview.plans.find((entry) => entry.id === secondPlan.id)?.timeline).toMatchObject(defaultTimeline);
-    await success(await teacher.patch(`${review}/publication`, { data: { ...reviewPublication, metrics: true } }));
-    const measuredReview = (await shared()).assessments.find((entry) => entry.id === reviewId);
-    expect(measuredReview?.metrics).toMatchObject({ heightCm: 168, weightKg: 60, waistCm: 74, bmi: { value: 21.3 } });
-    expect(measuredReview?.metricsComparison).toMatchObject({ previousKind: "initial", weightKg: 62, waistCm: 76, bmi: 22 });
-    await success(await teacher.patch(`${review}/publication`, { data: reviewPublication }));
     const staffReview = (await success<ShareView>(await teacher.get(previewPath))).assessments.find((entry) => entry.id === reviewId);
-    expect(staffReview?.photoComparisons.map((pair) => pair.current.view).sort()).toEqual(["back", "front"]);
+    expect(staffReview?.photo_comparisons.map((pair) => pair.current.view).sort()).toEqual(["back", "front"]);
     const latestReview = await createAssessment("review");
     const latestReviewId = latestReview.split("/").at(-1)!;
-    expect((await detail()).assessments.find((entry) => entry.id === latestReviewId)?.data)
-      .toMatchObject({ weightKg: 60, reviewWeightKg: null, reviewWaistCm: null });
+    expect((await detail()).assessments.find((entry) => entry.id === latestReviewId)?.input_data)
+      .toMatchObject({ weight_kg: 60, review_weight_kg: null, review_waist_cm: null });
     await uploadViews(latestReview, "#c4d4df", "right");
     await success(await requestGeneration(latestReview));
     await waitForAssessment(latestReviewId, "succeeded");
@@ -590,33 +702,13 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect(latestRequest.text).toContain("上次复测");
     expect(latestRequest.text).not.toContain("基线初评");
     const latestContext = JSON.parse(latestRequest.text.split("\n", 1)[0]);
-    expect(latestContext.照片依据.可核对的前后视角.sort()).toEqual(Object.values(photoLabels).sort());
+    expect(latestContext.photo_evidence.comparable_views.sort()).toEqual(Object.values(photoLabels).sort());
     expect(latestRequest.fingerprints.slice(0, 3)).toEqual(firstReviewRequest.fingerprints.slice(3));
     expect(latestRequest.fingerprints.slice(3)).not.toEqual(latestRequest.fingerprints.slice(0, 3));
     expect((await detail()).assessments.find((entry) => entry.id === latestReviewId))
-      .toMatchObject({ sourcePlanId: secondPlan.id, comparisonId: reviewId });
+      .toMatchObject({ source_plan_id: secondPlan.id, comparison_id: reviewId });
     expect((await shared()).plans).toHaveLength(2);
     expect((await shared()).assessments).toHaveLength(2);
-    await success(await teacher.patch(`${latestReview}/publication`, {
-      data: { summary: "本次照片复测已确认。", metrics: false, photoViews: ["front", "side"] },
-    }));
-    const latestView = (await shared()).assessments.find((entry) => entry.id === latestReviewId);
-    expect(latestView).toMatchObject({ comparisonId: reviewId });
-    expect(latestView).not.toHaveProperty("metrics");
-    expect(latestView?.photoComparisons).toHaveLength(2);
-    for (const previous of [reviewFront, reviewSide]) {
-      expect(latestView?.photoComparisons.find((pair) => pair.current.view === previous.view)).toEqual({
-        current: latestView?.photos.find((photo) => photo.view === previous.view), previous, previousKind: "review",
-        currentDate: latestView?.createdAt, previousDate: reviewView?.createdAt,
-      });
-    }
-    await success(await teacher.patch(`${review}/publication`, { data: { ...reviewPublication, photoViews: [] } }));
-    const restrictedLatest = (await shared()).assessments.find((entry) => entry.id === latestReviewId);
-    expect(restrictedLatest?.photos).toEqual(latestView?.photos);
-    expect(restrictedLatest?.photoComparisons).toEqual([]);
-    expect((await guest.get(`/api/photos/${reviewFront.id}`)).status()).toBe(404);
-    await success(await teacher.patch(`${review}/publication`, { data: reviewPublication }));
-    expect((await guest.get(`/api/photos/${reviewFront.id}`)).status()).toBe(200);
 
     for (const width of [320, 390, 768, 1280, 1440]) {
       const handheld = width <= 768;
@@ -626,66 +718,55 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await page.goto(`/s/${share.token}`);
         await page.getByLabel("访问码").fill(code);
         await page.getByRole("button", { name: /查看训练档案|查看身体评估报告/ }).click();
-        const assessmentLink = page.getByRole("link", { name: "综合评估", exact: true });
-        const trainingLink = page.getByRole("link", { name: "训练周期", exact: true });
+        const desktop = width >= 1024;
         const assessmentPicker = page.getByLabel("评估记录", { exact: true });
         const planPicker = page.getByLabel("计划版本", { exact: true });
         const reportHeading = page.getByRole("heading", { name: reportName });
         const mast = reportHeading.locator("xpath=ancestor::header[1]");
-        const summary = page.getByRole("heading", { name: "评估摘要", exact: true }).locator("xpath=ancestor::section[1]");
-        const checkpoint = summary.locator(`time[datetime="${retestDate}"]`);
-        const evidence = page.getByRole("heading", { name: "采集体态原图", exact: true }).locator("xpath=ancestor::section[1]");
+        const overview = page.getByRole("region", { name: "核心结论总览", exact: true });
+        const checkpoint = overview.locator(`time[datetime="${retestDate}"]`);
+        const evidence = page.locator("#report-photos");
         const comparison = evidence.locator("summary").filter({ hasText: /^正面照片$/ });
         const training = page.locator("#report-training");
         const gantt = page.getByRole("figure", { name: "周期规划甘特图", exact: true });
         const noOverflow = () => page.evaluate((pixels) => document.documentElement.scrollWidth <= pixels, width);
-        await expect(assessmentLink).toHaveAttribute("href", "#report-assessment");
-        await expect(trainingLink).toHaveAttribute("href", "#report-training");
+        await expect(page.getByRole("navigation", { name: "报告章节" })).toBeVisible();
         await expect(page.getByRole("link", { name: "详细排课", exact: true })).toHaveCount(0);
         await expect(reportHeading).toBeVisible();
-        await expect(assessmentPicker).toHaveValue(latestReviewId);
-        await expect(checkpoint).toHaveCount(0);
-        await expect(page.getByText("本次照片复测已确认。")).toBeVisible();
-        await expect(page.getByRole("heading", { name: "关键指标", exact: true })).toHaveCount(0);
-        await expect(page.getByRole("heading", { name: "根因分析", exact: true })).toHaveCount(0);
+        await expect(assessmentPicker).toContainText(/^第 1 阶段复测/);
+        await expect(page.getByRole("note", { name: "待老师复核提醒" })).toHaveCount(0);
+        expect((await shared()).assessments.every((entry) => !("review_notes" in entry))).toBe(true);
+        await expect(checkpoint).toBeVisible();
         await comparison.click();
-        await expect(page.getByRole("button", { name: "放大上次正面照片" })).toBeVisible();
-        await expect(page.getByRole("button", { name: "放大初评正面照片" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "放大初评正面照片" })).toBeVisible();
         await page.getByRole("button", { name: "放大本次正面照片" }).click();
         const photoDialog = page.getByRole("dialog", { name: "本次正面照片" });
         await expect(photoDialog).toBeVisible();
         await expect.poll(() => photoDialog.getByRole("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
         expect(await noOverflow()).toBe(true);
         await page.getByRole("button", { name: "关闭照片" }).click();
-        await assessmentPicker.selectOption(reviewId);
-        await expect(page.getByText("阶段复测已确认。")).toBeVisible();
-        await expect(planPicker).toHaveValue(secondPlan.id);
-        await expect(checkpoint).toBeVisible();
-        await comparison.click();
-        await expect(page.getByRole("button", { name: "放大初评正面照片" })).toBeVisible();
-        await assessmentPicker.selectOption(initialId);
-        await expect(planPicker).toHaveValue(firstPlan.id);
+        await chooseSelectOption(page, assessmentPicker, /^初次评估/);
+        await expect(planPicker).toContainText(/^第 1 阶段 ·/);
         await expect(checkpoint).toHaveCount(0);
-        const problems = page.getByRole("heading", { name: "身体主要问题", exact: true });
-        await expect(problems).toBeVisible();
-        const findings = problems.locator("xpath=ancestor::section[1]");
+        const findings = page.locator("#report-issues");
+        await expect(findings.getByRole("heading", { name: desktop ? "核心体态问题" : "身体主要问题", exact: true })).toBeVisible();
         await expect(findings.getByRole("heading", { name: "转身支撑" })).toBeVisible();
         await expect(findings.getByText("轻度", { exact: true })).toBeVisible();
-        const overview = page.getByRole("region", { name: "核心结论总览", exact: true });
-        await expect(overview.getByText("整体体态等级：B 级 · 轻度失衡", { exact: true })).toBeVisible();
-        await expect(page.getByText("待核对", { exact: true })).toBeVisible();
+        if (desktop) await expect(overview.getByText("整体体态等级：B 级 · 轻度失衡", { exact: true })).toBeVisible();
+        else await expect(overview.getByText("B 级", { exact: true })).toBeVisible();
+        await expect(findings.getByText("待核对", { exact: true })).toBeVisible();
         await expect(findings.getByText("练习中转向时需要扶椅。", { exact: true })).toBeVisible();
-        const measurements = page.getByRole("heading", { name: "关键指标", exact: true }).locator("xpath=ancestor::section[1]");
-        await expect(measurements.getByText(/^(成人 )?BMI$/)).toBeVisible();
+        const measurements = page.locator("#report-metrics");
+        await expect(measurements.getByText(desktop ? "BMI 体质指数" : "BMI 指数", { exact: true })).toBeVisible();
         await expect(measurements.getByText(/62\s*kg/).first()).toBeVisible();
-        await expect(page.getByRole("heading", { name: "身体亮点" })).toBeVisible();
-        await expect(page.getByRole("heading", { name: "优先改善方向" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "身体亮点", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "优先改善方向", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "体态链路分析", exact: true })).toBeVisible();
-        await expect(page.getByRole("heading", { name: "根因分析", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "根因归纳", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "不改善的风险", exact: true })).toBeVisible();
         await expect(page.getByText(assessmentDetails.chain[0].text, { exact: true })).toBeVisible();
-        await expect(page.getByText("未公开的合成观察", { exact: true })).toHaveCount(0);
-        await expect(page.getByRole("img", { name: /背面照片/ })).toHaveCount(0);
+        await expect(findings.getByRole("heading", { name: "未公开的合成观察" })).toBeVisible();
+        await expect(evidence.getByRole("img", { name: /背面照片/ })).toBeVisible();
         await expect(evidence.getByRole("button", { name: "放大正面照片", exact: true })).toBeVisible();
         const sidePhoto = evidence.getByRole("img", { name: /侧面照片/ });
         await expect(sidePhoto).toBeVisible();
@@ -700,36 +781,40 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         const findingsBox = (await findings.boundingBox())!;
         const photoBox = (await evidence.boundingBox())!;
         const measurementBox = (await measurements.boundingBox())!;
-        const summaryBox = (await summary.boundingBox())!;
-        const highlightsBox = (await page.getByRole("heading", { name: "身体亮点", exact: true }).locator("xpath=ancestor::section[1]").boundingBox())!;
-        if (width >= 1280) {
-          expect(measurementBox.x + measurementBox.width).toBeLessThanOrEqual(findingsBox.x + 1);
-          expect(Math.abs(measurementBox.y - findingsBox.y)).toBeLessThan(2);
-          expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(highlightsBox.x + 1);
-          expect(Math.abs(summaryBox.y - highlightsBox.y)).toBeLessThan(2);
-          expect(Math.abs(measurementBox.x - photoBox.x)).toBeLessThan(2);
-        }
-        if (width <= 390) {
-          const sections = [measurementBox, summaryBox, findingsBox, photoBox, highlightsBox];
-          sections.slice(1).forEach((section, index) => {
-            expect(Math.abs(section.x - measurementBox.x)).toBeLessThan(2);
-            expect(section.y).toBeGreaterThanOrEqual(sections[index].y + sections[index].height - 1);
+        const overviewBox = (await overview.boundingBox())!;
+        const highlights = page.locator("#report-highlights");
+        const highlightsBox = (await highlights.boundingBox())!;
+        const analysisBox = (await page.locator("#report-analysis").boundingBox())!;
+        const riskBox = (await highlights.getByRole("heading", { name: "不改善的风险" }).locator("xpath=ancestor::article[1]").boundingBox())!;
+        const highlightCardBox = (await highlights.getByRole("heading", { name: "身体亮点" }).locator("xpath=ancestor::article[1]").boundingBox())!;
+        const trainingBox = (await training.boundingBox())!;
+        if (desktop) {
+          // 桌面 Refine 流式顺序：总览 → 亮点与风险(4:8 左风险右亮点) → 指标 → 问题 → 原图 → 链路与优先方向 → 训练
+          expect(Math.abs(riskBox.y - highlightCardBox.y)).toBeLessThan(2);
+          expect(riskBox.x).toBeLessThan(highlightCardBox.x);
+          const desktopOrder = [overviewBox, highlightsBox, measurementBox, findingsBox, photoBox, analysisBox, trainingBox];
+          desktopOrder.slice(1).forEach((section, index) => {
+            expect(section.y).toBeGreaterThanOrEqual(desktopOrder[index].y + desktopOrder[index].height - 2);
           });
-          const analysisBox = (await page.getByRole("heading", { name: "体态链路分析", exact: true }).boundingBox())!;
-          const trainingBox = (await training.boundingBox())!;
-          expect(analysisBox.y).toBeGreaterThanOrEqual(trainingBox.y + trainingBox.height - 1);
+        } else {
+          // 手机 Refine 顺序：总览 → 问题 → 指标 → 原图 → 亮点与风险(上亮点下风险) → 链路 → 训练
+          expect(riskBox.y).toBeGreaterThanOrEqual(highlightCardBox.y + highlightCardBox.height - 1);
+          const mobileOrder = [overviewBox, findingsBox, measurementBox, photoBox, highlightsBox, analysisBox, trainingBox];
+          mobileOrder.slice(1).forEach((section, index) => {
+            expect(Math.abs(section.x - mobileOrder[0].x)).toBeLessThan(2);
+            expect(section.y).toBeGreaterThanOrEqual(mobileOrder[index].y + mobileOrder[index].height - 1);
+          });
         }
-        await trainingLink.click();
-        await expect(page).toHaveURL(/#report-training$/);
-        const expectedTrainingHeading = width >= 1280 ? "训练方向与周期规划" : "第 1 阶段训练建议";
+        await training.scrollIntoViewIfNeeded();
+        const expectedTrainingHeading = desktop ? "训练建议与周期规划" : "第 1 阶段训练建议";
         await expect(training.getByRole("heading", { name: expectedTrainingHeading, exact: true })).toBeVisible();
         await expect(gantt).toHaveCount(0);
         await expect(training.getByRole("paragraph").filter({ hasText: "阶段一审核内容" }).first()).toBeVisible();
         await expect(training.getByRole("heading", { name: "站立控制", exact: true })).toBeVisible();
         await expect(page.getByText("这版计划暂无饮食建议。")).toBeVisible();
         await expect(page.getByText("这版计划暂无睡眠与恢复建议。")).toBeVisible();
-        await planPicker.selectOption(secondPlan.id);
-        await expect(assessmentPicker).toHaveValue(reviewId);
+        await chooseSelectOption(page, planPicker, /^第 2 阶段 ·/);
+        await expect(assessmentPicker).toContainText(/^第 1 阶段复测/);
         await expect(checkpoint).toBeVisible();
         await expect(page.getByRole("spinbutton", { name: "设定训练节数", exact: true })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "重新规划方案", exact: true })).toHaveCount(0);
@@ -737,8 +822,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         for (const range of defaultCycleRanges) {
           await expect(gantt.getByText(range, { exact: false })).toBeVisible();
         }
-        if (width >= 1280) {
-          await expect(page.getByRole("heading", { name: "训练方向与周期规划", exact: true })).toBeVisible();
+        if (desktop) {
+          await expect(page.getByRole("heading", { name: "训练建议与周期规划", exact: true })).toBeVisible();
         } else {
           await expect(page.getByRole("heading", { name: "训练方向与周期规划", exact: true })).toBeVisible();
           await expect(gantt.getByText("阶段 1 · 适应期", { exact: true })).toBeVisible();
@@ -747,16 +832,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         const rest = page.locator("#report-rest");
         await expect(diet.getByRole("heading", { name: "饮食计划" })).toBeVisible();
         await expect(rest.getByRole("heading", { name: "睡眠与恢复" })).toBeVisible();
+        await expect(diet.getByText("目标 1,650 kcal / 天", { exact: true })).toBeVisible();
         await expect(diet.getByText("全麦吐司、鸡蛋和水果。", { exact: false })).toBeVisible();
         await expect(rest.getByText(recovery.review, { exact: false })).toBeVisible();
-        await page.getByRole("link", { name: "睡眠与恢复", exact: true }).click();
-        await expect(page).toHaveURL(/#report-rest$/);
-        // 章节标签平滑滚动，等滚动停稳后再测量卡片位置。
-        await expect.poll(async () => {
-          const before = await page.evaluate(() => scrollY);
-          await page.waitForTimeout(120);
-          return before === await page.evaluate(() => scrollY);
-        }).toBe(true);
+        await diet.scrollIntoViewIfNeeded();
         const dietBox = (await diet.boundingBox())!;
         const restBox = (await rest.boundingBox())!;
         if (width >= 1280) {
@@ -783,51 +862,46 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
           const retest = (await retestHeading.locator("xpath=ancestor::section[1]").boundingBox())!;
           expect(directions.y).toBeGreaterThan(retest.y + retest.height - 2);
         }
-        await expect(page.getByRole("img", { name: /行动思维导图/ })).toBeVisible();
+        const mindmap = page.getByRole("figure", { name: /行动思维导图/ });
+        await expect(mindmap).toBeVisible();
         await expect(page.getByRole("button", { name: "下载 PNG" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "查看大图" })).toHaveCount(0);
+        await expect(mindmap.getByText("体态改善总目标", { exact: true })).toBeVisible();
+        await expect(mindmap.getByText("1. 体态矫正主线", { exact: true })).toBeVisible();
+        await expect(mindmap.getByText("2. 饮食与配合", { exact: true })).toBeVisible();
+        await expect(mindmap.getByText("3. 睡眠与习惯", { exact: true })).toBeVisible();
+        await expect(mindmap.getByText("4. 复测与闭环", { exact: true })).toBeVisible();
         expect(await noOverflow()).toBe(true);
         if (width === 390 || width === 1280) await captureLayout(page, testInfo, `student-report-${width}`);
-        await page.getByRole("button", { name: "查看大图" }).click();
-        const mapDialog = page.getByRole("dialog", { name: "放大的行动思维导图" });
-        await expect(mapDialog).toBeVisible();
-        await expect(mapDialog.getByText("体态改善总目标", { exact: true })).toBeVisible();
-        await expect(mapDialog.getByText("1. 体态矫正主线", { exact: true })).toBeVisible();
-        await expect(mapDialog.getByText("2. 饮食与配合", { exact: true })).toBeVisible();
-        await expect(mapDialog.getByText("3. 睡眠与习惯", { exact: true })).toBeVisible();
-        await expect(mapDialog.getByText("4. 复测与闭环", { exact: true })).toBeVisible();
-        expect(await noOverflow()).toBe(true);
-        await page.getByRole("button", { name: "关闭大图" }).click();
         if (width === 390) {
-          const planComments = page.getByRole("region", { name: "计划留言", exact: true });
-          await planComments.getByLabel("写下你的问题或练习感受").fill("手机端合成学生留言");
-          await planComments.getByRole("button", { name: "发送留言" }).click();
-          await expect(planComments.getByText("留言已发送。", { exact: true })).toBeVisible();
-          await expect(planComments.getByRole("list").getByText("手机端合成学生留言")).toBeVisible();
+          const unifiedComments = page.getByRole("region", { name: "上课反馈与建议", exact: true });
+          await unifiedComments.getByLabel("写下你的问题或练习感受").fill("手机端合成学生留言");
+          await unifiedComments.getByRole("button", { name: "发送留言" }).click();
+          await expect(unifiedComments.getByText("留言已发送。", { exact: true })).toBeVisible();
+          await expect(unifiedComments.getByRole("list").getByText("手机端合成学生留言")).toBeVisible();
         }
       } finally {
         await display.close();
       }
     }
     await success(await guest.post(`${accessPath}/comments`, {
-      data: { targetType: "plan", targetId: secondPlan.id, body: "合成学生留言" },
+      data: { target_type: "plan", target_id: secondPlan.id, body: "合成学生留言" },
     }));
     expect((await detail()).comments.some((entry) => entry.body === "合成学生留言")).toBe(true);
-    expect((await detail()).comments.some((entry) => entry.body === "手机端合成学生留言" && entry.targetId === secondPlan.id)).toBe(true);
+    expect((await detail()).comments.some((entry) => entry.body === "手机端合成学生留言" && entry.target_id === secondPlan.id)).toBe(true);
     const staffBrowser = await browser.newContext({
       storageState: await teacher.storageState(), viewport: { width: 390, height: 844 },
     });
-    let publishedReviewPlanId = "";
     try {
       const staffPage = await staffBrowser.newPage();
-      const currentDraft = async () => (await detail()).plans.find((entry) => entry.assessmentId === latestReviewId && entry.status === "draft")!;
+      const currentDraft = async () => (await detail()).plans.find((entry) => entry.assessment_id === latestReviewId && entry.status === "draft")!;
       const reviewDraft = await currentDraft();
-      publishedReviewPlanId = reviewDraft.id;
       const latestReportPath = `${studentWorkspace}/preview?assessment=${latestReviewId}`;
       const shareTask = `${studentWorkspace}/share`;
       const publicationTask = `${studentWorkspace}/publication/${latestReviewId}`;
       expect((await staffPage.request.get(`${studentWorkspace}/plan?plan=${reviewDraft.id}`)).status()).toBe(404);
       expect((await teacher.post(`/api/plans/${reviewDraft.id}/schedule`, {
-        data: { revision: reviewDraft.revision, lessonCount: 2, requestId: randomUUID() },
+        data: { revision: reviewDraft.revision, lesson_count: 2, request_id: randomUUID() },
       })).status()).toBe(404);
 
       await staffPage.goto(latestReportPath);
@@ -843,17 +917,16 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await expect(staffPage.getByRole("link", { name: "返回档案列表" })).toHaveAttribute("href", "/workspace");
       const shareReport = staffPage.getByRole("button", { name: "分享报告给会员", exact: true });
       await expect(shareReport).toBeVisible();
-      await staffPage.getByLabel("计划版本", { exact: true }).selectOption(firstPlan.id);
+      await chooseSelectOption(staffPage, staffPage.getByLabel("计划版本", { exact: true }), /^第 1 阶段 ·/);
       await expect(staffPage.getByRole("figure", { name: "周期规划甘特图", exact: true })).toHaveCount(0);
-      await expect(staffPage.getByRole("heading", { name: "站立控制", exact: true })).toBeVisible();
+      await expect(staffPage.getByRole("heading", { name: "1. 站立控制", exact: true })).toBeVisible();
       await shareReport.click();
-      const shareDrawer = staffPage.getByRole("dialog", { name: "分享报告与可见范围", exact: true });
+      const shareDrawer = staffPage.getByRole("dialog", { name: "分享报告给会员", exact: true });
       await expect(shareDrawer).toBeVisible();
-      await expect(shareDrawer.getByRole("tab", { name: "链接与访问码", exact: true })).toHaveAttribute("aria-selected", "true");
-      await captureLayout(staffPage, testInfo, "share-drawer-link-1280");
-      await shareDrawer.getByRole("tab", { name: "学生可见范围", exact: true }).click();
-      await expect(shareDrawer.getByRole("tab", { name: "学生可见范围", exact: true })).toHaveAttribute("aria-selected", "true");
-      await captureLayout(staffPage, testInfo, "share-drawer-scope-1280");
+      await expect(shareDrawer.getByRole("heading", { name: "专属分享链接与访问控制", exact: true })).toBeVisible();
+      await expect(shareDrawer.getByRole("heading", { name: "2. 发布范围设置", exact: true })).toHaveCount(0);
+      await expect(shareDrawer.getByRole("button", { name: "保存发布范围", exact: true })).toHaveCount(0);
+      await captureLayout(staffPage, testInfo, "share-drawer-1280");
       await shareDrawer.getByRole("button", { name: "关闭分享设置", exact: true }).click();
       await expect(shareDrawer).toBeHidden();
 
@@ -871,47 +944,70 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
 
       await staffPage.goto(shareTask);
       await expect(staffPage.getByRole("heading", { name: "学生分享", exact: true, level: 1 })).toBeVisible();
-      await staffPage.goto(publicationTask);
-      await expect(staffPage.getByRole("heading", { name: "发布范围与留言", exact: true, level: 1 })).toBeVisible();
+      const removedPublicationPage = await staffPage.goto(publicationTask);
+      expect(removedPublicationPage?.status()).toBe(404);
 
       await staffPage.setViewportSize({ width: 1280, height: 1024 });
       await staffPage.goto(latestReportPath);
       expect(await staffPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
       await expect(staffPage.getByRole("heading", { name: "请确认课程节数并生成详细方案", exact: true })).toBeVisible();
       await staffPage.getByRole("button", { name: "36节", exact: true }).click();
+      const cycleApiResponse = staffPage.waitForResponse(
+        (res) => res.url().includes("/api/plans/") && res.url().endsWith("/cycle") && res.request().method() === "POST",
+      );
       await staffPage.getByRole("button", { name: "生成规划方案", exact: true }).click();
-      await expect(staffPage.getByText("已按 36 节保存详细规划。", { exact: true })).toBeVisible();
+      expect((await cycleApiResponse).status()).toBe(200);
+      await expect(staffPage.getByText("已按 36 节生成并保存详细方案。", { exact: true })).toBeVisible();
       await staffPage.reload();
       await expect(staffPage.getByText("当前详细方案：36 节课（约 12 周 · 按每周 3 节）· 4 个进阶周期")).toBeVisible();
 
-      const downloadButton = staffPage.getByRole("button", { name: "下载 PNG" }).first();
-      await expect(downloadButton).toBeVisible();
-      const pendingDownload = staffPage.waitForEvent("download");
-      await downloadButton.click();
-      const file = await (await pendingDownload).path();
-      expect((await readFile(file)).subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      await expect(staffPage.getByRole("button", { name: "下载 PNG" })).toHaveCount(0);
+      await expect(staffPage.getByRole("button", { name: "查看大图" })).toHaveCount(0);
+      const staffMindmap = staffPage.getByRole("figure", { name: /行动思维导图/ });
+      await expect(staffMindmap).toBeVisible();
+      await expect(staffMindmap.getByText("1. 体态矫正主线", { exact: true })).toBeVisible();
 
       await staffPage.getByRole("button", { name: "确认发布方案", exact: true }).click();
       const confirmDialog = staffPage.getByRole("dialog", { name: /确认发布第 \d+ 阶段方案/ });
       await confirmDialog.getByRole("button", { name: "确认发布", exact: true }).click();
-      await expect(staffPage.getByText("方案已发布，学生可查看此版本，档案状态已更新为训练进行中。")).toBeVisible();
+      await expect(staffPage.getByText("方案与对应完整评估报告已发布，会员可通过分享链接查看。")).toBeVisible();
       await expect(staffPage.getByText(/^已发布 · \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
-      expect((await shared()).plans).toHaveLength(3);
-      const directoryAfterPublish = await success<{ students: { id: string; status: string; progress: { total: number; completed: number } | null }[] }>(
+      const publishedShare = await shared();
+      expect(publishedShare.plans).toHaveLength(3);
+      expect(publishedShare.assessments).toHaveLength(3);
+      const publishedPlan = publishedShare.plans.find(({ id }) => id === reviewDraft.id);
+      expect(publishedPlan?.content).not.toHaveProperty("schedule");
+      expect(publishedPlan?.retest_nodes).toHaveLength(2);
+      expect(publishedPlan?.action_map.branches).toHaveLength(4);
+      expect(publishedPlan?.action_map.branches.every(({ entries }) => entries.length > 0)).toBe(true);
+      await expect(staffPage.getByRole("button", { name: "修订方案", exact: true })).toBeVisible();
+      const directoryAfterPublish = await success<{ students: { id: string; status: string; progress: { total_sessions: number; completed_sessions: number } | null }[] }>(
         await teacher.get("/api/students"),
       );
       expect(directoryAfterPublish.students.find((entry) => entry.id === student.id)).toMatchObject({
         status: "training",
-        progress: { total: 36, completed: 0 },
+        progress: { total_sessions: 36, completed_sessions: 0 },
       });
 
-      await staffPage.getByRole("button", { name: "重新规划方案", exact: true }).click();
+      await expect(staffPage.getByRole("button", { name: "重新规划方案", exact: true })).toHaveCount(0);
+      await staffPage.getByRole("button", { name: "修订方案", exact: true }).click();
+      const replanButton = staffPage.getByRole("button", { name: "重新规划方案", exact: true });
+      await expect(replanButton).toBeVisible();
+      await replanButton.click();
       await expect(staffPage.getByRole("heading", { name: "请确认课程节数并生成详细方案", exact: true })).toBeVisible();
       await staffPage.getByRole("button", { name: "48节", exact: true }).click();
+      const replanCycleApiResponse = staffPage.waitForResponse(
+        (res) => res.url().includes("/api/plans/") && res.url().endsWith("/cycle") && res.request().method() === "POST",
+      );
       await staffPage.getByRole("button", { name: "生成规划方案", exact: true }).click();
-      await expect(staffPage.getByText("已按 48 节保存详细规划。", { exact: true })).toBeVisible();
+      expect((await replanCycleApiResponse).status()).toBe(200);
+      await expect(staffPage.getByText("已按 48 节生成并保存详细方案。", { exact: true })).toBeVisible();
       await staffPage.reload();
       await expect(staffPage.getByText("当前详细方案：48 节课（约 16 周 · 按每周 3 节）· 4 个进阶周期")).toBeVisible();
+      await staffPage.getByRole("button", { name: "确认发布方案", exact: true }).click();
+      const republishDialog = staffPage.getByRole("dialog", { name: /确认发布第 \d+ 阶段方案/ });
+      await republishDialog.getByRole("button", { name: "确认发布", exact: true }).click();
+      await expect(staffPage.getByText("方案与对应完整评估报告已发布，会员可通过分享链接查看。")).toBeVisible();
     } finally {
       await staffBrowser.close();
     }
@@ -921,7 +1017,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await page.goto(`/s/${share.token}`);
       await page.getByLabel("访问码").fill(code);
       await page.getByRole("button", { name: /查看训练档案|查看身体评估报告/ }).click();
-      await page.getByLabel("计划版本").selectOption(publishedReviewPlanId);
+      await chooseSelectOption(page, page.getByLabel("计划版本"), /^第 3 阶段 ·/);
       await page.setViewportSize({ width: 320, height: 760 });
       await expect(page.getByRole("figure", { name: "周期规划甘特图", exact: true }).getByText("阶段 1 · 适应期", { exact: true })).toBeVisible();
       await expect(page.getByRole("figure", { name: "周期规划甘特图", exact: true }).getByText("第43–48节 (12%)", { exact: true })).toBeVisible();
@@ -929,18 +1025,25 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     } finally {
       await scheduledBrowser.close();
     }
-    await success(await teacher.post(sharePath, { data: { code, expiresAt: new Date(Date.now() + 4000).toISOString() } }));
+    await success(await teacher.post(sharePath, { data: { code, expires_at: new Date(Date.now() + 30_000).toISOString() } }));
     await success(await guest.post(`${accessPath}/verify`, { data: { code } }));
+    const updatedExpiry = new Date(Date.now() + 60_000).toISOString();
+    await success(await teacher.patch(sharePath, { data: { expires_at: updatedExpiry } }));
+    expect((await guest.get(accessPath)).status()).toBe(200);
+    await success(await teacher.patch(sharePath, { data: { expires_at: new Date(Date.now() + 3500).toISOString() } }));
     await expect.poll(async () => (await guest.get(accessPath)).status(), { timeout: 6500 }).toBe(410);
-    await success(await teacher.post(sharePath, { data: { code: "927458", expiresAt: null } }));
+    await success(await teacher.post(sharePath, { data: { code: "927458", expires_at: null } }));
     expect((await guest.get(accessPath)).status()).toBe(401);
     expect((await guest.post(`${accessPath}/verify`, { data: { code } })).status()).toBe(401);
     await success(await guest.post(`${accessPath}/verify`, { data: { code: "927458" } }));
     await success(await teacher.delete(sharePath));
     expect((await guest.get(accessPath)).status()).toBe(410);
+    await success(await teacher.patch(`/api/students/${student.id}`, { data: { name: `${student_name}-已更新` } }));
+    const directoryAfterProfileEdit = await success<{ students: { id: string; name: string }[] }>(await teacher.get("/api/students"));
+    expect(directoryAfterProfileEdit.students.find((entry) => entry.id === student.id)?.name).toBe(`${student_name}-已更新`);
   } finally {
     await admin.patch("/api/settings", { data: { values: {
-      OPENAI_BASE_URL: null, OPENAI_MODEL: null, OPENAI_API_KEY: null,
+      openai_base_url: null, openai_model: null, openai_api_key: null,
     } } }).catch(() => undefined);
     await Promise.all([admin.dispose(), teacher.dispose(), other.dispose(), guest.dispose()]);
     service.closeAllConnections();

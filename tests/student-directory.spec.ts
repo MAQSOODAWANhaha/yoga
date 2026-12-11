@@ -101,7 +101,7 @@ test("student directory preserves roles and adapts the table to mobile cards", a
       const { students: owned } = await readDirectory(teacher);
       const active = owned.find((entry) => entry.name === activeName)!;
       expect(owned).toHaveLength(2);
-      expect(active).toMatchObject({ phoneDisplay: `199****${phoneTail}`, phoneLast4: phoneTail, status: "pending-capture" });
+      expect(active).toMatchObject({ phone_display: `199****${phoneTail}`, phone_last4: phoneTail, status: "pending-capture" });
       expect(active).not.toHaveProperty("phone");
       expect(owned.find((entry) => entry.id === archived.id)?.status).toBe("archived");
       expect((await readDirectory(other)).students.map((entry) => entry.id)).toEqual([unrelated.id]);
@@ -187,9 +187,9 @@ test("student directory preserves roles and adapts the table to mobile cards", a
       await expect(account.getByRole("link", { name: "服务配置", exact: true })).toHaveCount(0);
       await account.getByRole("button", { name: "关闭", exact: true }).click();
 
-      expect(active.pendingAssessmentId).toBeTruthy();
+      expect(active.pending_assessment_id).toBeTruthy();
       await activeCard.getByRole("button", { name: "采集照片", exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`/workspace/students/${active.id}/intake/${active.pendingAssessmentId}$`));
+      await expect(page).toHaveURL(new RegExp(`/workspace/students/${active.id}/intake/${active.pending_assessment_id}$`));
       await expect(page.getByRole("heading", { name: "会员身体信息", exact: true })).toBeVisible();
       const { assessments } = await success<StudentDetail>(await teacher.get(`/api/students/${active.id}`));
       expect(assessments).toHaveLength(1);

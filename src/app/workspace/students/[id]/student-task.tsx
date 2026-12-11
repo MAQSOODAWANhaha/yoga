@@ -8,15 +8,14 @@ import { SharePanel } from "@/components/staff/share-panel";
 import { useStudentDetail } from "@/components/staff/student-detail";
 import { Feedback, buttonClass } from "@/components/staff/ui";
 
-export function StudentTask({ task: _task = "share" }: { task?: "share" }) {
+export function StudentTask() {
   const { id } = useParams<{ id: string }>();
   const account = useStaffAccount();
   const { detail, error, reload } = useStudentDetail(id);
   const base = `/workspace/students/${id}`;
   const activePlan = detail?.plans[0];
-  const reportHref = activePlan ? `${base}/preview?assessment=${activePlan.assessmentId}` : `${base}/preview`;
-  const editable = account.role === "teacher" && detail?.student.ownerId === account.id;
-  void _task;
+  const reportHref = activePlan ? `${base}/preview?assessment=${activePlan.assessment_id}` : `${base}/preview`;
+  const editable = account.role === "teacher" && detail?.student.owner_id === account.id;
 
   return (
     <div className="grid min-w-0 gap-4">

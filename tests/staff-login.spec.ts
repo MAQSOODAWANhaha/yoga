@@ -18,20 +18,20 @@ function loginFields(page: Page) {
 async function assertLogin(page: Page, context: BrowserContext, expected: {
   identifier: string;
   email: string;
-  rememberMe: boolean;
+  remember_me: boolean;
 }) {
   const pending = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/sign-in/staff");
   await loginFields(page).submit.click();
   const payload = (await pending).postDataJSON();
-  const { identifier, rememberMe } = payload;
-  expect(Object.keys(payload).sort()).toEqual(["identifier", "password", "rememberMe"]);
-  expect({ identifier, rememberMe }).toEqual({ identifier: expected.identifier, rememberMe: expected.rememberMe });
+  const { identifier, remember_me } = payload;
+  expect(Object.keys(payload).sort()).toEqual(["identifier", "password", "remember_me"]);
+  expect({ identifier, remember_me }).toEqual({ identifier: expected.identifier, remember_me: expected.remember_me });
   await expect(page).toHaveURL(/\/workspace$/);
   const { user } = await success<{ user: { email: string; role: string } }>(await context.request.get("/api/me"));
   expect(user).toMatchObject({ email: expected.email, role: "teacher" });
   const session = (await context.cookies()).find((cookie) => cookie.name.endsWith("session_token"));
   expect(session?.httpOnly).toBe(true);
-  if (expected.rememberMe) expect(session?.expires).toBeGreaterThan(Date.now() / 1000);
+  if (expected.remember_me) expect(session?.expires).toBeGreaterThan(Date.now() / 1000);
   else expect(session?.expires).toBe(-1);
 }
 
@@ -50,10 +50,10 @@ test("responsive staff login authenticates by alias and remembers only on reques
 
   try {
     expect((await admin.post("/api/auth/sign-in/email", { data: { email: adminEmail, password: adminPassword } })).ok()).toBe(true);
-    const { user: teacher } = await success<{ user: { loginAlias: string } }>(await admin.post("/api/teachers", {
-      data: { email, loginAlias: alias, name: `登录验收 ${stamp}`, password },
+    const { user: teacher } = await success<{ user: { login_alias: string } }>(await admin.post("/api/teachers", {
+      data: { email, login_alias: alias, name: `登录验收 ${stamp}`, password },
     }));
-    expect(teacher.loginAlias).toBe(alias.toLowerCase());
+    expect(teacher.login_alias).toBe(alias.toLowerCase());
 
     const page = await remembered.newPage();
     await page.goto("/login");
@@ -104,7 +104,7 @@ test("responsive staff login authenticates by alias and remembers only on reques
 
     await fields.password.fill(password);
     await fields.remember.check();
-    await assertLogin(page, remembered, { identifier: alias, email, rememberMe: true });
+    await assertLogin(page, remembered, { identifier: alias, email, remember_me: true });
 
     const mobile = await sessionOnly.newPage();
     await mobile.goto("/login");
@@ -113,7 +113,7 @@ test("responsive staff login authenticates by alias and remembers only on reques
     await mobileFields.identifier.fill(email);
     await mobileFields.password.fill(password);
     await mobileFields.remember.uncheck();
-    await assertLogin(mobile, sessionOnly, { identifier: email, email, rememberMe: false });
+    await assertLogin(mobile, sessionOnly, { identifier: email, email, remember_me: false });
   } finally {
     await Promise.all([remembered.close(), sessionOnly.close(), admin.dispose()]);
   }

@@ -27,11 +27,11 @@ export const staffAliasInput = z.string().trim().max(64)
 const staffSignInInput = z.object({
   identifier: z.string().trim().min(1).max(254),
   password: z.string().min(1).max(128),
-  rememberMe: z.boolean(),
+  remember_me: z.boolean(),
 });
 
 export async function signInStaff(request: Request) {
-  const { identifier, password, rememberMe } = await parseJson(request, staffSignInInput);
+  const { identifier, password, remember_me: rememberMe } = await parseJson(request, staffSignInInput);
   const normalized = identifier.normalize("NFKC").trim().toLowerCase();
   let email: string | undefined;
   if (z.email().safeParse(normalized).success) {
@@ -39,7 +39,7 @@ export async function signInStaff(request: Request) {
   } else {
     const loginAlias = normalizeStaffAlias(normalized);
     if (loginAlias) {
-      const [account] = await db.select({ email: user.email }).from(user).where(eq(user.loginAlias, loginAlias));
+      const [account] = await db.select({ email: user.email }).from(user).where(eq(user.login_alias, loginAlias));
       email = account?.email;
     }
   }

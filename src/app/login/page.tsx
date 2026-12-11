@@ -2,17 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Accessibility, ArrowRight, Camera, ChartNoAxesCombined, Eye, EyeOff, FolderOpen, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Accessibility, ArrowRight, Camera, ChartNoAxesCombined, FolderOpen, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { version } from "../../../package.json";
-import { errorMessage, request, RequestError, send } from "@/components/staff/request";
+import { errorMessage, request, RequestError, send } from "@/lib/request";
+import { AppCheckbox, AppInput } from "@/components/staff/ui";
 import styles from "./login.module.css";
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, "请输入手机号、教练工号或工作邮箱。").max(254, "账号过长。"),
   password: z.string().min(1, "请输入密码。").max(128, "密码过长。"),
-  rememberMe: z.boolean(),
+  remember_me: z.boolean(),
 });
 
 const features = [
@@ -24,11 +25,10 @@ const features = [
 export default function Login() {
   const [studioAvailable, setStudioAvailable] = useState(false);
   const [error, setError] = useState("");
-  const [visiblePassword, setVisiblePassword] = useState(false);
   const [forgot, setForgot] = useState(false);
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
+  const { register, control, handleSubmit, formState: { errors, isSubmitting } } = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { identifier: "", password: "", rememberMe: true },
+    defaultValues: { identifier: "", password: "", remember_me: true },
   });
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export default function Login() {
         if (controller.signal.aborted) return;
         const params = new URLSearchParams(window.location.search);
         const next = params.get("next");
-        const fallback = user?.role === "admin" ? "/workspace/teachers" : "/workspace";
+        const fallback = user?.role === "admin" ? "/workspace/overview" : "/workspace";
         const target = next && next.startsWith("/workspace") && !next.startsWith("//") ? next : fallback;
         window.location.replace(target);
       })
@@ -58,7 +58,7 @@ export default function Login() {
       let fallback = "/workspace";
       if (!next) {
         const me = await request<{ user: { role?: string } }>("/api/me").catch(() => null);
-        if (me?.user?.role === "admin") fallback = "/workspace/teachers";
+        if (me?.user?.role === "admin") fallback = "/workspace/overview";
       }
       const target = next && next.startsWith("/workspace") && !next.startsWith("//") ? next : fallback;
       window.location.replace(target);
@@ -114,34 +114,57 @@ export default function Login() {
           <form className={styles.form} noValidate onSubmit={handleSubmit(submit)}>
             <div className={styles.field}>
               <label htmlFor="login-identifier">手机号 / 教练工号</label>
-              <div className={styles.control}>
-                <UserRound size={17} className={styles.fieldIcon} aria-hidden="true" />
-                <input {...register("identifier")} id="login-identifier" autoComplete="username" type="text" required
-                  maxLength={254} placeholder="请输入手机号或工号"
-                  aria-invalid={Boolean(errors.identifier)} aria-describedby={errors.identifier ? "login-identifier-error" : undefined} />
-              </div>
+              <AppInput
+                {...register("identifier")}
+                id="login-identifier"
+                autoComplete="username"
+                type="text"
+                required
+                maxLength={254}
+                placeholder="请输入手机号或工号"
+                leadingIcon={<UserRound size={17} aria-hidden="true" />}
+                className="min-h-10 text-base tabular-nums"
+                aria-invalid={Boolean(errors.identifier)}
+                aria-describedby={errors.identifier ? "login-identifier-error" : undefined}
+              />
               {errors.identifier && <p id="login-identifier-error" className={styles.error}>{errors.identifier.message}</p>}
             </div>
             <div className={styles.field}>
               <label htmlFor="login-password">登录密码</label>
-              <div className={styles.control}>
-                <LockKeyhole size={17} className={styles.fieldIcon} aria-hidden="true" />
-                <input {...register("password")} id="login-password" autoComplete="current-password" required maxLength={128}
-                  type={visiblePassword ? "text" : "password"} placeholder="请输入登录密码"
-                  aria-invalid={Boolean(errors.password)} aria-describedby={errors.password ? "login-password-error" : undefined} />
-                <button className={styles.passwordToggle} type="button" aria-label="显示或隐藏密码"
-                  aria-pressed={visiblePassword} onClick={() => setVisiblePassword(!visiblePassword)}>
-                  {visiblePassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
-                </button>
-              </div>
+              <AppInput
+                {...register("password")}
+                id="login-password"
+                autoComplete="current-password"
+                required
+                maxLength={128}
+                placeholder="请输入登录密码"
+                leadingIcon={<LockKeyhole size={17} aria-hidden="true" />}
+                passwordToggle
+                className="min-h-10 text-base"
+                aria-invalid={Boolean(errors.password)}
+                aria-describedby={errors.password ? "login-password-error" : undefined}
+              />
               {errors.password && <p id="login-password-error" className={styles.error}>{errors.password.message}</p>}
             </div>
             <div className={styles.session}>
-              <label className={styles.remember}>
-                <input type="checkbox" {...register("rememberMe")} />
-                <span className={styles.desktop}>7 天内保持登录</span>
-                <span className={styles.mobile}>保持登录</span>
-              </label>
+              <Controller
+                control={control}
+                name="remember_me"
+                render={({ field }) => (
+                  <AppCheckbox
+                    id="login-remember"
+                    checked={Boolean(field.value)}
+                    onCheckedChange={field.onChange}
+                    className="items-center"
+                    label={
+                      <span className="text-xs font-normal text-muted">
+                        <span className={styles.desktop}>7 天内保持登录</span>
+                        <span className={styles.mobile}>保持登录</span>
+                      </span>
+                    }
+                  />
+                )}
+              />
               <button className={styles.forgot} type="button" aria-expanded={forgot} aria-controls="login-password-help"
                 onClick={() => setForgot(!forgot)}>忘记密码？</button>
             </div>

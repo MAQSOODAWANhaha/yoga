@@ -6,12 +6,13 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishedContent } from "@/components/student/published-content";
 import { useSetWorkspaceBarAction, useStaffAccount } from "@/components/staff/account";
+import { PlanEditDrawer } from "@/components/staff/plan-edit-drawer";
 import { ShareDrawer } from "@/components/staff/share-drawer";
 import { stageReview, useStudentDetail } from "@/components/staff/student-detail";
 import styles from "@/components/student/report.module.css";
-import { errorMessage, request, send } from "@/components/staff/request";
+import { errorMessage, request, send } from "@/lib/request";
 import { Feedback } from "@/components/staff/ui";
-import type { Comment, Publication, StudentDetail } from "@/lib/contracts";
+import type { Comment, StudentDetail } from "@/lib/contracts";
 import type { ReportAssessment, ReportPlan, ShareView } from "@/lib/report-contracts";
 
 function ReportContextActions({ studentId, dossier, assessment, detail, editable, commentCount }: {
@@ -25,21 +26,21 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
   const router = useRouter();
   const [startingReview, setStartingReview] = useState(false);
   const [reviewError, setReviewError] = useState("");
-  const feedbackLink = (
+  const feedbackLink = (!editable || commentCount > 0) ? (
     <a href="#report-comments" className={styles.mastAction}>
       <MessageCircle size={15} aria-hidden="true" />上课反馈（{commentCount}）
     </a>
-  );
+  ) : null;
   if (!editable) return feedbackLink;
 
   const record = detail?.assessments.find(({ id }) => id === assessment?.id);
-  const locked = record?.publication || detail?.plans.some(({ assessmentId, status }) =>
-    assessmentId === record?.id && status === "published");
+  const locked = Boolean(detail?.plans.some(({ assessment_id: assessmentId, status }) =>
+    assessmentId === record?.id && status === "published"));
   const editHref = record && !locked ? `${dossier}/intake/${record.id}?edit=1` : undefined;
   const stage = stageReview(detail);
   const review = stage?.assessment;
   const reviewHref = review
-    ? (review.result ? `${dossier}/preview?assessment=${review.id}` : `${dossier}/intake/${review.id}`)
+    ? (review.analysis_result ? `${dossier}/preview?assessment=${review.id}` : `${dossier}/intake/${review.id}`)
     : undefined;
 
   async function startReview() {
@@ -62,7 +63,7 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
       {editHref ? (
         <Link href={editHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />重新评估</Link>
       ) : reviewHref ? (
-        <Link href={reviewHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />{review?.result ? "查看复测" : "继续复测"}</Link>
+        <Link href={reviewHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />{review?.analysis_result ? "查看复测" : "继续复测"}</Link>
       ) : stage && (
         <button type="button" className={styles.mastAction} disabled={startingReview} onClick={() => void startReview()}>
           <RefreshCw size={15} aria-hidden="true" />{startingReview ? "准备中…" : "发起复评"}
@@ -77,13 +78,15 @@ function ReportPreview() {
   const requestedAssessment = useSearchParams().get("assessment") ?? undefined;
   const account = useStaffAccount();
   const { detail, error: detailError, reload } = useStudentDetail(id);
-  const [view, setView] = useState<ShareView>();
+  const [viewState, setViewState] = useState<{ studentId: string; report: ShareView }>();
+  const view = viewState?.studentId === id ? viewState.report : undefined;
   const [error, setError] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState<string>();
 
   const loadReport = useCallback(async (signal?: AbortSignal) => {
     const report = await request<ShareView>(`/api/students/${id}/report-preview`, { signal });
-    if (!signal?.aborted) setView(report);
+    if (!signal?.aborted) setViewState({ studentId: id, report });
     return report;
   }, [id]);
 
@@ -91,7 +94,7 @@ function ReportPreview() {
     const controller = new AbortController();
     void request<ShareView>(`/api/students/${id}/report-preview`, { signal: controller.signal })
       .then((report) => {
-        if (!controller.signal.aborted) setView(report);
+        if (!controller.signal.aborted) setViewState({ studentId: id, report });
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(errorMessage(cause));
@@ -102,7 +105,7 @@ function ReportPreview() {
   const isAdmin = account.role === "admin";
   const backHref = isAdmin ? "/workspace/students" : "/workspace";
   const dossier = `/workspace/students/${id}`;
-  const editable = account.role === "teacher" && detail?.student.ownerId === account.id;
+  const editable = account.role === "teacher" && detail?.student.owner_id === account.id;
   const ready = Boolean(view && !error && (detail || detailError));
   const setBarAction = useSetWorkspaceBarAction();
 
@@ -124,33 +127,35 @@ function ReportPreview() {
   }, [editable, ready, setBarAction]);
 
   async function savePlanTotal(plan: ReportPlan, total: number) {
-    await send(`/api/students/${id}/progress`, "PATCH", { planId: plan.id, total });
+    await send(`/api/plans/${plan.id}/cycle`, "POST", { revision: plan.revision, total_sessions: total });
     await Promise.all([loadReport(), reload()]);
   }
 
-  async function publishReportPlan(plan: ReportPlan, total: number | undefined, includeSummary: boolean) {
-    const sourceAssessment = detail?.assessments.find((item) => item.id === plan.assessmentId);
-    const candidateSummary = !sourceAssessment?.publication ? sourceAssessment?.result?.summary : undefined;
-    const publication: Publication | undefined = includeSummary && candidateSummary
-      ? { summary: candidateSummary, metrics: false, photoViews: [], observations: [], highlights: false }
-      : undefined;
+  async function publishReportPlan(plan: ReportPlan, total: number | undefined) {
     await send(`/api/plans/${plan.id}/publish`, "POST", {
       revision: plan.revision,
-      ...(total !== undefined ? { totalSessions: total } : {}),
-      ...(publication ? { publication } : {}),
+      ...(total !== undefined ? { total_sessions: total } : {}),
     });
     await Promise.all([loadReport(), reload()]);
   }
 
-  async function replyComment(targetType: Comment["targetType"], targetId: string, body: string) {
+  async function replyComment(targetType: Comment["target_type"], targetId: string, body: string) {
     try {
-      await send(`/api/students/${id}/comments`, "POST", { targetType, targetId, body });
+      await send(`/api/students/${id}/comments`, "POST", { target_type: targetType, target_id: targetId, body });
       await Promise.all([loadReport(), reload()]);
       return undefined;
     } catch (cause) {
       return errorMessage(cause);
     }
   }
+
+  async function revisePlanDraft(plan: ReportPlan) {
+    const { plan: revised } = await send<{ plan: { id: string } }>(`/api/plans/${plan.id}/revise`, "POST", {});
+    await Promise.all([loadReport(), reload()]);
+    return revised.id;
+  }
+
+  const editingPlan = editingPlanId ? view?.plans.find((item) => item.id === editingPlanId) : undefined;
 
   const back = (
     <Link href={backHref} className={styles.previewBack}>
@@ -159,9 +164,6 @@ function ReportPreview() {
   );
 
   if (ready && view) {
-    const activeAssessment = view.assessments.find((item) => item.id === requestedAssessment) ?? view.assessments[0];
-    const activeRecord = detail?.assessments.find((item) => item.id === activeAssessment?.id);
-
     return (
       <>
         <PublishedContent
@@ -171,13 +173,14 @@ function ReportPreview() {
           canPlan={editable}
           readOnly={isAdmin}
           isPreview
-          candidateSummaryFor={(assessmentId) => {
-            const record = detail?.assessments.find((item) => item.id === assessmentId);
-            return !record?.publication ? record?.result?.summary : undefined;
-          }}
           onSaveTotal={editable ? savePlanTotal : undefined}
           onPublishPlan={editable ? publishReportPlan : undefined}
+          onEditPlan={editable ? (target) => setEditingPlanId(target.id) : undefined}
+          onRevisePlan={editable ? revisePlanDraft : undefined}
           onReplyComment={editable ? replyComment : undefined}
+          canReplyTarget={(targetType, targetId) => targetType === "plan"
+            ? detail?.plans.find((item) => item.id === targetId)?.status === "published"
+            : Boolean(detail?.plans.some((item) => item.assessment_id === targetId && item.status === "published"))}
           previewCloseLink={<Link href={backHref} className={styles.closeLink} aria-label="返回档案"><ArrowLeft size={19} aria-hidden="true" /></Link>}
           previewMobileBack={editable ? (
             <button type="button" className={styles.mobileBack} onClick={() => setShareOpen(true)}>
@@ -205,9 +208,19 @@ function ReportPreview() {
             studentId={id}
             studentName={detail.student.name}
             share={detail.share}
-            assessment={activeRecord ?? detail.assessments[0]}
             editable={editable}
             reload={async () => {
+              await Promise.all([loadReport(), reload()]);
+            }}
+          />
+        )}
+        {editable && (
+          <PlanEditDrawer
+            open={Boolean(editingPlan)}
+            onClose={() => setEditingPlanId(undefined)}
+            plan={editingPlan}
+            editable={editable}
+            onSaved={async () => {
               await Promise.all([loadReport(), reload()]);
             }}
           />

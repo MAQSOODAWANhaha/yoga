@@ -29,7 +29,7 @@ services:
     restart: unless-stopped
 
   rustfs:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY_ID}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_ACCESS_KEY}
@@ -38,21 +38,32 @@ services:
       - "127.0.0.1:${RUSTFS_LOCAL_PORT:-19000}:9000"
     volumes:
       - rustfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9000"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   setup:
     <<: *application
-    command: ["pnpm", "db:setup"]
+    command: ["./node_modules/.bin/tsx", "--env-file-if-exists=.env", "src/server/setup.ts"]
     depends_on:
       postgres:
         condition: service_healthy
       rustfs:
-        condition: service_started
+        condition: service_healthy
 
   web:
     <<: *application
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     depends_on:
       setup:
         condition: service_completed_successfully
@@ -60,7 +71,7 @@ services:
 
   worker:
     <<: *application
-    command: ["pnpm", "worker"]
+    command: ["./node_modules/.bin/tsx", "--env-file-if-exists=.env", "src/worker.ts"]
     depends_on:
       setup:
         condition: service_completed_successfully

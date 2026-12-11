@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   GetObjectCommand,
   PutObjectCommand,
@@ -11,15 +11,15 @@ import { getRuntimeSettings, getStorageLocation, rememberStorageLocation } from 
 export type ObjectStorageConfig = {
   endpoint: string;
   bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  access_key_id: string;
+  secret_access_key: string;
 };
 
 export type NormalizedPhoto = {
   bytes: Buffer;
-  contentType: "image/jpeg";
-  width: number;
-  height: number;
+  content_type: "image/jpeg";
+  width_px: number;
+  height_px: number;
 };
 
 export class StorageError extends Error {
@@ -69,31 +69,53 @@ export async function normalizePhoto(file: Blob): Promise<NormalizedPhoto> {
     }
     return {
       bytes: data,
-      contentType: "image/jpeg",
-      width: info.width,
-      height: info.height,
+      content_type: "image/jpeg",
+      width_px: info.width,
+      height_px: info.height,
     };
   } catch {
     throw new StorageError("照片无法解码、像素过大或含有多个画面，请检查文件后重新上传。", "photo");
   }
 }
 
-function clientFor(config: ObjectStorageConfig) {
-  if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
+const s3ClientCache = new Map<string, S3Client>();
+
+function clientFor(config: ObjectStorageConfig, cached = true) {
+  if (!config.endpoint || !config.bucket || !config.access_key_id || !config.secret_access_key) {
     throw new StorageError("RustFS 配置不完整，请联系管理员。", "connection");
   }
-  return new S3Client({
+  const create = () => new S3Client({
     endpoint: config.endpoint,
     region: "us-east-1",
     forcePathStyle: true,
     credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
+      accessKeyId: config.access_key_id,
+      secretAccessKey: config.secret_access_key,
     },
     maxAttempts: 1,
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation: "WHEN_REQUIRED",
   });
+  if (!cached) return create();
+  const cacheKey = createHash("sha256").update(JSON.stringify([
+    config.endpoint, config.bucket, config.access_key_id, config.secret_access_key,
+  ])).digest("hex");
+  const existing = s3ClientCache.get(cacheKey);
+  if (existing) {
+    s3ClientCache.delete(cacheKey);
+    s3ClientCache.set(cacheKey, existing);
+    return existing;
+  }
+  if (s3ClientCache.size >= 4) {
+    const oldest = s3ClientCache.keys().next().value;
+    if (oldest) {
+      s3ClientCache.get(oldest)?.destroy();
+      s3ClientCache.delete(oldest);
+    }
+  }
+  const client = create();
+  s3ClientCache.set(cacheKey, client);
+  return client;
 }
 
 function storageFailure(error: unknown) {
@@ -113,19 +135,17 @@ export async function putPhoto(config: ObjectStorageConfig, photo: NormalizedPho
       Bucket: config.bucket,
       Key: key,
       Body: photo.bytes,
-      ContentType: photo.contentType,
+      ContentType: photo.content_type,
     }), { abortSignal: AbortSignal.timeout(storageTimeout) });
     return {
       bucket: config.bucket,
-      key,
-      contentType: photo.contentType,
-      width: photo.width,
-      height: photo.height,
+      object_key: key,
+      content_type: photo.content_type,
+      width_px: photo.width_px,
+      height_px: photo.height_px,
     };
   } catch (error) {
     throw storageFailure(error);
-  } finally {
-    client.destroy();
   }
 }
 
@@ -133,8 +153,8 @@ export async function storePhoto(file: Blob, transaction?: Transaction) {
   const photo = await normalizePhoto(file);
   const { storage } = await getRuntimeSettings({}, transaction);
   const storageId = await rememberStorageLocation(storage, transaction);
-  const { key, contentType, width, height } = await putPhoto(storage, photo);
-  return { storageId, key, contentType, width, height };
+  const { object_key, content_type, width_px, height_px } = await putPhoto(storage, photo);
+  return { storage_location_id: storageId, object_key, content_type, width_px, height_px };
 }
 
 export async function readObject(config: ObjectStorageConfig, bucket: string, key: string) {
@@ -159,8 +179,6 @@ export async function readObject(config: ObjectStorageConfig, bucket: string, ke
     return Buffer.concat(chunks, size);
   } catch (error) {
     throw storageFailure(error);
-  } finally {
-    client.destroy();
   }
 }
 
@@ -170,7 +188,7 @@ export async function readPhoto(storageId: string, key: string) {
 }
 
 export async function probeStorage(config: ObjectStorageConfig) {
-  const client = clientFor(config);
+  const client = clientFor(config, false);
   const key = "_system/connection-check.txt";
   const expected = "yoga-storage-connection-check-v1";
   try {

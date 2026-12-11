@@ -1,7 +1,5 @@
 "use client";
 
-import Image from "next/image";
-import { Camera } from "lucide-react";
 import { useState } from "react";
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
 import {
@@ -9,74 +7,17 @@ import {
   type Assessment, type AssessmentInput, type AssessmentTask, type Photo, type PhotoView, type Student,
 } from "@/lib/contracts";
 import { AssessmentIntake } from "./assessment-intake";
-import { errorMessage, request, send } from "./request";
-import { DateText, Feedback, Panel } from "./ui";
-import styles from "./assessment-record.module.css";
+import { errorMessage, request, send } from "@/lib/request";
+import { ReviewIntake } from "./review-intake";
 
 function recentPhoto(assessment: Assessment | undefined, view: PhotoView) {
-  return assessment?.photos.filter((photo) => photo.view === view).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  return assessment?.photos.filter((photo) => photo.view === view).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 }
 
-function PhotoFrame({ photo, alt }: { photo?: Photo; alt: string }) {
-  return (
-    <div className={styles.photoFrame}>
-      {photo ? (
-        <Image fill unoptimized loading="lazy" sizes="(min-width: 1280px) 26vw, 82vw" className="object-contain" src={"/api/photos/" + photo.id} alt={alt} />
-      ) : (
-        <span className={styles.photoPlaceholder}><Camera size={22} strokeWidth={1.4} aria-hidden="true" />暂无照片</span>
-      )}
-    </div>
-  );
-}
-
-function ComparePhotos({ assessment, previous }: { assessment: Assessment; previous?: Assessment }) {
-  const [view, setView] = useState<PhotoView>("front");
-  const [period, setPeriod] = useState<"previous" | "current">("current");
-  if (!previous) {
-    return <Panel title="三视图对比"><p className="p-4 text-sm leading-6 text-muted md:p-5">暂无已完成的上次评估可供对比。</p></Panel>;
-  }
-  const periods = [
-    { id: "previous", title: previous.kind === "initial" ? "上次 · 初评" : "上次 · 阶段复测", record: previous },
-    { id: "current", title: "本次", record: assessment },
-  ] as const;
-  const previousSide = recentPhoto(previous, "side")?.side;
-  const currentSide = recentPhoto(assessment, "side")?.side;
-  return (
-    <Panel title="三视图对比" className={styles.comparison}>
-      <div className={styles.sectionBody}>
-        <div className={styles.compareControls}>
-          <div role="group" className={styles.choiceGroup} aria-label="对比视角">
-            {photoViews.map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{photoLabels[item]}</button>)}
-          </div>
-          <div role="group" className={`${styles.choiceGroup} ${styles.periodChoices}`} aria-label="对比时间">
-            {periods.map(({ id, title }) => <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)}>{title}</button>)}
-          </div>
-        </div>
-        <div className={styles.comparisonPair}>
-          {periods.map(({ id, title, record }) => {
-            const photo = recentPhoto(record, view);
-            return (
-              <figure key={id} data-selected={period === id || undefined}>
-                <figcaption>
-                  <strong>{title}</strong>
-                  <DateText value={record.createdAt} />
-                  {photo?.side && <span>{photo.side === "left" ? "左侧" : "右侧"}</span>}
-                </figcaption>
-                <PhotoFrame photo={photo} alt={title + " · " + photoLabels[view] + "照片"} />
-              </figure>
-            );
-          })}
-        </div>
-        {view === "side" && previousSide && currentSide && previousSide !== currentSide &&
-          <Feedback tone="notice" message="所拍侧别不同，侧面变化需要复核。" />}
-      </div>
-    </Panel>
-  );
-}
-
-export function AssessmentEditor({ assessment, previous, student, working, backToReport, pollError, reload, onQueued }: {
+export function AssessmentEditor({ assessment, previous, planStage, student, working, backToReport, pollError, reload, onQueued }: {
   assessment: Assessment;
   previous?: Assessment;
+  planStage?: number;
   student: Pick<Student, "id" | "name">;
   working: boolean;
   backToReport: boolean;
@@ -84,7 +25,7 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
   reload: () => Promise<unknown>;
   onQueued: (task: AssessmentTask) => void;
 }) {
-  const [data, setData] = useState<AssessmentInput>(assessment.data);
+  const [data, setData] = useState<AssessmentInput>(assessment.input_data);
   const [side, setSide] = useState<NonNullable<Photo["side"]> | "">(recentPhoto(assessment, "side")?.side ?? "");
   const [busy, setBusy] = useState<"save" | "generate" | PhotoView>();
   const [error, setError] = useState("");
@@ -92,11 +33,12 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
   const review = assessment.kind === "review";
   const disabled = working || Boolean(busy);
   const endpoint = "/api/assessments/" + assessment.id;
-  const reviewInputChanged = data.feedback !== assessment.data.feedback
-    || data.expectedAt !== assessment.data.expectedAt
-    || data.consent !== assessment.data.consent
-    || (data.reviewWeightKg ?? null) !== (assessment.data.reviewWeightKg ?? null)
-    || (data.reviewWaistCm ?? null) !== (assessment.data.reviewWaistCm ?? null);
+  const reviewInputChanged = data.feedback !== assessment.input_data.feedback
+    || data.discomfort !== assessment.input_data.discomfort
+    || data.expected_at !== assessment.input_data.expected_at
+    || data.consent !== assessment.input_data.consent
+    || (data.review_weight_kg ?? null) !== (assessment.input_data.review_weight_kg ?? null)
+    || (data.review_waist_cm ?? null) !== (assessment.input_data.review_waist_cm ?? null);
   const storedPhotos = photoViews.flatMap((view) => {
     const photo = recentPhoto(assessment, view);
     return photo ? [photo] : [];
@@ -109,7 +51,7 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
   }
 
   function reset() {
-    setData(review ? { ...assessment.data, feedback: "", expectedAt: null, consent: false, reviewWeightKg: null, reviewWaistCm: null } : { ...blankAssessment });
+    setData(review ? { ...assessment.input_data, feedback: "", expected_at: null, consent: false, review_weight_kg: null, review_waist_cm: null } : { ...blankAssessment });
     setSide(recentPhoto(assessment, "side")?.side ?? "");
     setError("");
     setNotice("已清空表单，已保存的照片仍可使用。");
@@ -118,16 +60,16 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
   async function save(generate: boolean) {
     if (disabled) return;
     if (generate && !progress.ready) {
-      if (progress.missingMeasurements.length) {
-        return setError("请填写" + progress.missingMeasurements.map((name) => intakeMeasurementLabels[name]).join("、") + "。");
+      if (progress.missing_measurements.length) {
+        return setError("请填写" + progress.missing_measurements.map((name) => intakeMeasurementLabels[name]).join("、") + "。");
       }
-      if (progress.needsGoal) {
+      if (progress.needs_goal) {
         setError("请选至少一个训练目标。");
         document.querySelector<HTMLButtonElement>("#assessment-goals button")?.focus();
         return;
       }
-      if (progress.needsConsent) return setError("请确认学生已同意照片用于 AI 评估。");
-      const [missing] = progress.missingViews;
+      if (progress.needs_consent) return setError("请确认学生已同意照片用于 AI 评估。");
+      const [missing] = progress.missing_views;
       if (missing) {
         setError("请上传" + photoLabels[missing] + "照片。");
         document.querySelector<HTMLInputElement>("#photo-" + missing + " input")?.focus();
@@ -139,10 +81,10 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
     if (validation?.success === false) {
       const issue = validation.error.issues[0];
       const names: Partial<Record<keyof AssessmentInput, string>> = {
-        ...intakeMeasurementLabels, waistCm: "腰围", goals: "训练目标",
-        dietNotes: "饮食记录", sleepNotes: "睡眠与作息记录",
-        feedback: "阶段反馈", expectedAt: "预计复测日期",
-        reviewWeightKg: "本次体重", reviewWaistCm: "本次腰围",
+        ...intakeMeasurementLabels, waist_cm: "腰围", goals: "训练目标",
+        diet_notes: "饮食记录", sleep_notes: "睡眠与作息记录",
+        feedback: "阶段反馈", expected_at: "预计复测日期",
+        review_weight_kg: "本次体重", review_waist_cm: "本次腰围",
       };
       setError("请检查" + (names[issue.path[0] as keyof AssessmentInput] ?? "录入资料") + "。");
       return;
@@ -153,7 +95,7 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
     try {
       if (validation) await send(endpoint, "PATCH", validation.data);
       if (generate) {
-        const { task } = await send<{ task: AssessmentTask }>(endpoint + "/generate", "POST", { requestId: crypto.randomUUID() });
+        const { task } = await send<{ task: AssessmentTask }>(endpoint + "/generate", "POST", { request_id: crypto.randomUUID() });
         onQueued(task);
       }
       await reload();
@@ -189,13 +131,42 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
     }
   }
 
+  const editorError = error || (pollError ? "暂时无法刷新分析进度，正在重试。" : "");
+
+  if (review) {
+    return (
+      <ReviewIntake
+        studentName={student.name}
+        studentId={student.id}
+        backToReport={backToReport}
+        assessment={assessment}
+        previous={previous}
+        planStage={planStage}
+        data={data}
+        photos={storedPhotos}
+        progress={progress}
+        side={side}
+        setSide={setSide}
+        update={update}
+        save={save}
+        upload={upload}
+        reset={reset}
+        disabled={disabled}
+        working={working}
+        busy={busy}
+        error={editorError}
+        notice={notice}
+        reviewInputChanged={reviewInputChanged}
+      />
+    );
+  }
+
   return (
     <AssessmentIntake
       studentName={student.name}
       studentId={student.id}
       backToReport={backToReport}
       assessment={assessment}
-      previous={previous}
       data={data}
       photos={storedPhotos}
       progress={progress}
@@ -208,11 +179,8 @@ export function AssessmentEditor({ assessment, previous, student, working, backT
       disabled={disabled}
       working={working}
       busy={busy}
-      error={error || (pollError ? "暂时无法刷新分析进度，正在重试。" : "")}
+      error={editorError}
       notice={notice}
-      reviewInputChanged={reviewInputChanged}
-    >
-      {review && storedPhotos.length > 0 && <ComparePhotos assessment={assessment} previous={previous} />}
-    </AssessmentIntake>
+    />
   );
 }

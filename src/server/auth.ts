@@ -18,9 +18,19 @@ function createAuth() {
     trustedOrigins: [new URL(url).origin],
     disabledPaths: ["/sign-up/email"],
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
-    user: { additionalFields: { loginAlias: { type: "string", required: false, unique: true, input: false, returned: false } } },
+    user: { additionalFields: { login_alias: { type: "string", required: false, unique: true, input: false, returned: false } } },
     plugins: [admin({ defaultRole: "user" })],
-    advanced: { useSecureCookies: url.startsWith("https:") },
+    advanced: {
+      useSecureCookies: url.startsWith("https:"),
+      ipAddress: process.env.TRUSTED_PROXY_IPS
+        ? {
+            trustedProxies: process.env.TRUSTED_PROXY_IPS.split(",").map((entry) => entry.trim()).filter(Boolean),
+            ipAddressHeaders: ["x-forwarded-for", "x-real-ip"],
+          }
+        : process.env.TRUST_X_REAL_IP === "1"
+          ? { ipAddressHeaders: ["x-real-ip"] }
+          : { ipAddressHeaders: [] },
+    },
   });
 }
 

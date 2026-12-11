@@ -1,25 +1,29 @@
 "use client";
 
-import { Check, CheckCircle2, RotateCcw, Send, Sparkles, Target, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Check, CheckCircle2, FilePenLine, GitBranchPlus, RotateCcw, Send, Sparkles, Target } from "lucide-react";
+import { useId, useState } from "react";
 import type { FormEvent } from "react";
-import { errorMessage } from "@/components/staff/request";
+import { errorMessage } from "@/lib/request";
+import { AppDialog } from "@/components/ui/dialog";
+import { AppInput } from "@/components/ui/input";
 import type { ReportPlan } from "@/lib/report-contracts";
-import { cycleLessonBounds, trainingCycleTimeline, type CycleTimeline, type TrainingCycle } from "@/lib/training-cycle";
-import styles from "./report.module.css";
+import { cycleLessonBounds, type CycleTimeline, type TrainingCycle } from "@/lib/training-cycle";
+import styles from "./report-cycle.module.css";
 
 const { min: minimum, max: maximum } = cycleLessonBounds;
 const presets = [24, 36, 48, 60];
-
 const tickPositions = ["0%", "25%", "50%", "75%", "100%"] as const;
 
 export type PlanCycleControls = {
   plan: ReportPlan;
   canPlan: boolean;
-  candidateSummary?: string;
   onSaveTotal?: (plan: ReportPlan, total: number) => Promise<void>;
-  onPublishPlan?: (plan: ReportPlan, total: number | undefined, includeSummary: boolean) => Promise<void>;
+  onPublishPlan?: (plan: ReportPlan, total: number | undefined) => Promise<void>;
+  onEditPlan?: (plan: ReportPlan) => void;
+  onRevisePlan?: (plan: ReportPlan) => Promise<string | void>;
 };
+
+export type CyclePlannerState = ReturnType<typeof useCyclePlanner>;
 
 function clampSessions(raw: string | undefined, fallback: number) {
   const value = raw?.trim() ? Number(raw) : fallback;
@@ -29,6 +33,156 @@ function clampSessions(raw: string | undefined, fallback: number) {
 function formatShortDate(value: string | null) {
   if (!value) return "";
   return new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+}
+
+export function useCyclePlanner({ plan, canPlan, onSaveTotal, onPublishPlan, onRevisePlan }: PlanCycleControls) {
+  const { content, timeline } = plan;
+  const cycle = content.cycle;
+  const recommendation = content.cycle_recommendation ?? cycle;
+  const hasCycle = Boolean(cycle && timeline);
+  const defaultTotal = plan.total_sessions ?? timeline?.total_sessions ?? recommendation?.recommended_max ?? 24;
+  const [syncedDefault, setSyncedDefault] = useState(defaultTotal);
+  const [selectedTotal, setSelectedTotal] = useState<number>(defaultTotal);
+  const [input, setInput] = useState<string>(String(defaultTotal));
+  if (syncedDefault !== defaultTotal) {
+    setSyncedDefault(defaultTotal);
+    setSelectedTotal(defaultTotal);
+    setInput(String(defaultTotal));
+  }
+  const [replanning, setReplanning] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [dialogError, setDialogError] = useState("");
+
+  const showDetails = hasCycle && (!canPlan || !replanning);
+  const hasPendingChange = Boolean(hasCycle && timeline && selectedTotal !== timeline.total_sessions);
+  const busy = saving || publishing || revising;
+
+  function choose(value: number) {
+    setSelectedTotal(value);
+    setInput(String(value));
+    setNotice("");
+    setError("");
+  }
+
+  function handleInputChange(value: string) {
+    setInput(value);
+    const count = Number(value);
+    if (Number.isInteger(count) && count >= minimum && count <= maximum) {
+      setSelectedTotal(count);
+    }
+  }
+
+  function enterReplanMode() {
+    setReplanning(true);
+    setNotice("");
+    setError("");
+  }
+
+  async function saveTotalNow() {
+    const total = clampSessions(input, selectedTotal);
+    choose(total);
+    if (!canPlan || !onSaveTotal) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await onSaveTotal(plan, total);
+      setReplanning(false);
+      setNotice(`已按 ${total} 节生成并保存详细方案。`);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openPublish() {
+    setDialogError("");
+    setError("");
+    setNotice("");
+    setPublishOpen(true);
+  }
+
+  async function confirmPublish() {
+    if (!onPublishPlan) return;
+    setPublishing(true);
+    setDialogError("");
+    try {
+      await onPublishPlan(plan, timeline?.total_sessions);
+      setPublishOpen(false);
+      setReplanning(false);
+      setNotice("方案与对应完整评估报告已发布，会员可通过分享链接查看。");
+    } catch (cause) {
+      setDialogError(errorMessage(cause));
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  async function triggerRevise() {
+    if (!onRevisePlan || busy) return;
+    setRevising(true);
+    setError("");
+    setNotice("");
+    try {
+      await onRevisePlan(plan);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setRevising(false);
+    }
+  }
+
+  return {
+    cycle,
+    recommendation,
+    hasCycle,
+    selectedTotal,
+    hasPendingChange,
+    displayed: timeline,
+    showDetails,
+    busy,
+    saving,
+    revising,
+    publishing,
+    publishOpen,
+    setPublishOpen,
+    input,
+    notice,
+    error,
+    dialogError,
+    choose,
+    handleInputChange,
+    enterReplanMode,
+    saveTotalNow,
+    openPublish,
+    confirmPublish,
+    triggerRevise,
+  };
+}
+
+export function CycleFeedback({ planner }: { planner: CyclePlannerState }) {
+  return (
+    <>
+      {planner.saving && (
+        <p role="status" className={styles.planNotice}>
+          正在调用 AI 为 {planner.selectedTotal} 节定制四阶段训练方案，请稍候…
+        </p>
+      )}
+      {planner.notice && (
+        <p role="status" className={styles.planNotice}>
+          <Check size={13} className="inline mr-1" aria-hidden="true" />
+          {planner.notice}
+        </p>
+      )}
+      {planner.error && <p role="alert" className={styles.planError}>{planner.error}</p>}
+    </>
+  );
 }
 
 function TimelineChart({ phases, timeline, mobile = false }: { phases: TrainingCycle["phases"]; timeline: CycleTimeline; mobile?: boolean }) {
@@ -50,7 +204,7 @@ function TimelineChart({ phases, timeline, mobile = false }: { phases: TrainingC
         </div>
       </div>
       <ol className={styles.timelineRows}>
-        {timeline.segments.map(({ firstLesson, lastLesson, lessonCount, startPercent, widthPercent, labelPercent }, index) => {
+        {timeline.segments.map(({ first_lesson: firstLesson, last_lesson: lastLesson, lesson_count: lessonCount, start_percent: startPercent, width_percent: widthPercent, label_percent: labelPercent }, index) => {
           const range = `第${firstLesson}–${lastLesson}节`;
           return (
             <li className={styles.timelineRow} key={index}>
@@ -73,72 +227,42 @@ function TimelineChart({ phases, timeline, mobile = false }: { phases: TrainingC
 }
 
 function PublishPlanModal({
-  dialogRef,
-  titleId,
+  open,
+  onOpenChange,
   plan,
   total,
   timeline,
-  candidateSummary,
   publishing,
-  includeSummary,
-  setIncludeSummary,
   dialogError,
   onConfirm,
 }: {
-  dialogRef: React.RefObject<HTMLDialogElement | null>;
-  titleId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   plan: ReportPlan;
   total?: number;
   timeline?: CycleTimeline;
-  candidateSummary?: string;
   publishing: boolean;
-  includeSummary: boolean;
-  setIncludeSummary: (checked: boolean) => void;
   dialogError: string;
   onConfirm: () => Promise<void>;
 }) {
   return (
-    <dialog
-      ref={dialogRef}
-      className={styles.publishDialog}
-      aria-labelledby={titleId}
-      onCancel={(event) => { if (publishing) event.preventDefault(); }}
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`确认发布第 ${plan.stage} 阶段方案`}
+      closeLabel="关闭发布确认"
+      preventClose={publishing}
+      maxWidthClass="max-w-[28rem]"
     >
-      <div className={styles.publishDialogHeader}>
-        <h3 id={titleId}>确认发布第 {plan.stage} 阶段方案</h3>
-        <button
-          type="button"
-          className={styles.publishDialogClose}
-          aria-label="关闭发布确认"
-          disabled={publishing}
-          onClick={() => dialogRef.current?.close()}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-      </div>
       <form className={styles.publishDialogForm} onSubmit={(event) => { event.preventDefault(); void onConfirm(); }}>
         <p className={styles.publishDialogCopy}>
           {timeline && total
-            ? `当前规划：${total} 节课（约 ${timeline.estimatedWeeks} 周 · 按每周 ${timeline.weeklyLessons} 节）。发布后将同步保存课程总节数并将档案状态更新为「训练进行中」，学生可通过分享链接查看此版方案。`
-            : "发布后，学生可通过分享链接查看本阶段训练、饮食和恢复建议。"}
+            ? `当前规划：${total} 节课（约 ${timeline.estimated_weeks} 周 · 按每周 ${timeline.weekly_lessons} 节）。发布后将同步保存课程总节数、将档案状态更新为「训练进行中」，并自动向会员开放本次完整体态评估报告与三视角照片（不含待老师复核提醒）。`
+            : "发布后，会员可通过分享链接查看本阶段训练方案、饮食与恢复建议及本次完整体态评估报告（不含待老师复核提醒）。"}
         </p>
-        {candidateSummary && (
-          <div className={styles.publishSummaryBox}>
-            <label className={styles.publishSummaryCheck}>
-              <input
-                type="checkbox"
-                checked={includeSummary}
-                disabled={publishing}
-                onChange={(event) => setIncludeSummary(event.target.checked)}
-              />
-              同时发布本次评估摘要（仅摘要）
-            </label>
-            {includeSummary && <p className={styles.publishSummaryPreview}>{candidateSummary}</p>}
-          </div>
-        )}
         {dialogError && <p role="alert" className={styles.planError}>{dialogError}</p>}
         <div className={styles.publishDialogActions}>
-          <button type="button" className={styles.publishDialogCancel} disabled={publishing} onClick={() => dialogRef.current?.close()}>
+          <button type="button" className={styles.publishDialogCancel} disabled={publishing} onClick={() => onOpenChange(false)}>
             取消
           </button>
           <button type="submit" className={styles.publishDialogSubmit} disabled={publishing}>
@@ -146,96 +270,86 @@ function PublishPlanModal({
           </button>
         </div>
       </form>
-    </dialog>
+    </AppDialog>
   );
 }
 
-export function MobileReportCycle({ plan, canPlan, candidateSummary, onSaveTotal, onPublishPlan }: PlanCycleControls) {
-  const { content, timeline } = plan;
-  const cycle = content.cycle;
-  const initialSaved = plan.plannedSessions != null || plan.status === "published";
-  const defaultTotal = plan.plannedSessions ?? timeline?.total ?? minimum;
-  const [previewTotal, setPreviewTotal] = useState<number>();
-  const [input, setInput] = useState<string>();
-  const [generated, setGenerated] = useState(initialSaved);
-  const [saving, setSaving] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [includeSummary, setIncludeSummary] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const [dialogError, setDialogError] = useState("");
-  const publishDialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
+function PhaseCards({ phases, timeline, className }: { phases: TrainingCycle["phases"]; timeline: CycleTimeline; className: string }) {
+  return (
+    <ol className={className} aria-label="进阶周期">
+      {phases.map(({ title, guidance, target }, index) => (
+        <li key={index}>
+          <div className={styles.phaseCount}><span>阶段 {index + 1}</span><span>{timeline.segments[index].lesson_count}节</span></div>
+          <h4>{title}</h4>
+          <p>{guidance}</p>
+          <p className={styles.phaseTarget}>目标：{target}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
-  if (!cycle || !timeline) return null;
+function PublishStatusAction({ plan, busy, revising, iconSize, onOpenPublish, onEditPlan, onRevisePlan }: {
+  plan: ReportPlan;
+  busy: boolean;
+  revising: boolean;
+  iconSize: number;
+  onOpenPublish: () => void;
+  onEditPlan?: (plan: ReportPlan) => void;
+  onRevisePlan?: () => void;
+}) {
+  return plan.status === "draft" ? (
+    <>
+      {onEditPlan && (
+        <button type="button" className={styles.replanSecondaryBtn} disabled={busy} onClick={() => onEditPlan(plan)}>
+          <FilePenLine size={iconSize} aria-hidden="true" />编辑草案
+        </button>
+      )}
+      <button type="button" className={styles.publishPlanButton} disabled={busy} onClick={onOpenPublish}>
+        <Send size={iconSize} aria-hidden="true" />确认发布方案
+      </button>
+    </>
+  ) : (
+    <>
+      {onRevisePlan && (
+        <button type="button" className={styles.replanSecondaryBtn} disabled={busy} onClick={onRevisePlan}>
+          <GitBranchPlus size={iconSize} aria-hidden="true" />{revising ? "创建中…" : "修订方案"}
+        </button>
+      )}
+      <span className={styles.publishedBadge}>
+        <CheckCircle2 size={iconSize} aria-hidden="true" />已发布{plan.published_at ? ` · ${formatShortDate(plan.published_at)}` : ""}
+      </span>
+    </>
+  );
+}
 
-  const displayed = previewTotal !== undefined && previewTotal !== defaultTotal
-    ? trainingCycleTimeline(cycle, previewTotal)
-    : timeline;
-  const showDetails = !canPlan || generated;
-
-  function choose(value: number) {
-    setInput(String(value));
-    setPreviewTotal(value);
-    setNotice("");
-    setError("");
-  }
-
-  async function saveTotalNow() {
-    const total = clampSessions(input, defaultTotal);
-    choose(total);
-    if (!canPlan || !onSaveTotal) return;
-    setSaving(true);
-    setError("");
-    setNotice("");
-    try {
-      await onSaveTotal(plan, total);
-      setGenerated(true);
-      setNotice(`已按 ${total} 节保存详细规划。`);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function openPublish() {
-    setIncludeSummary(false);
-    setDialogError("");
-    setError("");
-    setNotice("");
-    publishDialog.current?.showModal();
-  }
-
-  async function confirmPublish() {
-    if (!onPublishPlan) return;
-    setPublishing(true);
-    setDialogError("");
-    try {
-      await onPublishPlan(plan, displayed.total, includeSummary);
-      publishDialog.current?.close();
-      setGenerated(true);
-      setNotice("方案已发布，学生可查看此版本，档案状态已更新为训练进行中。");
-    } catch (cause) {
-      setDialogError(errorMessage(cause));
-    } finally {
-      setPublishing(false);
-    }
-  }
-
-  const busy = saving || publishing;
+export function MobileReportCycle(props: PlanCycleControls & { planner: CyclePlannerState }) {
+  const { plan, canPlan, onSaveTotal, onPublishPlan, onEditPlan, onRevisePlan, planner } = props;
+  const draft = plan.status === "draft";
+  const rec = planner.recommendation;
+  if (!planner.hasCycle && !rec && !canPlan) return null;
 
   return (
     <div className={styles.cycleMobile}>
       <header className={styles.mobileCycleHead}>
         <div className={styles.cardHead}>
           <h2><Target size={19} aria-hidden="true" />训练方向与周期规划</h2>
-          <span className={styles.cycleBadge}>{displayed.total} 节 · {displayed.estimatedWeeks} 周</span>
+          {planner.displayed ? (
+            <span className={styles.cycleBadge}>{planner.displayed.total_sessions} 节 · {planner.displayed.estimated_weeks} 周</span>
+          ) : rec ? (
+            <span className={styles.cycleBadge}>建议 {rec.recommended_min}–{rec.recommended_max} 节</span>
+          ) : null}
         </div>
-        <p className={styles.muted}>每周建议 {displayed.weeklyLessons} 节 · 共 4 个进阶周期</p>
-        {content.rationale && <p>总体思路：{content.rationale}</p>}
+        {planner.displayed ? (
+          <p className={styles.muted}>每周建议 {planner.displayed.weekly_lessons} 节 · 共 4 个进阶周期</p>
+        ) : rec ? (
+          <p className={styles.muted}>
+            每周建议 {rec.weekly_lessons} 节{canPlan && draft ? " · 确认节数后 AI 生成 4 个进阶周期" : ""}
+          </p>
+        ) : null}
+        {plan.content.rationale && <p>总体思路{plan.content.focus?.trim() ? `（${plan.content.focus.trim()}）` : ""}：{plan.content.rationale}</p>}
         <ol aria-label="训练方向" className={styles.mobileDirectionList}>
-          {content.trainingDirections.map(({ title, target, guidance }, index) => (
+          {plan.content.training_directions.map(({ title, target, guidance }, index) => (
             <li key={index}>
               <strong>{index + 1}. {title}</strong>
               <span>{target || guidance}</span>
@@ -244,324 +358,246 @@ export function MobileReportCycle({ plan, canPlan, candidateSummary, onSaveTotal
         </ol>
       </header>
 
-      {canPlan && (onSaveTotal || onPublishPlan) && (
-        <form className={styles.mobilePlanner} noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void saveTotalNow(); }}>
+      {canPlan && draft && (onSaveTotal || onPublishPlan) && (
+        <form className={styles.mobilePlanner} noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void planner.saveTotalNow(); }}>
           <div className={styles.mobilePlannerPresets} role="group" aria-label="建议课次数">
             {presets.map((preset) => (
-              <button key={preset} type="button" disabled={busy} aria-pressed={preset === displayed.total} onClick={() => choose(preset)}>
+              <button key={preset} type="button" disabled={planner.busy} aria-pressed={preset === planner.selectedTotal} onClick={() => planner.choose(preset)}>
                 {preset}节
               </button>
             ))}
           </div>
           <div className={styles.mobilePlannerRow}>
-            <input
+            <AppInput
               aria-label="设定训练节数"
-              className={styles.mobilePlannerInput}
+              className="min-h-9 w-20 px-2.5 text-center font-semibold tabular-nums"
               type="number"
               inputMode="numeric"
               min={minimum}
               max={maximum}
-              disabled={busy}
-              value={input ?? String(defaultTotal)}
-              onChange={(event) => {
-                const value = event.target.value;
-                setInput(value);
-                const count = Number(value);
-                if (Number.isInteger(count) && count >= minimum && count <= maximum) setPreviewTotal(count);
-              }}
+              disabled={planner.busy}
+              value={planner.input}
+              onChange={(event) => planner.handleInputChange(event.target.value)}
             />
             {onSaveTotal && (
-              <button type="submit" className={styles.mobileSaveButton} disabled={busy}>
-                <Sparkles size={14} aria-hidden="true" />{saving ? "保存中…" : "生成规划方案"}
+              <button type="submit" className={styles.mobileSaveButton} disabled={planner.busy}>
+                <Sparkles size={14} aria-hidden="true" />{planner.saving ? "AI 生成中…" : "生成规划方案"}
               </button>
             )}
             {onSaveTotal && (
-              <button type="button" className={styles.replanSecondaryBtn} disabled={!showDetails || busy} onClick={() => { setGenerated(false); setNotice(""); setError(""); }}>
+              <button type="button" className={styles.replanSecondaryBtn} disabled={!planner.showDetails || planner.busy} onClick={planner.enterReplanMode}>
                 <RotateCcw size={14} aria-hidden="true" />重新规划方案
               </button>
             )}
-            {showDetails && onPublishPlan && (plan.status === "draft" ? (
-              <button type="button" className={styles.publishPlanButton} disabled={busy} onClick={openPublish}>
-                <Send size={14} aria-hidden="true" />确认发布方案
+            {!planner.showDetails && onEditPlan && (
+              <button type="button" className={styles.mobileSaveButton} disabled={planner.busy} onClick={() => onEditPlan(plan)}>
+                编辑草案
               </button>
-            ) : (
-              <span className={styles.publishedBadge}>
-                <CheckCircle2 size={14} aria-hidden="true" />已发布{plan.publishedAt ? ` · ${formatShortDate(plan.publishedAt)}` : ""}
-              </span>
-            ))}
+            )}
+            {planner.showDetails && onPublishPlan && (
+              <PublishStatusAction
+                plan={plan}
+                busy={planner.busy}
+                revising={planner.revising}
+                iconSize={14}
+                onOpenPublish={planner.openPublish}
+                onEditPlan={onEditPlan}
+                onRevisePlan={onRevisePlan ? () => void planner.triggerRevise() : undefined}
+              />
+            )}
           </div>
-          {notice && <p role="status" className={styles.planNotice}>{notice}</p>}
-          {error && <p role="alert" className={styles.planError}>{error}</p>}
         </form>
       )}
 
-      {!showDetails ? (
-        <div className={styles.pendingCyclePrompt}>
-          <h3>请确认课程节数并生成详细方案</h3>
-          <p>请先在上方确认总训练节数，点击按钮生成对应的四阶段周期安排与甘特图。</p>
-          <button type="button" className={styles.replanButton} disabled={busy} onClick={() => void saveTotalNow()}>
-            <Sparkles size={15} aria-hidden="true" />{saving ? "生成中…" : "立即生成详细训练方案"}
-          </button>
+      {canPlan && !draft && (
+        <div className={styles.mobilePlannerRow}>
+          <PublishStatusAction
+            plan={plan}
+            busy={planner.busy}
+            revising={planner.revising}
+            iconSize={14}
+            onOpenPublish={planner.openPublish}
+            onEditPlan={onEditPlan}
+            onRevisePlan={onRevisePlan ? () => void planner.triggerRevise() : undefined}
+          />
         </div>
-      ) : (
-        <>
-          <TimelineChart phases={cycle.phases} timeline={displayed} mobile />
-          <ol className={styles.mobilePhaseCards} aria-label="进阶周期">
-            {cycle.phases.map(({ title, guidance, target }, index) => (
-              <li key={index}>
-                <div className={styles.phaseCount}><span>阶段 {index + 1}</span><span>{displayed.segments[index].lessonCount}节</span></div>
-                <h4>{title}</h4>
-                <p>{guidance}</p>
-                <p className={styles.phaseTarget}>目标：{target}</p>
-              </li>
-            ))}
-          </ol>
-        </>
       )}
 
-      {canPlan && onPublishPlan && (
-        <PublishPlanModal
-          dialogRef={publishDialog}
-          titleId={titleId}
-          plan={plan}
-          total={displayed.total}
-          timeline={displayed}
-          candidateSummary={candidateSummary}
-          publishing={publishing}
-          includeSummary={includeSummary}
-          setIncludeSummary={setIncludeSummary}
-          dialogError={dialogError}
-          onConfirm={confirmPublish}
-        />
+      {!planner.showDetails || !planner.cycle || !planner.displayed ? (
+        canPlan && draft && (
+          <div className={styles.pendingCyclePrompt}>
+            <h3>请确认课程节数并生成详细方案</h3>
+            <p>已选择 {planner.selectedTotal} 节，点击下方按钮调用 AI 定制四阶段周期、甘特图与复测节点。</p>
+            <button type="button" className={styles.mobileSaveButton} disabled={planner.busy} onClick={() => void planner.saveTotalNow()}>
+              <Sparkles size={15} aria-hidden="true" />{planner.saving ? "AI 生成中…" : "立即生成详细训练方案"}
+            </button>
+          </div>
+        )
+      ) : (
+        <>
+          <TimelineChart phases={planner.cycle.phases} timeline={planner.displayed} mobile />
+          <PhaseCards phases={planner.cycle.phases} timeline={planner.displayed} className={styles.mobilePhaseCards} />
+        </>
       )}
     </div>
   );
 }
 
-export function ReportCycle({ plan, canPlan, candidateSummary, onSaveTotal, onPublishPlan }: PlanCycleControls) {
-  const { content, timeline } = plan;
-  const cycle = content.cycle;
-  const initialSaved = plan.plannedSessions != null || plan.status === "published";
-  const defaultTotal = plan.plannedSessions ?? timeline?.total ?? minimum;
-  const [previewTotal, setPreviewTotal] = useState<number>();
-  const [input, setInput] = useState<string>();
-  const [generated, setGenerated] = useState(initialSaved);
-  const [saving, setSaving] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [includeSummary, setIncludeSummary] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const [dialogError, setDialogError] = useState("");
-  const publishDialog = useRef<HTMLDialogElement>(null);
+export function ReportCycle(props: PlanCycleControls & { planner: CyclePlannerState }) {
+  const { plan, canPlan, onPublishPlan, onEditPlan, onRevisePlan, planner } = props;
   const inputId = useId();
-  const titleId = useId();
-
-  const directions = content.trainingDirections;
-  const displayed = cycle && previewTotal !== undefined && previewTotal !== defaultTotal
-    ? trainingCycleTimeline(cycle, previewTotal)
-    : timeline;
-  const showDetails = !canPlan || generated;
-  const recommendation = cycle && (cycle.recommendedMin === cycle.recommendedMax
-    ? `${cycle.recommendedMax} 节`
-    : `${cycle.recommendedMin}–${cycle.recommendedMax} 节`);
-
-  function choose(value: number) {
-    setInput(String(value));
-    setPreviewTotal(value);
-    setNotice("");
-    setError("");
-  }
-
-  async function saveTotalNow() {
-    const total = clampSessions(input, defaultTotal);
-    choose(total);
-    if (!canPlan || !onSaveTotal) return;
-    setSaving(true);
-    setError("");
-    setNotice("");
-    try {
-      await onSaveTotal(plan, total);
-      setGenerated(true);
-      setNotice(`已按 ${total} 节保存详细规划。`);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function openPublish() {
-    setIncludeSummary(false);
-    setDialogError("");
-    setError("");
-    setNotice("");
-    publishDialog.current?.showModal();
-  }
-
-  async function confirmPublish() {
-    if (!onPublishPlan) return;
-    setPublishing(true);
-    setDialogError("");
-    try {
-      await onPublishPlan(plan, displayed?.total, includeSummary);
-      publishDialog.current?.close();
-      setGenerated(true);
-      setNotice("方案已发布，学生可查看此版本，档案状态已更新为训练进行中。");
-    } catch (cause) {
-      setDialogError(errorMessage(cause));
-    } finally {
-      setPublishing(false);
-    }
-  }
-
-  const busy = saving || publishing;
+  const draft = plan.status === "draft";
+  const directions = plan.content.training_directions;
+  const rec = planner.recommendation;
+  const recommendation = rec && (rec.recommended_min === rec.recommended_max
+    ? `${rec.recommended_max} 节`
+    : `${rec.recommended_min}–${rec.recommended_max} 节`);
 
   return (
     <div className={styles.cycleDesktop}>
-      <header className={styles.cycleHead}>
-        <div className={styles.cardHead}>
-          <h2><Target size={22} aria-hidden="true" />训练方向与周期规划</h2>
-          {cycle && <span className={styles.cycleBadge}>评估建议周期：{recommendation} · 每周 {cycle.weeklyLessons} 节</span>}
+      <div className={styles.strategy}>
+        <div>
+          <strong>训练方向建议{plan.content.focus?.trim() ? `（${plan.content.focus.trim()}）` : ""}</strong>
+          {plan.content.rationale && <p>{plan.content.rationale}</p>}
         </div>
-        <div className={styles.strategy}>
-          <div>
-            <strong>总体方案思路</strong>
-            {content.rationale && <p>{content.rationale}</p>}
-          </div>
-          <ol aria-label="训练方向" className={styles.strategyCards}>
-            {directions.map(({ title, target, guidance }, index) => (
-              <li key={index}>
-                <h3>{index + 1}. {title}</h3>
-                <p>{target || guidance}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </header>
+        <ol aria-label="训练方向" className={styles.strategyCards}>
+          {directions.map(({ title, target, guidance }, index) => (
+            <li key={index}>
+              <h3>{index + 1}. {title}</h3>
+              <p>{target || guidance}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
 
-      {cycle && displayed ? (
+      {(planner.hasCycle || rec || canPlan) ? (
         <>
-          <div className={styles.cycleControls}>
-            <div>
-              <h3>详细训练方案生成</h3>
-              <p role={canPlan ? "status" : undefined}>
-                {showDetails
-                  ? `当前详细方案：${displayed.total} 节课（约 ${displayed.estimatedWeeks} 周 · 按每周 ${displayed.weeklyLessons} 节）· 4 个进阶周期`
-                  : `评估参考周期：${recommendation}（约 ${displayed.estimatedWeeks} 周 · 每周 ${displayed.weeklyLessons} 节）`}
-              </p>
-              {notice && <p role="status" className={styles.planNotice}><Check size={13} className="inline mr-1" aria-hidden="true" />{notice}</p>}
-              {error && <p role="alert" className={styles.planError}>{error}</p>}
-            </div>
-            {canPlan && (
-              <form className={styles.plannerForm} noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void saveTotalNow(); }}>
-                <label htmlFor={inputId}>选择或输入课程节数：</label>
-                <input
-                  id={inputId}
-                  aria-label="设定训练节数"
-                  type="number"
-                  inputMode="numeric"
-                  min={minimum}
-                  max={maximum}
-                  disabled={busy}
-                  value={input ?? String(defaultTotal)}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setInput(value);
-                    const count = Number(value);
-                    if (Number.isInteger(count) && count >= minimum && count <= maximum) setPreviewTotal(count);
-                  }}
-                />
-                <div role="group" aria-label="建议课次数" className={styles.plannerPresets}>
-                  {presets.map((preset) => (
-                    <button key={preset} type="button" disabled={busy} aria-pressed={preset === displayed.total} onClick={() => choose(preset)}>
-                      {preset}节
-                    </button>
-                  ))}
+          {(canPlan || planner.showDetails) && (
+            <div className={styles.cycleControls}>
+              <div>
+                <div className={styles.controlsHead}>
+                  <h3>详细训练方案生成</h3>
+                  {planner.showDetails && planner.displayed && (
+                    <span className={styles.cycleBadge}>
+                      已按 {planner.displayed.total_sessions} 节生成详细方案
+                    </span>
+                  )}
                 </div>
-                <button type="submit" className={styles.replanButton} disabled={busy}>
-                  <Sparkles size={16} aria-hidden="true" />{saving ? "保存中…" : "生成规划方案"}
-                </button>
-                <button type="button" className={styles.replanSecondaryBtn} disabled={!showDetails || busy} onClick={() => { setGenerated(false); setNotice(""); setError(""); }}>
-                  <RotateCcw size={15} aria-hidden="true" />重新规划方案
-                </button>
-                {showDetails && onPublishPlan && (plan.status === "draft" ? (
-                  <button type="button" className={styles.publishPlanButton} disabled={busy} onClick={openPublish}>
-                    <Send size={15} aria-hidden="true" />确认发布方案
+                <p role={canPlan ? "status" : undefined}>
+                  {planner.showDetails && planner.displayed
+                    ? `当前详细方案：${planner.displayed.total_sessions} 节课（约 ${planner.displayed.estimated_weeks} 周 · 按每周 ${planner.displayed.weekly_lessons} 节）· 4 个进阶周期${planner.hasPendingChange ? `（已选中 ${planner.selectedTotal} 节，点击「生成规划方案」调用 AI 重新生成）` : ""}`
+                    : rec && recommendation
+                      ? `评估参考周期：${recommendation}（每周 ${rec.weekly_lessons} 节）`
+                      : draft
+                        ? "请选择课程总节数，由 AI 定制四阶段详细课程与复测节点"
+                        : "当前已发布方案未包含周期规划，如需补充请点击「修订方案」生成。"}
+                </p>
+              </div>
+              {canPlan && draft && (
+                <form className={styles.plannerForm} noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void planner.saveTotalNow(); }}>
+                  <label htmlFor={inputId}>输入节数：</label>
+                  <AppInput
+                    id={inputId}
+                    aria-label="设定训练节数"
+                    className="min-h-9 w-20 px-2.5 text-center text-sm font-semibold tabular-nums"
+                    type="number"
+                    inputMode="numeric"
+                    min={minimum}
+                    max={maximum}
+                    disabled={planner.busy}
+                    value={planner.input}
+                    onChange={(event) => planner.handleInputChange(event.target.value)}
+                  />
+                  <div role="group" aria-label="建议课次数" className={styles.plannerPresets}>
+                    {presets.map((preset) => (
+                      <button key={preset} type="button" disabled={planner.busy} aria-pressed={preset === planner.selectedTotal} onClick={() => planner.choose(preset)}>
+                        {preset}节
+                      </button>
+                    ))}
+                  </div>
+                  <button type="submit" className={styles.replanButton} disabled={planner.busy}>
+                    <Sparkles size={16} aria-hidden="true" />{planner.saving ? "AI 生成中…" : "生成规划方案"}
                   </button>
-                ) : (
-                  <span className={styles.publishedBadge}>
-                    <CheckCircle2 size={15} aria-hidden="true" />已发布{plan.publishedAt ? ` · ${formatShortDate(plan.publishedAt)}` : ""}
-                  </span>
-                ))}
-              </form>
-            )}
-          </div>
-
-          {!showDetails ? (
-            <div className={styles.pendingCyclePrompt}>
-              <h3>请确认课程节数并生成详细方案</h3>
-              <p>请结合会员课次安排选择或输入总节数（12–120 节），生成对应的四阶段周期甘特图与详细阶段目标。</p>
-              <button type="button" className={styles.replanButton} disabled={busy} onClick={() => void saveTotalNow()}>
-                <Sparkles size={15} aria-hidden="true" />{saving ? "保存中…" : "立即生成详细训练方案"}
-              </button>
+                  <button type="button" className={styles.replanSecondaryBtn} disabled={!planner.showDetails || planner.busy} onClick={planner.enterReplanMode}>
+                    <RotateCcw size={15} aria-hidden="true" />重新规划方案
+                  </button>
+                  {!planner.showDetails && onEditPlan && (
+                    <button type="button" className={styles.replanSecondaryBtn} disabled={planner.busy} onClick={() => onEditPlan(plan)}>
+                      <FilePenLine size={15} aria-hidden="true" />编辑草案
+                    </button>
+                  )}
+                  {planner.showDetails && onPublishPlan && (
+                    <PublishStatusAction
+                      plan={plan}
+                      busy={planner.busy}
+                      revising={planner.revising}
+                      iconSize={15}
+                      onOpenPublish={planner.openPublish}
+                      onEditPlan={onEditPlan}
+                      onRevisePlan={onRevisePlan ? () => void planner.triggerRevise() : undefined}
+                    />
+                  )}
+                </form>
+              )}
+              {canPlan && !draft && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <PublishStatusAction
+                    plan={plan}
+                    busy={planner.busy}
+                    revising={planner.revising}
+                    iconSize={15}
+                    onOpenPublish={planner.openPublish}
+                    onEditPlan={onEditPlan}
+                    onRevisePlan={onRevisePlan ? () => void planner.triggerRevise() : undefined}
+                  />
+                </div>
+              )}
             </div>
+          )}
+
+          {(!planner.showDetails || !planner.cycle || !planner.displayed) ? (
+            canPlan && draft && (
+              <div className={styles.pendingCyclePrompt}>
+                <h3>请确认课程节数并生成详细方案</h3>
+                <p>已选择 {planner.selectedTotal} 节，点击下方按钮将请求后端调用 AI 定制四阶段周期、甘特图与复测节点。</p>
+                <button type="button" className={styles.replanButton} disabled={planner.busy} onClick={() => void planner.saveTotalNow()}>
+                  <Sparkles size={15} aria-hidden="true" />{planner.saving ? "AI 生成中…" : "立即生成详细训练方案"}
+                </button>
+              </div>
+            )
           ) : (
             <>
-              <TimelineChart phases={cycle.phases} timeline={displayed} />
-
-              <ol className={styles.phaseCards} aria-label="进阶周期">
-                {cycle.phases.map(({ title, guidance, target }, index) => (
-                  <li key={index}>
-                    <div className={styles.phaseCount}><span>阶段 {index + 1}</span><span>{displayed.segments[index].lessonCount}节</span></div>
-                    <h4>{title}</h4>
-                    <p>{guidance}</p>
-                    <p className={styles.phaseTarget}>目标：{target}</p>
-                  </li>
-                ))}
-              </ol>
+              <TimelineChart phases={planner.cycle.phases} timeline={planner.displayed} />
+              <PhaseCards phases={planner.cycle.phases} timeline={planner.displayed} className={styles.phaseCards} />
             </>
           )}
         </>
       ) : (
-        <>
-          <ul className={styles.directions}>
-            {directions.map(({ title, guidance }, index) => <li key={index} className={styles.direction}><h3>{title}</h3><p>{guidance}</p></li>)}
-          </ul>
-          {canPlan && onPublishPlan && (
-            <div className={styles.cycleControls}>
-              <div>
-                {notice && <p role="status" className={styles.planNotice}>{notice}</p>}
-                {error && <p role="alert" className={styles.planError}>{error}</p>}
-              </div>
-              {plan.status === "draft" ? (
-                <button type="button" className={styles.publishPlanButton} disabled={busy} onClick={openPublish}>
-                  <Send size={15} aria-hidden="true" />确认发布方案
-                </button>
-              ) : (
-                <span className={styles.publishedBadge}>
-                  <CheckCircle2 size={15} aria-hidden="true" />已发布{plan.publishedAt ? ` · ${formatShortDate(plan.publishedAt)}` : ""}
-                </span>
-              )}
-            </div>
-          )}
-        </>
-      )}
-
-      {canPlan && onPublishPlan && (
-        <PublishPlanModal
-          dialogRef={publishDialog}
-          titleId={titleId}
-          plan={plan}
-          total={displayed?.total}
-          timeline={displayed}
-          candidateSummary={candidateSummary}
-          publishing={publishing}
-          includeSummary={includeSummary}
-          setIncludeSummary={setIncludeSummary}
-          dialogError={dialogError}
-          onConfirm={confirmPublish}
-        />
+        <ul className={styles.directions}>
+          {directions.map(({ title, guidance }, index) => <li key={index} className={styles.direction}><h3>{title}</h3><p>{guidance}</p></li>)}
+        </ul>
       )}
     </div>
+  );
+}
+
+export function CyclePublishDialog({
+  plan,
+  canPlan,
+  onPublishPlan,
+  planner,
+}: Pick<PlanCycleControls, "plan" | "canPlan" | "onPublishPlan"> & { planner: CyclePlannerState }) {
+  if (!canPlan || !onPublishPlan) return null;
+  return (
+    <PublishPlanModal
+      open={planner.publishOpen}
+      onOpenChange={planner.setPublishOpen}
+      plan={plan}
+      total={planner.displayed?.total_sessions}
+      timeline={planner.displayed}
+      publishing={planner.publishing}
+      dialogError={planner.dialogError}
+      onConfirm={planner.confirmPublish}
+    />
   );
 }

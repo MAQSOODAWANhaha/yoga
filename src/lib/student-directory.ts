@@ -3,24 +3,32 @@ import type { BodyReportMetrics } from "./assessment-metrics";
 export type StudentDirectoryStatus = "training" | "pending-plan" | "pending-capture" | "reassess" | "archived";
 
 export type StudentTrainingProgress = {
-  completed: number;
-  total: number;
+  completed_sessions: number;
+  total_sessions: number;
+};
+
+export type PendingAssessmentState = {
+  id: string;
+  kind: "initial" | "review";
+  photo_count: number;
+  task_status: "queued" | "running" | "failed" | null;
 };
 
 export type StudentDirectoryEntry = {
   id: string;
   name: string;
-  teacherId: string;
-  teacherName: string;
-  createdAt: string;
+  teacher_id: string;
+  teacher_name: string;
+  created_at: string;
   body: BodyReportMetrics | null;
-  phoneLast4: string | null;
-  phoneDisplay: string | null;
+  phone_last4: string | null;
+  phone_display: string | null;
   issues: string[];
   status: StudentDirectoryStatus;
-  recentAssessment: { id: string; createdAt: string } | null;
-  pendingAssessmentId: string | null;
-  planId: string | null;
+  recent_assessment: { id: string; created_at: string } | null;
+  pending_assessment_id: string | null;
+  pending_assessment: PendingAssessmentState | null;
+  plan_id: string | null;
   progress: StudentTrainingProgress | null;
-  commentCount: number;
+  comment_count: number;
 };

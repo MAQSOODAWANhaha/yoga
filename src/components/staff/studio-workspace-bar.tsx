@@ -1,4 +1,4 @@
-import { Accessibility, Camera, Settings, UserRoundCog, UsersRound } from "lucide-react";
+import { Accessibility, Camera, LayoutDashboard, Settings, UserRoundCog, UsersRound } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { StaffUser } from "@/lib/contracts";
@@ -13,6 +13,7 @@ const teacherSections = [
 ] as const;
 
 const adminSections = [
+  { id: "overview", label: "数据概览", mobileLabel: "数据概览", href: "/workspace/overview", icon: LayoutDashboard },
   { id: "teachers", label: "老师列表", mobileLabel: "老师列表", href: "/workspace/teachers", icon: UserRoundCog },
   { id: "students", label: "学生档案", mobileLabel: "学生档案", href: "/workspace/students", icon: UsersRound },
   { id: "settings", label: "服务配置", mobileLabel: "服务配置", href: "/workspace/settings", icon: Settings },
@@ -22,26 +23,18 @@ export function roleSections(role: StaffUser["role"]) {
   return role === "admin" ? adminSections : teacherSections;
 }
 
-export function studioSectionHref(section: StudioSection, role: StaffUser["role"] = "teacher") {
-  const match = roleSections(role).find((item) => item.id === section);
-  if (match) return match.href;
-  return role === "admin" ? "/workspace/teachers" : "/workspace";
-}
-
-export function StudioWorkspaceBar({ account, current, hrefs, action, primary, onNavigate, onItemClick, onProfile }: {
+export function StudioWorkspaceBar({ account, current, action, primary, onItemClick, onProfile }: {
   account: StaffUser;
   current?: StudioSection;
-  hrefs?: Partial<Record<StudioSection, string>>;
   action?: ReactNode;
   primary?: boolean;
-  onNavigate?: (section: StudioSection) => void;
   onItemClick?: (section: StudioSection) => void;
   onProfile?: () => void;
 }) {
   const globalProfile = useOpenProfile();
   const handleProfile = onProfile ?? globalProfile ?? undefined;
   const items = roleSections(account.role);
-  const homeHref = account.role === "admin" ? "/workspace/teachers" : "/workspace";
+  const homeHref = account.role === "admin" ? "/workspace/overview" : "/workspace";
   const profile = <><span aria-hidden="true">{Array.from(account.name.trim())[0]}</span>{account.name}</>;
   return (
     <header className={styles.bar}>
@@ -54,11 +47,8 @@ export function StudioWorkspaceBar({ account, current, hrefs, action, primary, o
           {items.map(({ id, label, href, icon: Icon }) => {
             const currentPage = id === current ? "page" : undefined;
             const content = <><Icon size={16} aria-hidden="true" />{label}</>;
-            const targetHref = hrefs?.[id] ?? href;
-            return onNavigate ? (
-              <button key={id} type="button" aria-current={currentPage} onClick={() => onNavigate(id)}>{content}</button>
-            ) : (
-              <Link key={id} aria-current={currentPage} href={targetHref} onClick={() => onItemClick?.(id)}>{content}</Link>
+            return (
+              <Link key={id} aria-current={currentPage} href={href} onClick={() => onItemClick?.(id)}>{content}</Link>
             );
           })}
         </nav>

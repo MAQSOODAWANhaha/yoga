@@ -4,7 +4,7 @@ export function pgErrorCode(error: unknown): string | undefined {
     if ("code" in current && typeof (current as { code?: unknown }).code === "string") {
       return (current as { code: string }).code;
     }
-    current = error instanceof Error || "cause" in current
+    current = current instanceof Error || "cause" in current
       ? (current as { cause?: unknown }).cause
       : undefined;
   }

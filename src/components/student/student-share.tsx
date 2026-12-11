@@ -1,8 +1,9 @@
 "use client";
 
-import { Accessibility, ArrowRight, BookOpen, Link2Off, LockKeyhole } from "lucide-react";
+import { Accessibility, ArrowRight, BookOpen, Link2Off, LockKeyhole, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { AppCheckbox, AppInput } from "@/components/ui/input";
 import type { Comment } from "@/lib/contracts";
 import type { ShareView } from "@/lib/report-contracts";
 import { PublishedContent } from "./published-content";
@@ -43,11 +44,16 @@ async function readShare(url: string, signal?: AbortSignal): Promise<Access> {
 function Header() {
   return (
     <header className={styles.accessBrand}>
-      <span className={styles.accessMark}><Accessibility size={18} aria-hidden="true" /></span>
-      <div>
-        <strong>禅逸瑜伽</strong>
-        <span>会员体态评估报告专属通道</span>
+      <div className={styles.accessBrandMain}>
+        <span className={styles.accessMark}><Accessibility size={18} aria-hidden="true" /></span>
+        <div>
+          <strong>禅逸瑜伽</strong>
+          <span>会员体态评估报告专属通道</span>
+        </div>
       </div>
+      <span className={styles.accessHeaderPill}>
+        <ShieldCheck size={14} aria-hidden="true" />专属报告 · 隐私加密
+      </span>
     </header>
   );
 }
@@ -65,10 +71,11 @@ function AccessCard({ children }: { children: ReactNode }) {
 function CodeForm({
   onVerify,
 }: {
-  onVerify: (code: string) => Promise<string | undefined>;
+  onVerify: (code: string, rememberMe: boolean) => Promise<string | undefined>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -78,7 +85,7 @@ function CodeForm({
     setError("");
     setPending(true);
     try {
-      const failure = await onVerify(code.trim());
+      const failure = await onVerify(code.trim(), rememberMe);
       if (failure) {
         setError(failure);
         input.current?.focus();
@@ -94,26 +101,35 @@ function CodeForm({
       <header className={styles.accessHead}>
         <span className={styles.accessTag}><LockKeyhole size={14} aria-hidden="true" />隐私报告验证</span>
         <h1>查看你的身体评估报告</h1>
-        <p>请输入老师随链接发给你的访问码。</p>
+        <p>请输入老师提供的访问码查看你的身体评估报告。</p>
       </header>
       <form onSubmit={submit} className={styles.accessForm}>
         <label htmlFor="share-code">访问码</label>
-        <input
+        <AppInput
           ref={input}
           id="share-code"
           name="code"
-          type="password"
+          passwordToggle
           required
           autoComplete="off"
           spellCheck={false}
           maxLength={64}
+          placeholder="请输入老师提供的访问码"
           value={code}
+          className="min-h-14 text-center text-xl font-semibold tracking-[0.16em] tabular-nums placeholder:text-sm placeholder:font-normal placeholder:tracking-normal"
           onChange={(event) => {
             setCode(event.target.value);
             setError("");
           }}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? "share-code-error" : undefined}
+        />
+        <AppCheckbox
+          id="share-remember"
+          checked={rememberMe}
+          onCheckedChange={setRememberMe}
+          className="min-h-9 items-center"
+          label={<span className="text-[13px] font-normal text-muted">记住此设备（7 天内免重复验证）</span>}
         />
         {error && <p id="share-code-error" role="alert" className={styles.accessNotice} data-tone="error">{error}</p>}
         <button
@@ -161,12 +177,12 @@ export function StudentShare({ token }: { token: string }) {
     };
   }, [ready, refresh]);
 
-  async function verify(code: string) {
+  async function verify(code: string, rememberMe: boolean) {
     try {
       const response = await fetch(`${url}/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, remember_me: rememberMe }),
       });
       if (response.ok) {
         await refresh();
@@ -183,12 +199,12 @@ export function StudentShare({ token }: { token: string }) {
     }
   }
 
-  async function postComment(targetType: Comment["targetType"], targetId: string, body: string) {
+  async function postComment(targetType: Comment["target_type"], targetId: string, body: string) {
     try {
       const response = await fetch(`${url}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetType, targetId, body }),
+        body: JSON.stringify({ target_type: targetType, target_id: targetId, body }),
       });
       if (response.ok) {
         await refresh();

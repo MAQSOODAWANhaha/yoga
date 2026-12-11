@@ -1,5 +1,5 @@
 {
-  "id": "e62fc6f7-7c60-4fd5-886a-736cbda2f43a",
+  "id": "2871e910-c66f-4244-8d10-ab56d0881b4d",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -68,8 +68,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "password": {
-          "name": "password",
+        "password_hash": {
+          "name": "password_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -157,14 +157,14 @@
           "notNull": true,
           "default": "'queued'"
         },
-        "error": {
-          "name": "error",
+        "error_message": {
+          "name": "error_message",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "snapshot": {
-          "name": "snapshot",
+        "input_snapshot": {
+          "name": "input_snapshot",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
@@ -175,8 +175,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "model": {
-          "name": "model",
+        "model_id": {
+          "name": "model_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -226,6 +226,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "assessment_task_active_updated_idx": {
+          "name": "assessment_task_active_updated_idx",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"assessment_task\".\"status\" in ('queued', 'running')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -281,14 +297,14 @@
           "primaryKey": false,
           "notNull": true
         },
-        "data": {
-          "name": "data",
+        "input_data": {
+          "name": "input_data",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
         },
-        "result": {
-          "name": "result",
+        "analysis_result": {
+          "name": "analysis_result",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -302,12 +318,6 @@
         "source_plan_id": {
           "name": "source_plan_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "publication": {
-          "name": "publication",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -329,6 +339,21 @@
               "asc": true,
               "nulls": "last"
             },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "assessment_created_idx": {
+          "name": "assessment_created_idx",
+          "columns": [
             {
               "expression": "created_at",
               "isExpression": false,
@@ -430,8 +455,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "author": {
-          "name": "author",
+        "author_role": {
+          "name": "author_role",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -523,8 +548,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "storage_id": {
-          "name": "storage_id",
+        "storage_location_id": {
+          "name": "storage_location_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -541,14 +566,14 @@
           "primaryKey": false,
           "notNull": true
         },
-        "width": {
-          "name": "width",
+        "width_px": {
+          "name": "width_px",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "height": {
-          "name": "height",
+        "height_px": {
+          "name": "height_px",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -598,12 +623,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "assessment_photo_storage_id_storage_location_id_fk": {
-          "name": "assessment_photo_storage_id_storage_location_id_fk",
+        "assessment_photo_storage_location_id_storage_location_id_fk": {
+          "name": "assessment_photo_storage_location_id_storage_location_id_fk",
           "tableFrom": "assessment_photo",
           "tableTo": "storage_location",
           "columnsFrom": [
-            "storage_id"
+            "storage_location_id"
           ],
           "columnsTo": [
             "id"
@@ -693,6 +718,27 @@
             },
             {
               "expression": "stage",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "plan_assessment_status_idx": {
+          "name": "plan_assessment_status_idx",
+          "columns": [
+            {
+              "expression": "assessment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -826,8 +872,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "impersonated_by": {
-          "name": "impersonated_by",
+        "impersonator_id": {
+          "name": "impersonator_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -897,14 +943,14 @@
       "name": "student_share_attempt",
       "schema": "",
       "columns": {
-        "key": {
-          "name": "key",
+        "share_id": {
+          "name": "share_id",
           "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "attempts": {
-          "name": "attempts",
+        "attempt_count": {
+          "name": "attempt_count",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -975,6 +1021,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "share_session_share_expiry_idx": {
+          "name": "share_session_share_expiry_idx",
+          "columns": [
+            {
+              "expression": "share_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1021,8 +1088,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "code_hash": {
-          "name": "code_hash",
+        "access_code_hash": {
+          "name": "access_code_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1108,8 +1175,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "config": {
-          "name": "config",
+        "encrypted_config": {
+          "name": "encrypted_config",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -1161,6 +1228,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1207,6 +1286,68 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.training_progress": {
+      "name": "training_progress",
+      "schema": "",
+      "columns": {
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "total_sessions": {
+          "name": "total_sessions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "completed_sessions": {
+          "name": "completed_sessions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "training_progress_plan_id_training_plan_id_fk": {
+          "name": "training_progress_plan_id_training_plan_id_fk",
+          "tableFrom": "training_progress",
+          "tableTo": "training_plan",
+          "columnsFrom": [
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "training_progress_total_sessions_check": {
+          "name": "training_progress_total_sessions_check",
+          "value": "\"training_progress\".\"total_sessions\" between 1 and 120"
+        },
+        "training_progress_completed_sessions_check": {
+          "name": "training_progress_completed_sessions_check",
+          "value": "\"training_progress\".\"completed_sessions\" between 0 and \"training_progress\".\"total_sessions\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.staff_user": {
       "name": "staff_user",
       "schema": "",
@@ -1228,6 +1369,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "login_alias": {
+          "name": "login_alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "email_verified": {
           "name": "email_verified",
@@ -1262,8 +1409,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "ban_expires": {
-          "name": "ban_expires",
+        "ban_expires_at": {
+          "name": "ban_expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -1292,6 +1439,13 @@
           "nullsNotDistinct": false,
           "columns": [
             "email"
+          ]
+        },
+        "staff_user_login_alias_unique": {
+          "name": "staff_user_login_alias_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "login_alias"
           ]
         }
       },

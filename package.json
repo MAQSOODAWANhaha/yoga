@@ -15,9 +15,10 @@
     "init:env": "node scripts/init-env.mjs",
     "dev:e2e": "node scripts/test-web.mjs",
     "db:setup": "tsx --env-file-if-exists=.env src/server/setup.ts",
+    "db:generate": "drizzle-kit generate",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "tsx --test src/server/evaluation/service-probe.test.ts",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "test:e2e": "playwright test",
     "test:live": "node scripts/test-live.mjs"
   },

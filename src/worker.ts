@@ -1,11 +1,21 @@
 import { pool } from "@/server/db";
-import { runEvaluationWorker } from "@/server/queue";
+import { reapStaleTasks, runEvaluationWorker } from "@/server/queue";
 
 async function main() {
+  await reapStaleTasks().catch((error: unknown) => {
+    console.warn("Initial stale task reap skipped:", error instanceof Error ? error.name : "UnknownError");
+  });
   const boss = await runEvaluationWorker();
+  const reaper = setInterval(() => {
+    void reapStaleTasks().catch((error: unknown) => {
+      console.warn("Periodic stale task reap failed:", error instanceof Error ? error.name : "UnknownError");
+    });
+  }, 120_000);
+  reaper.unref();
   console.log("Evaluation worker is ready.");
 
   const stop = async () => {
+    clearInterval(reaper);
     try {
       await boss.stop({ graceful: true, timeout: 25_000 });
     } finally {

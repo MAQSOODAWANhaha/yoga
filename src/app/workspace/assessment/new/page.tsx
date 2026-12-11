@@ -10,7 +10,7 @@ import {
 } from "@/lib/contracts";
 import { useStaffAccount } from "@/components/staff/account";
 import { AssessmentIntake } from "@/components/staff/assessment-intake";
-import { errorMessage, request, send } from "@/components/staff/request";
+import { errorMessage, request, send } from "@/lib/request";
 import { Feedback } from "@/components/staff/ui";
 import styles from "@/components/staff/assessment-intake.module.css";
 
@@ -60,7 +60,7 @@ export default function NewAssessmentPage() {
       id: `local-${view}`,
       view,
       side: view === "side" ? (side || null) : null,
-      createdAt: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     }];
   });
   const progress = assessmentIntakeProgress("initial", data, virtualPhotos);
@@ -77,6 +77,22 @@ export default function NewAssessmentPage() {
     setPreviews((prev) => {
       if (prev[view]) URL.revokeObjectURL(prev[view]);
       return { ...prev, [view]: URL.createObjectURL(file) };
+    });
+  }
+
+  function handleRemoveLocalPhoto(view: PhotoView) {
+    setError("");
+    setNotice("");
+    setFiles((prev) => {
+      const next = { ...prev };
+      delete next[view];
+      return next;
+    });
+    setPreviews((prev) => {
+      if (prev[view]) URL.revokeObjectURL(prev[view]);
+      const next = { ...prev };
+      delete next[view];
+      return next;
     });
   }
 
@@ -101,20 +117,20 @@ export default function NewAssessmentPage() {
     }
 
     if (generate && !progress.ready) {
-      if (progress.missingMeasurements.length) {
-        setError("请填写" + progress.missingMeasurements.map((field) => intakeMeasurementLabels[field]).join("、") + "。");
+      if (progress.missing_measurements.length) {
+        setError("请填写" + progress.missing_measurements.map((field) => intakeMeasurementLabels[field]).join("、") + "。");
         return;
       }
-      if (progress.needsGoal) {
+      if (progress.needs_goal) {
         setError("请选至少一个训练目标。");
         document.querySelector<HTMLButtonElement>("#assessment-goals button")?.focus();
         return;
       }
-      if (progress.needsConsent) {
+      if (progress.needs_consent) {
         setError("请确认学生已同意照片用于 AI 评估。");
         return;
       }
-      const [missing] = progress.missingViews;
+      const [missing] = progress.missing_views;
       if (missing) {
         setError(missing === "side" && files.side && !side
           ? "上传侧面照片前，请选择所拍侧别。"
@@ -133,9 +149,9 @@ export default function NewAssessmentPage() {
     if (!validation.success) {
       const issue = validation.error.issues[0];
       const names: Partial<Record<keyof AssessmentInput, string>> = {
-        ...intakeMeasurementLabels, waistCm: "腰围", goals: "训练目标",
-        dietNotes: "饮食记录", sleepNotes: "睡眠与作息记录",
-        feedback: "评估备注", expectedAt: "预计复测日期",
+        ...intakeMeasurementLabels, waist_cm: "腰围", goals: "训练目标",
+        diet_notes: "饮食记录", sleep_notes: "睡眠与作息记录",
+        feedback: "评估备注", expected_at: "预计复测日期",
       };
       setError("请检查" + (names[issue.path[0] as keyof AssessmentInput] ?? "录入资料") + "。");
       return;
@@ -178,7 +194,7 @@ export default function NewAssessmentPage() {
 
       if (generate) {
         await send<{ task: AssessmentTask }>(`/api/assessments/${assessmentId}/generate`, "POST", {
-          requestId: crypto.randomUUID(),
+          request_id: crypto.randomUUID(),
         });
       }
 
@@ -202,7 +218,7 @@ export default function NewAssessmentPage() {
       phone={phone}
       onPhoneChange={setPhone}
       backToReport={false}
-      assessment={{ id: "new", kind: "initial", result: null, task: null }}
+      assessment={{ id: "new", analysis_result: null, task: null }}
       data={data}
       photos={[]}
       localPreviews={previews}
@@ -212,13 +228,13 @@ export default function NewAssessmentPage() {
       update={update}
       save={(generate) => void save(generate)}
       upload={handleUpload}
+      onRemoveLocalPhoto={handleRemoveLocalPhoto}
       reset={reset}
       disabled={Boolean(busy)}
       working={false}
       busy={busy}
       error={error}
       notice={notice}
-      reviewInputChanged={false}
     />
   );
 }

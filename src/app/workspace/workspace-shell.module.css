@@ -24,21 +24,6 @@
 
 .mobileHeader, .mobileNavigation { display: none; }
 
-.dialog {
-  width: min(30rem, calc(100% - 2rem));
-  max-height: calc(100dvh - 2rem);
-  margin: auto;
-  padding: 1.5rem;
-  box-shadow: var(--shadow-card);
-  border-radius: var(--radius-md);
-  background: #fff;
-  color: var(--shell-ink);
-}
-.dialog::backdrop { background: #0f172a75; }
-.dialog header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-block-end: 0.75rem; }
-.dialog h2 { font: 600 1.125rem/1.4 var(--stitch-headline-font); }
-.close { display: grid; width: 2.25rem; height: 2.25rem; place-items: center; border-radius: 50%; background: var(--surface-muted); }
-.close:hover { background: var(--secondary-soft); }
 .account { display: grid; gap: 0.75rem; overflow-wrap: anywhere; }
 .account p { color: var(--shell-muted); font-size: 0.8125rem; }
 .account :is(a, button) {

@@ -15,7 +15,7 @@
 | 后台账户 | `better-auth`、`@better-auth/drizzle-adapter` | 管理员和老师的登录、会话及账户开通。学生的分享会话由业务侧独立管理 |
 | 评估任务 | `pg-boss` | PostgreSQL 上的持久化排队和重试。由独立 Worker 消费任务 |
 | 模型、存储与图片处理 | `openai`、`@aws-sdk/client-s3`、`sharp` | Responses API 调用、RustFS 私有桶读写、方向修正、照片校验和预览图生成 |
-| 行动思维导图 | React SVG、浏览器 Canvas | 从当前计划版本渲染 SVG，工作台将同版导图导出为 PNG |
+| 行动思维导图 | React 组件 | 直接从当前计划版本与复测节点在报告内渲染全量细节融合版 `1 + 2×2` 思维导图卡片 |
 | 检查与测试 | `eslint`、`eslint-config-next`、Node.js 内置 `node:test`、`@playwright/test` | 编码检查、照片与模型探针单测、桌面及手机端业务验收 |
 
 组件和依赖按功能切片引入，安装时以 pnpm 锁文件固定实际版本。初评身体数据用带单位的数值卡展示。 [shadcn/ui](https://ui.shadcn.com/docs/installation/next) · [Tailwind CSS](https://tailwindcss.com/docs/installation/framework-guides/nextjs) · [Drizzle](https://orm.drizzle.team/docs/get-started-postgresql) · [Playwright](https://playwright.dev/docs/test-projects)
@@ -30,11 +30,11 @@
 
 ## 整体架构
 
-首版建议用一个 Web 应用服务承载管理后台、老师端、学生端和 API。关系型数据库管理业务记录，RustFS 保存私有照片对象。后端负责调用 OpenAI 并提供评估任务状态，按身份、档案归属和发布范围返回数据。
+首版建议用一个 Web 应用服务承载管理后台、老师端、学生端和 API。关系型数据库管理业务记录，RustFS 保存私有照片对象。后端负责调用 OpenAI 并提供评估任务状态，按身份、档案归属、分享链接及方案发布状态返回数据。
 
 | 组成 | 职责 |
 | --- | --- |
-| Web 页面 | 管理员全局查看、管理后台服务配置。老师录入、复核、在报告内规划周期节数与发布方案、设置分享。学生用访问码查看综合评估、训练建议与周期、饮食计划及睡眠与恢复。页面使用结构化计划渲染行动思维导图和在报告预览导出 PNG。 |
+| Web 页面 | 管理员全局查看、管理后台服务配置。老师录入、复核、在报告内规划周期节数与发布方案、设置分享。学生用访问码查看综合评估、训练建议与周期、饮食计划、睡眠与恢复以及完整内嵌行动思维导图。 |
 | 服务端 | 校验身份、访问范围、表单和业务状态。管理服务配置、上传、评估任务、计划版本、复测发布和留言。 |
 | 数据库 | 保存业务记录、评估输入快照、模型任务状态、计划版本和学生访问授权。用事务提交发布和生成结果。 |
 | RustFS | 本地容器服务，以私有 S3 桶持久化评估照片与必要的预览，通过服务端鉴权后读取。 |
@@ -46,7 +46,7 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 ### LLM 任务队列
 
-初评处理一组三视图，复测处理本次与上次已完成评估的两组三视图。初评、复测和老师主动重新生成使用持久队列。保存表单、持久化周期节数、发布方案和留言按普通页面请求处理，服务连通性探针使用有超时的后台请求。
+初评处理一组三视图，复测处理本次与上次已完成评估的两组三视图。初评、复测和老师主动重新生成使用持久队列。保存表单、持久化周期节数、发布方案和留言按普通页面请求处理，服务连通性探针使用有超时的后台请求。v9 输出更完整，生成请求 `max_output_tokens` 为 16000，`OPENAI_TIMEOUT_MS` 允许 1000–300000 毫秒，默认 180000（队列任务 600 秒过期）。
 
 1. Web 先校验照片、授权和必填项，在一个数据库事务内保存输入快照并入队，立即返回任务编号。重复提交同一操作时返回已有任务。
 2. 独立 Worker 领取任务，读取私有照片、调用模型并校验回复，成功后写入一份可编辑草案。建议先从单 Worker 并发 1 开始，根据队列等待时间、图像内存和模型限额调整。
@@ -56,7 +56,7 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 ## 首版部署拓扑
 
-建议使用单台 Linux 主机和 Docker Compose。Web 与 Worker 来自同一仓库，分别启动，便于独立重启。Next.js Web 镜像采用 standalone 构建，Worker 用 Node.js 运行编译后的 TypeScript 代码。 [Next.js 自托管指南](https://nextjs.org/docs/app/guides/self-hosting)
+建议使用单台 Linux 主机和 Docker Compose。Web 与 Worker 来自同一仓库，分别启动，便于独立重启。Next.js Web 镜像采用 standalone 构建，Worker 与初始化任务在精简生产依赖中通过 `tsx` 直接执行 TypeScript 入口。 [Next.js 自托管指南](https://nextjs.org/docs/app/guides/self-hosting)
 
 | 服务 | 职责 |
 | --- | --- |
@@ -70,23 +70,28 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 ## 数据与版本
 
-| 记录 | 建议保存的内容与关系 |
-| --- | --- |
-| 学生档案 | 录入档案的老师标识、可选联系电话、归档时间、基本资料、目标、可选背景信息、照片用于 AI 评估的授权记录。老师的业务读写权限据此判定。 |
-| 训练阶段 | 所属学生、阶段顺序、关联评估和生效计划。计划可记录预计复测日期，用于工作台提示。 |
-| 评估记录 | 初评或复测、所属学生和阶段、录入资料、照片引用和模型结果。开始复测时保留当时生效的计划版本。老师按记录设置可见的摘要、观察索引、身体亮点、分析详情和照片视角，初评另可发布实际身体数据。 |
-| 照片 | 所属学生、评估记录、正面/背面/侧面、侧别、拍摄日期、文件状态、存储位置和 RustFS 对象键。每次评估关联各自的三视图。 |
-| 计划版本 | 所属学生和阶段、来源评估、目标快照、训练方向、可选四阶段周期、饮食和睡眠建议、可选预计复测日期、状态和发布时间。 |
-| 训练进度 | `training_progress` 以计划版本编号为主键。记录计划总节数、累计已完成节数与更新时间，数据库校验总数 1–120、已完成 0–总数。 |
-| 评估任务 | 任务类型、输入快照、引用的业务记录、状态、重试记录、模型与提示词版本、产出引用。 |
-| 学生访问与留言 | 学生授权的链接标识、访问码哈希、老师选定的有效期、会话与撤销状态。留言关联已授权的计划版本或评估记录，并记录作者角色。 |
-| 后台服务配置 | 管理员保存的模型、请求参数、RustFS 存储位置、配置修订和变更时间。手动填写的凭据加密存储，环境变量提供缺省配置。 |
+| 记录 | PostgreSQL 表 | 数据与关联 |
+| --- | --- | --- |
+| 员工认证 | `staff_user`、`staff_account`、`staff_session`、`staff_verification` | 分别保存账号身份、认证凭据、登录会话及认证框架的验证记录。`ban_expires_at` 保存封禁到期时间，`password_hash` 保存密码哈希，`impersonator_id` 保存代登录的发起者。Better Auth 通过 Drizzle 映射读取。 |
+| 学生档案 | `student` | 保存姓名、可选电话和归档时间。`owner_id` 记录当前负责老师，移交档案时更新。身体资料、目标及照片分析授权随对应评估保存。 |
+| 评估记录 | `assessment` | 每名学生一份初评，每阶段至多一份复测。`input_data` 保存录入资料，`analysis_result` 保存模型结果。复测用 `source_plan_id` 记录发起时的生效版本，`latest_task_id` 指向当前评估任务。 |
+| 评估照片 | `assessment_photo`、`storage_location` | 照片通过 `assessment_id` 归属评估，保存视角、侧别、上传时间、像素尺寸（`width_px`、`height_px`）和对象键。`storage_location_id` 引用历史存储位置，`encrypted_config` 保存该位置的加密配置。换桶后仍可按原位置读取。 |
+| 评估任务 | `assessment_task` | 每次任务保存所属评估、请求编号、输入与照片快照（`input_snapshot`）、运行状态、错误消息（`error_message`）和模型标识（`model_id`）。`assessment_id` 与 `request_id` 共同保证同一次请求的幂等性。pg-boss 在独立的 `pgboss` schema 保存队列投递和重试状态。 |
+| 训练计划与阶段 | `training_plan` | 每行是一版计划，关联所属学生及来源评估。阶段由评估和计划的 `stage` 表达。内容保存训练方向、周期和预计复测日期等资料，`revision` 用于草案并发编辑校验。 |
+| 训练进度 | `training_progress` | 以 `plan_id` 为主键，保存该版本的计划总节数（`total_sessions`）、累计完成节数（`completed_sessions`）与更新时间。数据库校验总节数 1–120、完成节数 0–总节数。 |
+| 学生共享 | `student_share`、`student_share_session`、`student_share_attempt` | 分别保存每份档案的分享授权、各浏览器会话及访问码尝试计数。`access_code_hash` 保存访问码哈希，尝试计数 `attempt_count` 按 `share_id` 保存。授权版本与到期时间用于判定会话有效性。 |
+| 留言 | `record_comment` | 关联学生档案，按 `target_type` 与 `target_id` 标记对应的评估或计划版本，`author_role` 记录作者角色。服务端校验留言目标的归属和可见性。 |
+| 后台服务配置 | `service_setting` | 管理员按配置项保存覆盖值与更新时间。手动凭据加密存储，未覆盖的配置取环境变量。 |
 
-模型生成的阶段训练方向、周期阶段、饮食、作息与预计复测日期以版本化草案保存在 `plans` 中。报告内点击「生成规划方案」直接调用 `PATCH /api/students/{id}/progress` 持久化总节数（支持仅提交 `total` 并由服务端保留并钳制现有已完成节数），点击「重新规划方案」可将界面切换为待确认节数态再次修改后保存；草案状态下点击「确认发布方案」调用 `POST /api/plans/{id}/publish`（可附带 `totalSessions` 与 `publication`），在同一数据库事务内原子完成方案发布、可选的评估摘要发布授权以及 `training_progress` 写入或更新，从而将目录状态自动转为「训练进行中」。`PlanContent.schedule` 字段在 Zod 契约中仅作可选保留，以便向后兼容读取历史记录；逐节排课生成入口已停用。对应 REQ-02、REQ-03、REQ-04、REQ-05。
+`assessment.source_plan_id`、`assessment.latest_task_id` 和 `record_comment.target_id` 是应用层引用，目前未声明数据库外键。结构变更以 `src/server/schema.ts` 为准，同步提交 `drizzle` 中的迁移 SQL、日志和相应结构快照。数据库命名遵循 [项目工作约定](../AGENTS.md#实现要点)。
+
+`drizzle/0000_initial.sql` 是空库部署的建表基线，直接创建当前物理列。先准备全新的 PostgreSQL 数据库，再运行 `pnpm db:setup` 初始化表和队列。数据库、业务类型、API、持久化 JSON、队列载荷以及模型业务内容共用 `snake_case` 字段。Better Auth 和外部 SDK 使用其约定的字段。对应 REQ-01 至 REQ-06。
+
+模型生成的阶段训练方向、建议课次区间、饮食、作息与预计复测日期以版本化草案保存在 `training_plan` 中。建档老师可在报告内「编辑草案」抽屉调用 `PATCH /api/plans/{id}`（携带 `revision` 与 `planSchema` 校验内容）保存修改，也可对已发布方案调用 `POST /api/plans/{id}/revise` 生成新的修订草案继续编辑。报告内选定 12–120 节并点击「生成规划方案」时调用 `POST /api/plans/{id}/cycle`（携带 `revision`、`total_sessions` 及可选 `weekly_lessons`），后端调用 OpenAI Structured Outputs（`yoga_cycle_plan_v1`）结合评估结论、训练方向与指定总节数生成 4 个阶段定制内容与精确分阶段课次（4 阶段课次之和等于 `total_sessions`）及复测节点，随后在事务内递增 `revision` 更新草案并原子写入 `training_progress`（保留并钳制现有已完成节数）；草案状态下点击「确认发布方案」调用 `POST /api/plans/{id}/publish`（可附带 `total_sessions`），在同一数据库事务内原子完成方案发布及 `training_progress` 写入或更新，从而将目录状态自动转为「训练进行中」，并同步对有效分享链接开放该版方案关联的完整评估报告。`PlanContent.schedule` 字段在 Zod 契约中仅作可选保留，以便向后兼容读取历史记录；逐节排课生成入口已停用。对应 REQ-02、REQ-03、REQ-04、REQ-05。
 
 评估和计划按已保存版本读取。性别、分析详情和计划周期是当前记录的可选 JSON 字段。报告按实际记录提示饮食或睡眠缺项，初评 BMI 在成年且有有效身高与体重时由服务端计算。对应 REQ-01、REQ-02、REQ-06。
 
-`PlanContent.cycle` 保存建议区间的两个整数端点（12–120 节）、每周参考节数（1–7 节）和四个阶段。每阶段保存标题、做法、目标与可空节点。合法值随计划整体保存和发布。服务端为有权读取且含周期的计划批量读取进度总数，在 12–120 节内时用来计算桌面和手机的默认时间线；其他情况用建议上限。模型的推荐区间单独展示。老师在桌面及手机报告预览选定节数并保存后，页面基于已保存的总节数刷新时间线与阶段分配。
+`PlanContent.cycle_recommendation` 保存评估给出的建议课次区间（12–120 节）与每周参考节数；老师选定总节数并生成详细周期后，`PlanContent.cycle` 保存建议区间、每周参考节数和四个阶段（包含每阶段 AI 分配的 `lessons` 课次数、标题、做法、目标、里程碑及每周/每日行动）。服务端与浏览器共用 `trainingCycleTimeline`：当四阶段均提供正整数 `lessons` 且总和等于目标总节数时直接使用 AI 分配的课次计算甘特图起点与宽度，历史旧记录无逐阶段 `lessons` 时按比例回退兼容。
 
 ## 权限、共享和服务配置
 
@@ -94,9 +99,9 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 管理员和老师使用 Better Auth 密码认证。通过部署过程初始化首位管理员，由管理员通过 `/api/teachers` 管理老师账号（支持新增、编辑姓名/邮箱/登录别名、重置密码、停用/启用以及无关联学生档案时的物理删除），并在接口校验管理员权限。被停用的老师在 `readStaff` 校验及登录时均被拒绝，停用时立即清除其现有 `staff_session`。学生继续使用独立的分享链接和访问码会话。业务权限在服务端根据角色、档案归属和发布记录判断。 [Better Auth Next.js 集成](https://better-auth.com/docs/integrations/next) · [Better Auth Drizzle 适配器](https://better-auth.com/docs/adapters/drizzle) · [账户管理](https://better-auth.com/docs/plugins/admin)
 
-工作台登录可通过 `GET /api/login-studio` 读取 `YOGA_STUDIO_NAME` 配置的显示名，默认「禅逸瑜伽」。`POST /api/auth/sign-in/staff` 接收 `identifier`、`password` 和 `rememberMe`，将帐号解析为认证邮箱后交给 Better Auth 原有的邮箱密码处理器。来源校验、限流及会话 Cookie 规则由 Better Auth 执行。邮箱认证入口继续用于邮箱登录和自动化。
+工作台登录可通过 `GET /api/login-studio` 读取 `YOGA_STUDIO_NAME` 配置的显示名，默认「禅逸瑜伽」。`POST /api/auth/sign-in/staff` 接收 `identifier`、`password` 和 `remember_me`，将帐号解析为认证邮箱后交给 Better Auth 原有的邮箱密码处理器。来源校验、限流及会话 Cookie 规则由 Better Auth 执行。邮箱认证入口继续用于邮箱登录和自动化。
 
-`POST /api/teachers` 可接受唯一的 `loginAlias`。手机号统一规范，员工编号按小写保存。`GET /api/teachers` 额外返回每个老师的 `banned` 状态、`studentCount` 及 `createdAt`；`PATCH /api/teachers/{id}` 支持编辑姓名、邮箱、登录别名、重置密码与停用/启用；`DELETE /api/teachers/{id}` 仅在 `studentCount === 0` 时允许物理删除，否则返回 `409` 提示改用停用账号。`GET /api/admin/overview` 聚合全馆学生统计、老师带教分布、最近评估动态及 OpenAI / RustFS 服务配置状态供管理员总览页使用。部署初始化通过 `0002_staff_login_alias.sql` 添加可空字段。
+`POST /api/teachers` 可接受唯一的 `login_alias`，数据库以可空的 `staff_user.login_alias` 保存。手机号统一规范，员工编号按小写保存。`GET /api/teachers` 额外返回每个老师的 `banned` 状态、`student_count` 及 `created_at`；`PATCH /api/teachers/{id}` 支持编辑姓名、邮箱、登录别名、重置密码与停用/启用；`POST /api/teachers/{id}/transfer` 接受 `target_teacher_id`（目标老师须未停用且不同于原老师），在事务内将原老师名下全部学生档案移交至目标老师并返回 `{ transferred_count }`；`DELETE /api/teachers/{id}` 仅在 `student_count === 0` 时允许物理删除，否则返回 `409` 提示改用停用账号或先移交档案。`GET /api/admin/overview` 聚合全馆学生统计、老师带教分布、最近评估动态及 OpenAI / RustFS 服务配置状态供管理员总览页使用。
 
 | 角色 | 服务端授权规则 |
 | --- | --- |
@@ -106,30 +111,27 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 #### 档案目录与进度
 
-`GET /api/students` 返回按角色筛选的 `StudentDirectoryEntry`（含 `commentCount` 统计各学生的反馈留言总条数）。后端批量获取有权查看的初评身体资料、最新完成的评估、前 3 个观察标题、有效计划、进度和留言数。完整电话保留在档案存储，列表只发 `phoneDisplay` 和 `phoneLast4` 给有权限的工作人员。报告接口与建档响应使用各自的字段投影。
+`GET /api/students` 返回按角色筛选的 `StudentDirectoryEntry`（含 `comment_count` 统计各学生的反馈留言总条数）。后端批量获取有权查看的初评身体资料、最新完成的评估、前 3 个观察标题、有效计划、进度和留言数。完整电话保留在档案存储，列表只发 `phone_display` 和 `phone_last4` 给有权限的工作人员。报告接口与建档响应使用各自的字段投影。
 
-`POST /api/students` 接受可选的 `phone`。`PATCH /api/students/{id}/progress` 接受 `planId`、`total` 与可选的 `completed`（缺省时保留当前已完成节数并钳制至不超过 `total`）。`PATCH /api/students/{id}/archive` 接受 `archived`。教师写入按档案归属校验，进度与归档在学生行锁下提交，相同值的重复提交保持状态一致。服务端优先选择最新阶段内有依据的草案或已发布计划；同阶段以已发布版本优先。提交时计划版本已变化则返回 409。归档状态优先显示，其余状态由完成评估、当前计划、未完成复测、上海日期与累计节数推导。
+`POST /api/students` 接受可选的 `phone`。`PATCH /api/students/{id}` 支持建档老师修改学生姓名与联系电话（至少提供一项）。`PATCH /api/students/{id}/progress` 接受 `plan_id`、`total_sessions` 与可选的 `completed_sessions`（缺省时保留当前已完成节数并钳制至总节数）。`PATCH /api/students/{id}/archive` 接受 `archived`。教师写入按档案归属校验，进度与归档在学生行锁下提交，相同值的重复提交保持状态一致。服务端优先选择最新阶段内有依据的草案或已发布计划；同阶段以已发布版本优先。提交时计划版本已变化则返回 409。归档状态优先显示，其余状态由完成评估、当前计划、未完成复测、上海日期与累计节数推导。
 
-部署通过标准数据库初始化命令应用 `0001_student_directory.sql`，向 `student` 添加可空联系电话和归档时间，并创建按计划版本关联的 `training_progress` 表。现有档案原样保留。
+专属链接使用随机且不可枚举的标识，访问码保存为哈希，验证入口限制尝试频率。老师可设置共享长期有效或指定到期时间，服务端保存统一的到期时刻；已开通分享后可通过 `PATCH /api/students/{id}/share` 单独调整有效期（截断超出新到期时刻的已存会话 `expires_at`）而不重置访问码或中断未过期会话。记住设备的 Cookie 关联服务端会话。每次请求报告、照片或留言时，检查当前授权的有效期、撤销状态、会话、学生归属及对应评估是否关联已发布方案。授权到期、撤销链接或重设访问码后，旧会话随之失效。受保护的照片响应由应用按当前权限交付并禁用缓存。
 
-专属链接使用随机且不可枚举的标识，访问码保存为哈希，验证入口限制尝试频率。老师可设置共享长期有效或指定到期时间，服务端保存统一的到期时刻。记住设备的 Cookie 关联服务端会话。每次请求报告、照片或留言时，检查当前授权的有效期、撤销状态、会话、学生归属和目标记录发布范围。授权到期、撤销链接或重设访问码后，旧会话随之失效。受保护的照片响应由应用按当前权限交付并禁用缓存。
-
-- **独立发布。** `PATCH /api/assessments/{id}/publication` 更新初评或复测的可见范围。服务端校验记录归属、评估结果存在和观察索引有效。清空全部选择即撤回这份评估的学生授权，照片和历史业务记录保留。
-- **随计划发布摘要与周期节数。** `POST /api/plans/{id}/publish` 可携带未发布关联评估的摘要授权及 `totalSessions`（1–120）。服务端在同一事务中原子发布计划版本、更新或初始化 `training_progress`，并在评估尚无发布范围时保存摘要授权；评估已有发布范围时保留原范围。
-- **学生报告投影。** 服务端使用当前分享会话返回该学生已发布计划和受授权的评估字段。身高、体重、腰围、年龄、已录入的性别及成人 BMI 使用身体数据的发布范围（初评为录入值；复测仅在录入 `reviewWeightKg` / `reviewWaistCm` 时可发布，身高、年龄、性别沿用档案），本次与上一份可见记录都公开身体数据时附带 `metricsComparison`（上次体重、腰围、BMI 及记录类型和日期），评估分析详情使用单独的 `details` 授权。每张照片仍按具体评估和视角独立鉴权。留言仅来自当前学生有权读取的记录。
-- **工作台报告预览。** `/workspace/students/{id}/preview`（及 `/report`）请求 `GET /api/students/{id}/report-preview`。接口使用工作台会话和档案读取权限，可读管理员全馆档案或老师自有档案的现存评估、草案、照片以及关联留言（`comments`）。预览复用学生报告的数据契约和组件，管理员保持严格只读，建档老师可进行周期规划、方案发布、分享与可见范围管理以及回复学生反馈。分享授权与学生会话独立管理。
+- **发布方案与报告开放。** `POST /api/plans/{id}/publish` 可携带 `total_sessions`（1–120）。服务端在同一事务中原子发布计划版本并更新或初始化 `training_progress`；只要评估记录已完成分析且至少存在一版已发布方案，该次评估的完整报告与最新三视角照片即随分享链接对会员可见，不再单独配置分字段发布范围（已移除 `PATCH /api/assessments/{id}/publication`、`assessment.publication` 列与 `/workspace/students/{id}/publication/{assessment_id}` 路由）。
+- **学生报告投影。** 服务端使用当前分享会话返回该学生已发布计划以及关联已发布方案的完整评估记录（含身体指标、摘要、全部观察、亮点、体态指标、照片标注、分析详情与三视角最新照片；绝不向学生端返回 `review_notes` 或原始内部资料）。上次与本次可见记录都含有效身体数据时附带 `metrics_comparison`（上次体重、腰围、BMI 及记录类型和日期）。每张照片按具体评估是否已完成且关联已发布方案鉴权，仅放行各视角最新一张。留言仅来自学生有权读取的已发布计划或对应评估记录。
+- **工作台报告预览。** `/workspace/students/{id}/preview` 请求 `GET /api/students/{id}/report-preview`。接口使用工作台会话和档案读取权限，可读管理员全馆档案或老师自有档案的现存评估、草案、照片以及关联留言（`comments`）。预览复用学生报告的数据契约和组件，管理员保持严格只读，建档老师可进行节数选定与 AI 周期规划、方案发布、分享管理以及回复学生反馈。分享授权与学生会话独立管理。
 
 #### 报告数据结构 v2
 
-学生与预览客户端分别从 `GET /api/share/{token}` 和 `GET /api/students/{id}/report-preview` 读取 `version: 2` 的 `ShareView`。服务端按授权给每条可见评估投影 `metrics`、`summary`、`findings`、`highlights`、`photos`、`photoComparisons` 和 `analysis`。摘要正文与其余分析内容分别沿用摘要和分析详情授权。身体指标由录入值统一计算，评估时间与照片时间使用 ISO 格式。
+学生与预览客户端分别从 `GET /api/share/{token}` 和 `GET /api/students/{id}/report-preview` 读取 `version: 2` 的 `ShareView`。服务端按权限为可见评估投影 `metrics`、`summary`、`findings`、`highlights`、`photos`、`photo_comparisons` 和 `analysis`；工作台预览在记录存在待老师复核提醒时额外返回 `review_notes`（学生分享接口绝不返回）。身体指标由录入值统一计算，评估时间与照片时间使用 ISO 格式。
 
 服务端批量读取可见评估的照片元数据，为每个视角选出当前照片。先用完整评估历史定位上一次已完成的记录，再按读权限配对已获准读取的同视角照片。侧面配对要求双方注明同一侧。仅在上次记录获准读取时返回其引用，配对限该条记录。照片二进制继续通过应用的照片接口鉴权交付。
 
-`ReportPlan` 只下发版本元数据、训练目标与方向、方案思路、预计复测、饮食、恢复、已保存的周期、已保存总节数 `plannedSessions`（`number | null`，用于区分尚未保存总节数的新草案与已生成详细规划的方案）和历史排课引用。有周期时服务端计算默认时间线和各阶段的课次范围，浏览器选定节数时复用同一个计算逻辑。
+`ReportPlan` 只下发版本元数据、训练目标与方向、方案思路、预计复测、饮食、恢复、建议课次区间 `cycle_recommendation`、已生成的周期 `cycle`、已保存总节数 `total_sessions`（`number | null`，用于区分尚未生成详细周期的新草案与已生成详细规划的方案），以及统一计算的 `retest_nodes` 和 `action_map`（已移除废弃的 `schedule` 字段）。有周期时服务端与浏览器共用同一个时间线计算逻辑。
 
 ### 配置加载与可用性测试
 
-配置接口只对管理员开放。OpenAI 配置包含接口地址、模型标识、API 密钥和请求超时。RustFS 配置包含连接地址、存储桶和访问凭据。部署时可用环境变量为两项服务提供初始值，后台保存的手动值优先。管理员清除某项手动覆盖后，该项重新从环境变量加载。页面显示生效值的来源和凭据配置状态。
+配置接口只对管理员开放。OpenAI 配置包含接口地址、模型标识、API 密钥和请求超时。RustFS 配置包含连接地址、存储桶和访问凭据。配置接口与数据库使用小写字段，例如 `openai_model` 和 `rustfs_bucket`。部署通过 `OPENAI_MODEL` 和 `RUSTFS_BUCKET` 等环境变量提供初始值，后台保存的手动值优先。管理员清除某项手动覆盖后，该项重新从环境变量加载。页面显示生效值的来源和凭据配置状态。
 
 建议应用使用 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL` 和 `OPENAI_TIMEOUT_MS` 作为模型配置的环境变量，使用 `RUSTFS_ENDPOINT`、`RUSTFS_BUCKET`、`RUSTFS_ACCESS_KEY_ID` 和 `RUSTFS_SECRET_ACCESS_KEY` 提供对象存储配置。OpenAI 的默认接口地址为 `https://api.openai.com/v1`。这些变量由 Web 和 Worker 读取，RustFS 容器独立使用自身的启动参数。
 
@@ -144,7 +146,7 @@ Web 和 Worker 从同一配置记录加载生效值。每次任务记录实际�
 
 ## RustFS 照片存储
 
-- 使用本地 RustFS 容器的 S3 接口存放照片，持久化存储卷与容器分开配置，使替换容器后对象仍可读取。应用使用私有桶及受限服务凭据，根据档案归属、分享有效期和发布范围授权照片读取。 [RustFS Docker 容器文档](https://docs.rustfs.com/en/installation/container/docker)
+- 使用本地 RustFS 容器的 S3 接口存放照片，持久化存储卷与容器分开配置，使替换容器后对象仍可读取。应用使用私有桶及受限服务凭据，根据档案归属、分享有效期及评估对应方案是否已发布授权照片读取。 [RustFS Docker 容器文档](https://docs.rustfs.com/en/installation/container/docker)
 - 后端通过 `@aws-sdk/client-s3` 连接 RustFS 内网地址，为每次评估上传写入独立对象键。用 `sharp` 校验解码和像素范围，修正方向并移除非业务必需的元数据。照片与低体积预览使用独立对象引用，数据库保存对象键和业务引用。前端通过应用鉴权接口读取照片，评估任务从私有桶读取需要的图片字节。首版验证 JPEG、PNG 和 WebP，HEIC 取决于部署镜像里的解码能力，列入实现前的手机上传样例验证。 [AWS SDK JavaScript v3](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/welcome.html) · [sharp 输入格式](https://sharp.pixelplumbing.com/api-constructor/)
 - 正式评估照片永久保留。新照片分别创建对象，历史照片沿用原有对象和存储位置引用。管理员更新存储位置时，该位置用于后续上传，历史读取仍按已保存的位置解析。
 
@@ -180,12 +182,12 @@ Worker 用官方 `openai` SDK 的 `client.responses.create` 调用 `POST /v1/res
 
 ### 输出与人工复核
 
-模型返回结构化内容，服务端逐项校验字段、枚举、记录引用及基本范围后生成草案。
+模型返回 `analysis_result` 和 `plan` 等结构化内容。服务端逐项校验字段、枚举、记录引用及基本范围后生成草案。
 
 | 输出 | 主要字段 |
 | --- | --- |
-| 评估结果 | 摘要、最多四项具体观察、2–3 项积极身体亮点和待老师复核说明。观察包含短标题、所见事实、来源、依据、照片视角、可比性、非诊断性的日常影响，以及程度 `severity`（`mild` / `moderate` / `marked`，证据不足或待核对为 `null`）。提示词版本 `yoga-evaluation-v8` 的 `details` 在照片与体态指标齐全时生成整体体态等级 `grade`（A–D）、状态、优先方向、日常影响、有条件的定性改善展望，以及分别带 `text` 与 `evidence` 的链路、习惯/肌力诱因和未改善的潜在负荷风险。复测同时保留对比的记录引用。v8 之前保存的结果没有 `grade` 和 `severity`，按原记录读取，报告不显示对应标签。 |
-| 阶段计划草案 | 阶段目标、2–4 条描述性训练建议及可选预计复测日期。建议通过 `title`、`target` 和 `guidance` 记录方向、希望改善的问题或目标和练习说明。资料支持循序渐进安排时模型稳定生成 `cycle`（12–120 节建议区间、每周节数及四阶段），仅在存在严重禁忌或待核停训情形下返回空值。饮食包含依据、餐次搭配、替换建议和训练日提示。作息与恢复包含依据、行为步骤及阶段末回顾。 |
+| 评估结果 | 摘要、最多六项按训练优先级排序的具体观察、3–4 项积极身体亮点和待老师复核说明。观察包含短标题、所见事实、来源、依据、照片视角、可比性、非诊断性的日常影响，以及程度 `severity`（`mild` / `moderate` / `marked`，证据不足或待核对为 `null`）。提示词版本 `yoga-evaluation-v8` 的 `details` 在照片与体态指标齐全时生成整体体态等级 `grade`（A–D）、状态、优先方向、日常影响、有条件的定性改善展望，以及分别带 `text` 与 `evidence` 的链路、习惯/肌力诱因和未改善的潜在负荷风险。复测同时保留对比的记录引用。v8 之前保存的结果没有 `grade` 和 `severity`，按原记录读取，报告不显示对应标签。提示词版本 `yoga-evaluation-v9` 增加：观察的 `measure`/`reference`；`posture_metrics`（`label`、`value`、`unit`、`normal_min`、`normal_max`、`view`、`note`、`target`，照片二维估算，不重复 BMI/体重/腰围）；`photo_marks`（每视角 `caption`、`line` 与 0–4 个相对原图百分比的 `points`）；`details.risk_advice` 与 `details.priorities`。复测快照带上次的 `posture_metrics`（`previous_metrics`）以沿用指标名，报告按 `label` 生成 `posture_comparison`。体态指标与照片标注随评估发布，照片标注只随已发布视角下发。`yoga-evaluation-v10` 将评估照片输入分辨率提升为 `detail: "high"`，引入三视角从头到足全段与体成分/档案交叉核查框架，放宽至最多 6 项核心观察与 4 项亮点，并沿用 `yoga_evaluation_v9` 结构化输出格式。v9 之前的记录缺这些字段，报告回退到原有展示。 |
+| 阶段计划草案 | 阶段目标、2–4 条描述性训练建议及可选预计复测日期。建议通过 `title`、`target` 和 `guidance` 记录方向、希望改善的问题或目标和练习说明。资料支持循序渐进安排时模型稳定生成 `cycle`（12–120 节建议区间、每周节数及四阶段），仅在存在严重禁忌或待核停训情形下返回空值。饮食包含依据、餐次搭配、替换建议和训练日提示。作息与恢复包含依据、行为步骤及阶段末回顾。v9 起饮食另含 `daily_kcal`、`macros`（3 项合计 100%）、`hydration`、`weight_goal`，作息另含 `sleep_hours`、`positions`、`routine`，周期阶段另含 `weekly_action`、`daily_action`，计划另含 `focus` 与 `retests`（`lesson` 以建议上限计，报告按已保存总节数等比换算课次与周次）。 |
 | 待老师处理 | 低可比性、拍摄遮挡、训练限制冲突、新发或加重的不适等需要复核的事实或提示。 |
 
 照片观察以照片中可见的体态现象为依据，比较条件有差异时标明无法可靠比较的视角。链路、诱因与风险项目基于可见照片、实测数据及档案背景给出非诊断性体态力学与习惯分析，有已录入专业评估建议时优先引用并遵循；缺证据时返回空项，避免临床诊断或疾病预测。改善说明使用有条件的定性表述，照片参考线用于取景参考。缺少饮食与睡眠记录时，建议可按一般习惯提供，依据写明记录缺项。可发布的计划与生活建议避免复述评估私密信息。康复理疗方案以老师录入的专业建议和限制为前提，新发或加重不适交给老师确认。对应 REQ-02、REQ-06。
@@ -197,17 +199,17 @@ Worker 用官方 `openai` SDK 的 `client.responses.create` 调用 `POST /v1/res
 - 模型任务结果与生成草案在同一事务中落库，每个任务最多产生一份有效草案。任务日志记录状态、模型、耗时和失败类别，身体信息、照片内容和凭据留在受控存储。
 - 老师保存或发布时带上当前草案修订标识。服务端检查并发改动，发生编辑冲突时提示老师重新核对。发布时原子保存已发布快照与当前版本指向。收到对同一草案修订的重复发布请求时，返回已发布的版本。新草案生成失败时，学生继续查看原先已经发布的内容。
 
-## 行动思维导图渲染与下载
+## 行动思维导图融合渲染
 
-当前计划版本与复测节点计算函数同时为页面卡片和导图提供同源数据。内嵌卡片展示左紫蓝主节点 + 右 2×2 四色左边框摘要卡；「查看大图」弹层与 PNG 导出使用 React 渲染的同款现代靛蓝 `1 + 2×2`（窄屏竖排）SVG 完整详图，支持独立缩放和滚动；老师端将同版宽版 SVG 序列化后绘制到浏览器 Canvas 导出实色背景 PNG。对应 REQ-05。
+当前计划版本与复测节点计算函数由服务端报告投影（`loadReportView`）在后端统一计算并在每条 `ReportPlan` 上直接下发 `retest_nodes` 与融合版四维 `action_map`（`goals_text` + 4 个分支及其完整 `entries`），同时服务于 `/api/students/{id}/report-preview` 与 `/api/share/{token}`。报告页横向「照片复测计划」与全宽「行动思维导图」直接消费后端同源结构渲染现代靛蓝 `1 + 2×2`（窄屏竖排）完整明细卡片，并从报告视图合同中移除废弃的 `schedule` 字段，不再提供额外弹层或 PNG 导出。对应 REQ-05。
 
 ## 交付顺序与验证
 
 1. **建档和初评。** 打通管理员服务配置、环境变量回退、两项服务的连通性与可用性测试、老师档案范围、RustFS 私有上传及评估。用测试图片和固定模型回复验证必填校验、Responses API 传参、结构校验、重复提交和老师用原快照重试。
-2. **计划及学生查看。** 核对建议编辑、选择性发布、历史版本、思维导图、PNG、访问码和留言。覆盖草案隔离、工作台真实记录预览、越权访问、分享失效和重复发布请求。
-3. **复测及下一阶段。** 从同一名学生的初评走完两次复测和下一阶段建议发布。验证每次引用锁定到当时生效的计划，只发送本次与上次完成评估的三视图。核对同视角配对、不充分证据提示、选择性发布和历史照片回看。
+2. **计划及学生查看。** 核对建议编辑、方案修订、周期保存、确认发布、内嵌融合版行动思维导图、访问码和留言。覆盖草案隔离、工作台真实记录预览与管理员只读、越权访问、分享失效和重复发布请求。
+3. **复测及下一阶段。** 从同一名学生的初评走完两次复测和下一阶段建议发布。验证每次引用锁定到当时生效的计划，只发送本次与上次完成评估的三视图。核对同视角配对、不充分证据提示、方案关联开放范围和历史照片回看。
 
-Node.js 内置测试覆盖照片格式、方向处理和模型探针契约。Playwright 使用合成模型服务，覆盖真实 RustFS、评估队列、权限、发布版本和分享生命周期。在 1,280 px 与 390 px 对照设计稿，并在 1,440 px、768 px 与 320 px 检查自适应布局。实体手机验收关注系统照片选择、导图缩放、PNG 导出和实际分享浏览器。 [验收文档](acceptance.md)
+Node.js 内置测试覆盖照片格式、方向处理和模型探针契约。Playwright 使用合成模型服务，覆盖真实 RustFS、评估队列、权限、发布版本和分享生命周期。在 1,280 px 与 390 px 对照设计稿，并在 1,440 px、768 px 与 320 px 检查自适应布局。实体手机验收关注系统照片选择、导图排版与实际分享浏览器。 [验收文档](acceptance.md)
 
 ## 实施时核对
 

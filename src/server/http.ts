@@ -39,10 +39,24 @@ export async function parseJson<T extends z.ZodType>(request: Request, schema: T
 }
 
 export function verifyOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-  if (!origin) return;
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site") fail(403, "此来源无法执行当前操作");
   const expected = new URL(process.env.APP_URL || request.url).origin;
-  if (origin !== expected) fail(403, "此来源无法执行当前操作");
+  const origin = request.headers.get("origin");
+  if (origin) {
+    if (origin !== expected) fail(403, "此来源无法执行当前操作");
+    return;
+  }
+  const referer = request.headers.get("referer");
+  if (referer) {
+    let refererOrigin: string;
+    try {
+      refererOrigin = new URL(referer).origin;
+    } catch {
+      fail(403, "此来源无法执行当前操作");
+    }
+    if (refererOrigin !== expected) fail(403, "此来源无法执行当前操作");
+  }
 }
 
 export function idFrom(value: string) {

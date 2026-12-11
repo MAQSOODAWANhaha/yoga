@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cycleLessonBounds } from "./training-cycle";
+export { cycleLessonBounds };
 import { assessmentMeasurementBounds as bounds } from "./assessment-metrics";
 
 export const photoViews = ["front", "back", "side"] as const;
@@ -21,23 +22,23 @@ const goalsSchema = z.array(z.string().trim().min(1).max(100)).max(12);
 export const assessmentInputSchema = z.object({
   age: z.number().int().min(bounds.age.min).max(bounds.age.max).nullable(),
   gender: z.enum(["female", "male"]).nullable().optional(),
-  heightCm: z.number().min(bounds.heightCm.min).max(bounds.heightCm.max).nullable(),
-  weightKg: z.number().min(bounds.weightKg.min).max(bounds.weightKg.max).nullable(),
-  waistCm: z.number().min(bounds.waistCm.min).max(bounds.waistCm.max).nullable().optional(),
+  height_cm: z.number().min(bounds.height_cm.min).max(bounds.height_cm.max).nullable(),
+  weight_kg: z.number().min(bounds.weight_kg.min).max(bounds.weight_kg.max).nullable(),
+  waist_cm: z.number().min(bounds.waist_cm.min).max(bounds.waist_cm.max).nullable().optional(),
   /** 阶段复测时本次重新测量的体重与腰围（可选）；与沿用的档案身体信息分开保存，便于对比上次记录 */
-  reviewWeightKg: z.number().min(bounds.weightKg.min).max(bounds.weightKg.max).nullable().optional(),
-  reviewWaistCm: z.number().min(bounds.waistCm.min).max(bounds.waistCm.max).nullable().optional(),
+  review_weight_kg: z.number().min(bounds.weight_kg.min).max(bounds.weight_kg.max).nullable().optional(),
+  review_waist_cm: z.number().min(bounds.waist_cm.min).max(bounds.waist_cm.max).nullable().optional(),
   goals: goalsSchema,
   experience: optionalText,
   discomfort: optionalText,
   history: optionalText,
-  professionalAdvice: optionalText,
+  professional_advice: optionalText,
   restrictions: optionalText,
   precautions: optionalText,
-  dietNotes: optionalText.optional(),
-  sleepNotes: optionalText.optional(),
+  diet_notes: optionalText.optional(),
+  sleep_notes: optionalText.optional(),
   consent: z.boolean(),
-  expectedAt: z.iso.date().nullable(),
+  expected_at: z.iso.date().nullable(),
   feedback: optionalText,
 });
 
@@ -46,35 +47,52 @@ export type AssessmentInput = z.infer<typeof assessmentInputSchema>;
 export const blankAssessment: AssessmentInput = {
   age: null,
   gender: null,
-  heightCm: null,
-  weightKg: null,
-  waistCm: null,
+  height_cm: null,
+  weight_kg: null,
+  waist_cm: null,
   goals: [],
   experience: "",
   discomfort: "",
   history: "",
-  professionalAdvice: "",
+  professional_advice: "",
   restrictions: "",
   precautions: "",
-  dietNotes: "",
-  sleepNotes: "",
+  diet_notes: "",
+  sleep_notes: "",
   consent: false,
-  expectedAt: null,
+  expected_at: null,
   feedback: "",
 };
 
 const nutritionSchema = z.object({
   basis: z.string().trim().max(600),
+  /** v9：每日参考热量（千卡），未成年人或资料不足时缺省 */
+  daily_kcal: z.number().int().min(800).max(4000).nullable().optional(),
+  /** v9：三大营养素供能占比（蛋白、碳水、脂肪） */
+  macros: z.array(z.object({
+    label: z.string().trim().min(1).max(20),
+    percent: z.number().int().min(5).max(80),
+    note: z.string().trim().max(60),
+  })).max(3).optional(),
+  hydration: z.string().trim().max(120).optional(),
+  weight_goal: z.string().trim().max(60).nullable().optional(),
   meals: z.array(z.object({
     label: z.string().trim().min(1).max(60),
     suggestion: z.string().trim().min(1).max(600),
     alternative: z.string().trim().max(400),
   })).min(1).max(8),
-  trainingDay: z.string().trim().max(600),
+  training_day: z.string().trim().max(600),
 });
 
 const recoverySchema = z.object({
   basis: z.string().trim().max(600),
+  /** v9：建议睡眠时长、推荐睡姿与睡前放松 */
+  sleep_hours: z.string().trim().max(40).optional(),
+  positions: z.array(z.object({
+    title: z.string().trim().min(1).max(40),
+    text: z.string().trim().min(1).max(200),
+  })).max(3).optional(),
+  routine: z.string().trim().max(200).optional(),
   steps: z.array(z.object({
     label: z.string().trim().min(1).max(60),
     action: z.string().trim().min(1).max(600),
@@ -93,43 +111,58 @@ const scheduleLessonSchema = z.object({
   })).min(1).max(30),
 });
 
-export type ScheduleLesson = z.infer<typeof scheduleLessonSchema>;
-export const scheduleSchema = z.array(scheduleLessonSchema).min(1).max(24);
-export const scheduleRequestSchema = z.object({
-  revision: z.number().int().min(1),
-  lessonCount: z.number().int().min(1).max(24),
-  requestId: z.string().trim().min(1).max(100),
+const scheduleSchema = z.array(scheduleLessonSchema).min(1).max(24);
+
+export const cycleRecommendationSchema = z.object({
+  recommended_min: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
+  recommended_max: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
+  weekly_lessons: z.number().int().min(1).max(7),
+}).refine(({ recommended_min, recommended_max }) => recommended_min <= recommended_max, {
+  path: ["recommended_max"],
+  message: "建议课次上限不能小于下限",
 });
-export type ScheduleRequest = z.infer<typeof scheduleRequestSchema>;
 
 const trainingCycleSchema = z.object({
-  recommendedMin: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
-  recommendedMax: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
-  weeklyLessons: z.number().int().min(1).max(7),
+  recommended_min: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
+  recommended_max: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
+  weekly_lessons: z.number().int().min(1).max(7),
   phases: z.array(z.object({
     title: z.string().trim().min(1).max(100),
+    lessons: z.number().int().min(1).max(cycleLessonBounds.max).optional(),
     guidance: z.string().trim().min(1).max(600),
     target: z.string().trim().min(1).max(300),
     milestone: z.string().trim().max(200).default(""),
+    /** v9：本阶段每周与每日的具体行动 */
+    weekly_action: z.string().trim().max(200).optional(),
+    daily_action: z.string().trim().max(200).optional(),
   })).length(4),
-}).refine(({ recommendedMin, recommendedMax }) => recommendedMin <= recommendedMax, {
-  path: ["recommendedMax"],
+}).refine(({ recommended_min, recommended_max }) => recommended_min <= recommended_max, {
+  path: ["recommended_max"],
   message: "建议课次上限不能小于下限",
 });
 
 export const planSchema = z.object({
   goals: goalsSchema.min(1),
   rationale: z.string().trim().max(1000).optional(),
-  trainingDirections: z.array(z.object({
+  training_directions: z.array(z.object({
     title: z.string().trim().min(1).max(100),
     target: z.string().trim().max(300).optional(),
     guidance: z.string().trim().min(1).max(600),
   })).min(1, "请至少填写一条训练建议").max(6),
   schedule: scheduleSchema.optional(),
-  expectedAt: z.iso.date().nullable(),
+  expected_at: z.iso.date().nullable(),
+  cycle_recommendation: cycleRecommendationSchema.optional(),
   cycle: trainingCycleSchema.optional(),
   nutrition: nutritionSchema.optional(),
   recovery: recoverySchema.optional(),
+  /** v9：本阶段一句话目标（如「稳腰骶 · 正力线 · BMI 回归 <24」） */
+  focus: z.string().trim().max(60).optional(),
+  /** v9：照片复测节点，lesson 按建议课次上限计 */
+  retests: z.array(z.object({
+    lesson: z.number().int().min(1).max(120),
+    views: z.string().trim().min(1).max(20),
+    focus: z.string().trim().min(1).max(200),
+  })).max(4).optional(),
 });
 
 const assessmentDetailItemSchema = z.object({
@@ -147,12 +180,40 @@ const assessmentDetailsSchema = z.object({
   grade: z.enum(postureGrades).optional(),
   status: z.string().trim().max(300),
   priority: z.string().trim().max(300),
-  dailyImpact: z.string().trim().max(400),
+  daily_impact: z.string().trim().max(400),
   outlook: z.string().trim().max(300),
   chain: z.array(assessmentDetailItemSchema).max(6),
   causes: z.array(assessmentDetailItemSchema).max(6),
   risks: z.array(assessmentDetailItemSchema).max(6),
+  /** v9：不改善风险的行动建议与优先改善顺序 */
+  risk_advice: z.string().trim().max(200).optional(),
+  priorities: z.array(z.object({
+    title: z.string().trim().min(1).max(30),
+    note: z.string().trim().max(60),
+  })).max(5).optional(),
 });
+
+/** v9：照片估算或实测的体态量化指标（非医学测量） */
+export const postureMetricSchema = z.object({
+  label: z.string().trim().min(1).max(40),
+  value: z.number().min(-360).max(360),
+  unit: z.string().trim().max(8),
+  normal_min: z.number().min(-360).max(360).nullable(),
+  normal_max: z.number().min(-360).max(360).nullable(),
+  view: z.enum(photoViews).nullable(),
+  note: z.string().trim().max(80),
+  target: z.string().trim().max(40),
+});
+export type PostureMetric = z.infer<typeof postureMetricSchema>;
+
+/** v9：照片力线标注，点位为相对照片宽高的百分比 */
+export const photoMarkSchema = z.object({
+  view: z.enum(photoViews),
+  caption: z.string().trim().max(60),
+  line: z.boolean(),
+  points: z.array(z.object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100) })).max(4),
+});
+export type PhotoMark = z.infer<typeof photoMarkSchema>;
 
 export const assessmentResultSchema = z.object({
   summary: z.string().trim().min(1).max(4000),
@@ -166,65 +227,55 @@ export const assessmentResultSchema = z.object({
     source: z.enum(["photo", "metric", "reported", "record"]),
     /** 该问题的程度（v8 起由模型给出，证据不足或历史记录为 null/缺省） */
     severity: z.enum(observationSeverities).nullable().optional(),
+    /** v9：关键数值（如「14°」「BMI 25.4」）及参考说明 */
+    measure: z.string().trim().max(40).nullable().optional(),
+    reference: z.string().trim().max(80).nullable().optional(),
   })).max(20),
-  reviewNotes: z.array(z.string().trim().max(600)).max(20),
+  review_notes: z.array(z.string().trim().max(600)).max(20),
   highlights: z.array(z.string().trim().min(1).max(600)).max(6),
   details: assessmentDetailsSchema.optional(),
+  posture_metrics: z.array(postureMetricSchema).max(6).optional(),
+  photo_marks: z.array(photoMarkSchema).max(3).optional(),
 });
 
 export type PlanContent = z.infer<typeof planSchema>;
 
-export function courseTitle(title: string) {
-  return title.replace(/^第\s*[\d一二三四五六七八九十]+\s*(?:节课|节|课)[\s·•:：|｜、.\-－—]*/u, "").trim();
-}
-
 export type AssessmentResult = z.infer<typeof assessmentResultSchema>;
 
-export type Photo = { id: string; view: PhotoView; side: "left" | "right" | null; createdAt: string };
-export type AssessmentTask = { id: string; status: "queued" | "running" | "succeeded" | "failed"; error: string | null };
-export type ScheduleTask = AssessmentTask & { lessonCount: number; planRevision: number };
-export const publicationSchema = z.object({
-  summary: z.string().trim().max(4000).nullable(),
-  metrics: z.boolean(),
-  photoViews: z.array(z.enum(photoViews)).max(3),
-  observations: z.array(z.number().int().min(0).max(19)).max(20).optional(),
-  highlights: z.boolean().optional(),
-  details: z.boolean().optional(),
-});
-export type Publication = z.infer<typeof publicationSchema>;
+export type Photo = { id: string; view: PhotoView; side: "left" | "right" | null; created_at: string };
+export type AssessmentTask = { id: string; status: "queued" | "running" | "succeeded" | "failed"; error_message: string | null };
 export type Assessment = {
   id: string;
   kind: "initial" | "review";
   stage: number;
-  data: AssessmentInput;
+  input_data: AssessmentInput;
   photos: Photo[];
   task: AssessmentTask | null;
-  result: AssessmentResult | null;
-  sourcePlanId: string | null;
-  comparisonId: string | null;
-  publication: Publication | null;
-  createdAt: string;
+  analysis_result: AssessmentResult | null;
+  source_plan_id: string | null;
+  comparison_id: string | null;
+  created_at: string;
 };
 export type Plan = {
   id: string;
-  assessmentId: string;
+  assessment_id: string;
   stage: number;
   status: "draft" | "published";
   revision: number;
   content: PlanContent;
-  createdAt: string;
-  publishedAt: string | null;
+  created_at: string;
+  published_at: string | null;
 };
-export type Share = { token: string; expiresAt: string | null; revokedAt: string | null };
+export type Share = { token: string; expires_at: string | null; revoked_at: string | null };
 export type Comment = {
   id: string;
-  targetType: "plan" | "assessment";
-  targetId: string;
-  author: "teacher" | "student";
+  target_type: "plan" | "assessment";
+  target_id: string;
+  author_role: "teacher" | "student";
   body: string;
-  createdAt: string;
+  created_at: string;
 };
-export type Student = { id: string; name: string; ownerId: string; createdAt: string };
+export type Student = { id: string; name: string; owner_id: string; created_at: string };
 export type StudentDetail = {
   student: Student;
   assessments: Assessment[];
@@ -234,4 +285,48 @@ export type StudentDetail = {
 };
 export type SettingsField = { value: string | null; source: "manual" | "env" | "unset"; configured: boolean; secret: boolean };
 export type SettingsView = Record<string, SettingsField>;
-export type ServiceTest = { connected: boolean; available: boolean; elapsedMs: number; message: string };
+export type ServiceTest = { connected: boolean; available: boolean; elapsed_ms: number; message: string };
+export type AdminOverview = {
+  kpis: {
+    total_students: number;
+    new_this_month: number;
+    training_count: number;
+    average_progress: number | null;
+    pending_follow_up: number;
+    pending_plan: number;
+    pending_capture: number;
+    reassess_count: number;
+    archived_count: number;
+    active_teachers: number;
+    disabled_teachers: number;
+  };
+  teachers: {
+    id: string;
+    name: string;
+    email: string;
+    login_alias: string | null;
+    banned: boolean;
+    student_count: number;
+    training_count: number;
+    follow_up_count: number;
+    archived_count: number;
+  }[];
+  recent_assessments: {
+    id: string;
+    student_id: string;
+    student_name: string;
+    teacher_name: string;
+    kind: "initial" | "review";
+    stage: number;
+    completed: boolean;
+    created_at: string;
+  }[];
+  services: {
+    openai_configured: boolean;
+    openai_model: string | null;
+    openai_source: "manual" | "env" | "unset";
+    rustfs_configured: boolean;
+    rustfs_bucket: string | null;
+    rustfs_source: "manual" | "env" | "unset";
+  };
+};

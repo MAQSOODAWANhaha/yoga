@@ -1,24 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { Ban, CheckCircle2, KeyRound, Pencil, Search, Trash2, UserRoundPlus, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRightLeft, Ban, CheckCircle2, KeyRound, Pencil, Search, Trash2, UserRoundPlus } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { StaffUser } from "@/lib/contracts";
 import { useStaffAccount } from "@/components/staff/account";
-import { errorMessage, request, send } from "@/components/staff/request";
-import { Button, Feedback, Field, Input, PageHeading, Status } from "@/components/staff/ui";
+import { errorMessage, request, send } from "@/lib/request";
+import { AppDialog, AppInput, AppSelect, Button, Feedback, Field, Input, PageHeading, Status } from "@/components/staff/ui";
 
 type TeacherAccount = StaffUser & {
-  loginAlias: string | null;
+  login_alias: string | null;
   banned: boolean;
-  studentCount: number;
-  createdAt: string;
+  student_count: number;
+  created_at: string;
 };
 
 type ModalState =
   | { kind: "create" }
   | { kind: "edit"; teacher: TeacherAccount }
   | { kind: "toggle-ban"; teacher: TeacherAccount }
+  | { kind: "transfer"; teacher: TeacherAccount }
   | { kind: "delete"; teacher: TeacherAccount };
 
 export default function TeachersPage() {
@@ -27,35 +28,41 @@ export default function TeachersPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "banned">("all");
   const [modal, setModal] = useState<ModalState>();
+  const [transferTargetId, setTransferTargetId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dialogError, setDialogError] = useState("");
-  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  async function reloadTeachers(signal?: AbortSignal) {
+    const result = await request<{ teachers: TeacherAccount[] }>("/api/teachers", { signal });
+    if (!signal?.aborted) setTeachers(result.teachers);
+  }
 
   useEffect(() => {
     if (!admin) return;
     const controller = new AbortController();
     request<{ teachers: TeacherAccount[] }>("/api/teachers", { signal: controller.signal })
-      .then((result) => setTeachers(result.teachers))
-      .catch((cause: unknown) => { if (!controller.signal.aborted) setError(errorMessage(cause)); });
+      .then((result) => {
+        if (!controller.signal.aborted) setTeachers(result.teachers);
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(errorMessage(cause));
+      });
     return () => controller.abort();
   }, [admin]);
 
-  useEffect(() => {
-    if (modal && !dialogRef.current?.open) {
-      dialogRef.current?.showModal();
-    }
-  }, [modal]);
-
   function openModal(next: ModalState) {
     setDialogError("");
+    if (next.kind === "transfer") {
+      const candidate = (teachers ?? []).find((t) => t.id !== next.teacher.id && !t.banned);
+      setTransferTargetId(candidate?.id ?? "");
+    }
     setModal(next);
   }
 
   function closeModal() {
     if (busy) return;
-    dialogRef.current?.close();
     setModal(undefined);
     setDialogError("");
   }
@@ -72,11 +79,10 @@ export default function TeachersPage() {
         name: String(form.get("name")).trim(),
         email: String(form.get("email")).trim(),
         password: String(form.get("password")),
-        loginAlias: String(form.get("loginAlias") ?? "").trim(),
+        login_alias: String(form.get("login_alias") ?? "").trim(),
       });
       setTeachers((current) => [user, ...(current ?? [])]);
       setNotice(`已开通老师账户：${user.name}（${user.email}）`);
-      dialogRef.current?.close();
       setModal(undefined);
     } catch (cause) {
       setDialogError(errorMessage(cause));
@@ -92,7 +98,7 @@ export default function TeachersPage() {
     const payload: Record<string, unknown> = {
       name: String(form.get("name")).trim(),
       email: String(form.get("email")).trim(),
-      loginAlias: String(form.get("loginAlias") ?? "").trim() || null,
+      login_alias: String(form.get("login_alias") ?? "").trim() || null,
     };
     if (password) payload.password = password;
 
@@ -104,7 +110,6 @@ export default function TeachersPage() {
       const { user } = await send<{ user: TeacherAccount }>(`/api/teachers/${teacher.id}`, "PATCH", payload);
       setTeachers((current) => current?.map((item) => item.id === user.id ? user : item));
       setNotice(`已更新老师信息：${user.name}${password ? "（已重置登录密码）" : ""}`);
-      dialogRef.current?.close();
       setModal(undefined);
     } catch (cause) {
       setDialogError(errorMessage(cause));
@@ -124,7 +129,31 @@ export default function TeachersPage() {
       });
       setTeachers((current) => current?.map((item) => item.id === user.id ? user : item));
       setNotice(user.banned ? `已停用老师账号「${user.name}」，其现有会话已失效。` : `已恢复老师账号「${user.name}」的登录权限。`);
-      dialogRef.current?.close();
+      setModal(undefined);
+    } catch (cause) {
+      setDialogError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleTransfer(event: FormEvent<HTMLFormElement>, teacher: TeacherAccount) {
+    event.preventDefault();
+    if (!transferTargetId) {
+      setDialogError("请选择接收学生档案的启用老师。");
+      return;
+    }
+    setBusy(true);
+    setDialogError("");
+    setError("");
+    setNotice("");
+    try {
+      const { transferred_count: transferredCount } = await send<{ transferred_count: number }>(`/api/teachers/${teacher.id}/transfer`, "POST", {
+        target_teacher_id: transferTargetId,
+      });
+      const targetName = teachers?.find((item) => item.id === transferTargetId)?.name ?? "目标老师";
+      await reloadTeachers();
+      setNotice(`已将「${teacher.name}」名下的 ${transferredCount} 名学生档案移交至「${targetName}」。`);
       setModal(undefined);
     } catch (cause) {
       setDialogError(errorMessage(cause));
@@ -142,7 +171,6 @@ export default function TeachersPage() {
       await send<{ deleted: boolean }>(`/api/teachers/${teacher.id}`, "DELETE");
       setTeachers((current) => current?.filter((item) => item.id !== teacher.id));
       setNotice(`已删除老师账户：${teacher.name}`);
-      dialogRef.current?.close();
       setModal(undefined);
     } catch (cause) {
       setDialogError(errorMessage(cause));
@@ -158,7 +186,7 @@ export default function TeachersPage() {
     if (statusFilter === "banned" && !teacher.banned) return false;
     const keyword = query.trim().toLowerCase();
     if (!keyword) return true;
-    return [teacher.name, teacher.email, teacher.loginAlias].filter(Boolean).join(" ").toLowerCase().includes(keyword);
+    return [teacher.name, teacher.email, teacher.login_alias].filter(Boolean).join(" ").toLowerCase().includes(keyword);
   });
 
   const activeCount = teachers?.filter((t) => !t.banned).length ?? 0;
@@ -168,7 +196,7 @@ export default function TeachersPage() {
     <div className="grid min-w-0 gap-5">
       <PageHeading
         title="老师列表"
-        detail="新增、编辑教练登录账号、重置密码、停用/启用以及清理无学生档案的空账号。"
+        detail="管理门店教练登录账号、带教学生分配与账号启用状态；名下仍有在档学生的老师需先停用再移交档案。"
         action={
           <Button onClick={() => openModal({ kind: "create" })}>
             <UserRoundPlus size={16} aria-hidden="true" />新增老师
@@ -184,7 +212,7 @@ export default function TeachersPage() {
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="按账号状态筛选">
             {([
               { id: "all", label: `全部 (${teachers?.length ?? 0})` },
-              { id: "active", label: `正常 (${activeCount})` },
+              { id: "active", label: `启用 (${activeCount})` },
               { id: "banned", label: `已停用 (${bannedCount})` },
             ] as const).map(({ id, label }) => (
               <button
@@ -200,17 +228,17 @@ export default function TeachersPage() {
             ))}
           </div>
 
-          <label className="relative flex w-full items-center sm:w-72">
-            <Search size={15} className="pointer-events-none absolute left-3 text-outline" aria-hidden="true" />
-            <input
+          <div className="w-full sm:w-72">
+            <AppInput
               type="search"
+              variant="pill"
+              leadingIcon={<Search size={15} aria-hidden="true" />}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="搜索姓名、邮箱或手机号/工号"
               aria-label="搜索老师"
-              className="w-full rounded-full border border-border bg-white py-2 pl-9 pr-3 text-sm text-ink placeholder:text-outline focus:border-primary focus:outline-none"
             />
-          </label>
+          </div>
         </div>
 
         {!teachers && !error && <p role="status" className="p-6 text-sm text-muted">正在读取老师账户…</p>}
@@ -222,115 +250,191 @@ export default function TeachersPage() {
         )}
 
         {filtered.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--divider)] text-xs font-medium text-muted">
-                  <th className="px-6 py-3">教练信息</th>
-                  <th className="px-3 py-3">手机号 / 工号别名</th>
-                  <th className="px-3 py-3">名下学生</th>
-                  <th className="px-3 py-3">账号状态</th>
-                  <th className="px-6 py-3 text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--divider)]">
-                {filtered.map((teacher) => (
-                  <tr key={teacher.id} className="transition-colors hover:bg-surface-muted/45">
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary-soft text-sm font-medium text-on-secondary-soft">
-                          {Array.from(teacher.name.trim())[0]}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-ink">{teacher.name}</p>
-                          <p className="truncate text-xs text-muted">{teacher.email}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-4 tabular-nums text-ink">
-                      {teacher.loginAlias || <span className="text-outline">未设置</span>}
-                    </td>
-                    <td className="px-3 py-4 tabular-nums font-semibold text-ink">
-                      {teacher.studentCount > 0 ? (
-                        <Link
-                          href={`/workspace/students?teacher=${encodeURIComponent(teacher.id)}`}
-                          className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary-soft/70"
-                        >
-                          {teacher.studentCount} 名
-                        </Link>
-                      ) : (
-                        <span className="text-outline">0 名</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-4">
-                      <Status tone={teacher.banned ? "neutral" : "green"}>{teacher.banned ? "已停用" : "正常"}</Status>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openModal({ kind: "edit", teacher })}
-                          className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:bg-primary-soft hover:text-primary"}
-                        >
-                          <Pencil size={12} aria-hidden="true" />编辑
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openModal({ kind: "toggle-ban", teacher })}
-                          className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors " +
-                            (teacher.banned ? "hover:bg-success-soft hover:text-on-success-soft" : "hover:bg-warning-soft hover:text-on-warning-soft")}
-                        >
-                          {teacher.banned ? <CheckCircle2 size={12} aria-hidden="true" /> : <Ban size={12} aria-hidden="true" />}
-                          {teacher.banned ? "启用" : "停用"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openModal({ kind: "delete", teacher })}
-                          title={teacher.studentCount > 0 ? "名下已有学生档案，请改用停用" : "删除该老师账号"}
-                          className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:bg-error-soft hover:text-on-error-soft"}
-                        >
-                          <Trash2 size={12} aria-hidden="true" />删除
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="hidden overflow-x-auto overflow-y-hidden md:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--divider)] text-xs font-medium text-muted">
+                    <th className="px-6 py-3">教练信息</th>
+                    <th className="px-3 py-3">登录别名</th>
+                    <th className="px-3 py-3">名下学生数</th>
+                    <th className="px-3 py-3">账号状态</th>
+                    <th className="px-6 py-3 text-right">操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--divider)]">
+                  {filtered.map((teacher) => (
+                    <tr key={teacher.id} className="transition-colors hover:bg-surface-muted/45">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary-soft text-sm font-medium text-on-secondary-soft">
+                            {Array.from(teacher.name.trim())[0]}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink">{teacher.name}</p>
+                            <p className="truncate text-xs text-muted">{teacher.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-4 tabular-nums text-ink">
+                        {teacher.login_alias || <span className="text-outline">未设置</span>}
+                      </td>
+                      <td className="px-3 py-4 tabular-nums font-semibold text-ink">
+                        {teacher.student_count > 0 ? (
+                          <Link
+                            href={`/workspace/students?teacher=${encodeURIComponent(teacher.id)}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary-soft/70"
+                          >
+                            {teacher.student_count} 名
+                          </Link>
+                        ) : (
+                          <span className="text-outline">0 名</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-4">
+                        <Status tone={teacher.banned ? "neutral" : "green"}>{teacher.banned ? "已停用" : "启用"}</Status>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openModal({ kind: "edit", teacher })}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:bg-primary-soft hover:text-primary"
+                          >
+                            <Pencil size={12} aria-hidden="true" />编辑
+                          </button>
+                          {teacher.student_count > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openModal({ kind: "transfer", teacher })}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:bg-secondary-soft hover:text-on-secondary-soft"
+                            >
+                              <ArrowRightLeft size={12} aria-hidden="true" />移交档案
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openModal({ kind: "toggle-ban", teacher })}
+                            className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors " +
+                              (teacher.banned ? "hover:bg-success-soft hover:text-on-success-soft" : "hover:bg-warning-soft hover:text-on-warning-soft")}
+                          >
+                            {teacher.banned ? <CheckCircle2 size={12} aria-hidden="true" /> : <Ban size={12} aria-hidden="true" />}
+                            {teacher.banned ? "启用" : "停用"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openModal({ kind: "delete", teacher })}
+                            title={teacher.student_count > 0 ? "名下已有学生档案，请先移交或改用停用" : "删除该老师账号"}
+                            className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors " +
+                              (teacher.student_count > 0 ? "text-outline hover:bg-surface-muted" : "text-muted hover:bg-error-soft hover:text-on-error-soft")}
+                          >
+                            <Trash2 size={12} aria-hidden="true" />
+                            {teacher.student_count > 0 ? "删除（需先移交档案）" : "删除"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid gap-3 p-4 md:hidden" role="region" aria-label="老师账号卡片列表">
+              {filtered.map((teacher) => (
+                <article key={teacher.id} className="grid gap-3 rounded-[var(--radius-md)] border border-[var(--divider)] bg-white p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary-soft text-sm font-medium text-on-secondary-soft">
+                        {Array.from(teacher.name.trim())[0]}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-ink">{teacher.name}</p>
+                        <p className="truncate text-xs text-muted">{teacher.email}</p>
+                      </div>
+                    </div>
+                    <Status tone={teacher.banned ? "neutral" : "green"}>{teacher.banned ? "已停用" : "启用"}</Status>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-surface-muted/70 px-3 py-2 text-xs">
+                    <span className="text-muted tabular-nums">别名：{teacher.login_alias || "未设置"}</span>
+                    {teacher.student_count > 0 ? (
+                      <Link
+                        href={`/workspace/students?teacher=${encodeURIComponent(teacher.id)}`}
+                        className="font-semibold text-primary hover:underline"
+                      >
+                        {teacher.student_count} 名学生 →
+                      </Link>
+                    ) : (
+                      <span className="text-outline">0 名学生</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--divider)] pt-2">
+                    <button
+                      type="button"
+                      onClick={() => openModal({ kind: "edit", teacher })}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-ink"
+                    >
+                      <Pencil size={12} aria-hidden="true" />编辑
+                    </button>
+                    {teacher.student_count > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => openModal({ kind: "transfer", teacher })}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-full bg-secondary-soft px-3 py-1 text-xs font-medium text-on-secondary-soft"
+                      >
+                        <ArrowRightLeft size={12} aria-hidden="true" />移交档案
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openModal({ kind: "toggle-ban", teacher })}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-ink"
+                    >
+                      {teacher.banned ? <CheckCircle2 size={12} aria-hidden="true" /> : <Ban size={12} aria-hidden="true" />}
+                      {teacher.banned ? "启用" : "停用"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openModal({ kind: "delete", teacher })}
+                      className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium " +
+                        (teacher.student_count > 0 ? "bg-surface-muted text-outline" : "bg-error-soft text-on-error-soft")}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                      {teacher.student_count > 0 ? "不可删" : "删除"}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
-      <dialog
-        ref={dialogRef}
-        onClose={closeModal}
-        onCancel={(event) => { if (busy) event.preventDefault(); }}
-        className="m-auto w-[min(30rem,calc(100%-2rem))] rounded-[var(--radius-md)] border border-line bg-white p-6 text-ink shadow-xl backdrop:bg-ink/50"
+      <AppDialog
+        open={Boolean(modal)}
+        onOpenChange={(next) => { if (!next) closeModal(); }}
+        closeLabel="关闭弹窗"
+        preventClose={busy}
+        title={modal ? (
+          modal.kind === "create" ? "新增老师账户"
+            : modal.kind === "edit" ? `编辑老师 · ${modal.teacher.name}`
+              : modal.kind === "toggle-ban" ? (modal.teacher.banned ? "确认启用账号" : "确认停用账号")
+                : modal.kind === "transfer" ? `移交学生档案 · ${modal.teacher.name}`
+                  : "确认删除老师账户"
+        ) : ""}
       >
         {modal && (
           <div className="grid gap-4">
-            <header className="flex items-center justify-between gap-2">
-              <h2 className="font-[family-name:var(--display-font)] text-lg font-semibold text-ink">
-                {modal.kind === "create" ? "新增老师账户"
-                  : modal.kind === "edit" ? `编辑老师 · ${modal.teacher.name}`
-                    : modal.kind === "toggle-ban" ? (modal.teacher.banned ? "确认启用账号" : "确认停用账号")
-                      : "确认删除老师账户"}
-              </h2>
-              <button type="button" aria-label="关闭弹窗" disabled={busy} onClick={closeModal}
-                className="grid size-8 place-items-center rounded-full bg-surface-muted text-ink hover:bg-line">
-                <X size={16} aria-hidden="true" />
-              </button>
-            </header>
-
             {modal.kind === "create" && (
               <form className="grid gap-3.5" onSubmit={(event) => void handleCreate(event)}>
                 <Field label="老师姓名"><Input name="name" required maxLength={100} autoFocus /></Field>
                 <Field label="登录邮箱"><Input name="email" type="email" required autoComplete="off" /></Field>
                 <Field label="登录手机号或员工编号" hint="选填，开通后可用手机号、工号或邮箱登录。">
-                  <Input name="loginAlias" maxLength={64} autoComplete="off" />
+                  <Input name="login_alias" maxLength={64} autoComplete="off" />
                 </Field>
                 <Field label="初始密码" hint="使用 12–128 个字符。">
-                  <Input name="password" type="password" required autoComplete="new-password" minLength={12} maxLength={128} />
+                  <Input name="password" passwordToggle required autoComplete="new-password" minLength={12} maxLength={128} />
                 </Field>
                 <Feedback message={dialogError} />
                 <div className="flex justify-end gap-2 pt-2">
@@ -345,10 +449,10 @@ export default function TeachersPage() {
                 <Field label="老师姓名"><Input name="name" required maxLength={100} defaultValue={modal.teacher.name} autoFocus /></Field>
                 <Field label="登录邮箱"><Input name="email" type="email" required defaultValue={modal.teacher.email} autoComplete="off" /></Field>
                 <Field label="登录手机号或员工编号" hint="清空后仅保留邮箱登录。">
-                  <Input name="loginAlias" maxLength={64} defaultValue={modal.teacher.loginAlias ?? ""} autoComplete="off" />
+                  <Input name="login_alias" maxLength={64} defaultValue={modal.teacher.login_alias ?? ""} autoComplete="off" />
                 </Field>
                 <Field label={<span className="inline-flex items-center gap-1"><KeyRound size={14} aria-hidden="true" />重置密码（选填）</span>} hint="留空表示保持原密码；填写则需 12–128 个字符。">
-                  <Input name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" placeholder="不修改请留空" />
+                  <Input name="password" passwordToggle minLength={12} maxLength={128} autoComplete="new-password" placeholder="不修改请留空" />
                 </Field>
                 <Feedback message={dialogError} />
                 <div className="flex justify-end gap-2 pt-2">
@@ -362,8 +466,8 @@ export default function TeachersPage() {
               <div className="grid gap-4">
                 <p className="text-sm leading-6 text-muted">
                   {modal.teacher.banned
-                    ? `启用「${modal.teacher.name}」后，该老师可重新登录并操作自己建档的 ${modal.teacher.studentCount} 名学生。`
-                    : `停用「${modal.teacher.name}」后，系统将立即注销其当前登录会话并禁止再次登录；名下 ${modal.teacher.studentCount} 名学生的历史档案与评估报告仍将完整保留供管理员查看。`}
+                    ? `启用「${modal.teacher.name}」后，该老师可重新登录并操作自己建档的 ${modal.teacher.student_count} 名学生。`
+                    : `停用「${modal.teacher.name}」后，系统将立即注销其当前登录会话并禁止再次登录；名下 ${modal.teacher.student_count} 名学生的历史档案与评估报告仍将完整保留供管理员查看。`}
                 </p>
                 <Feedback message={dialogError} />
                 <div className="flex justify-end gap-2">
@@ -375,11 +479,45 @@ export default function TeachersPage() {
               </div>
             )}
 
+            {modal.kind === "transfer" && (() => {
+              const candidates = (teachers ?? []).filter((t) => t.id !== modal.teacher.id && !t.banned);
+              return (
+                <form className="grid gap-4" onSubmit={(event) => void handleTransfer(event, modal.teacher)}>
+                  <p className="text-sm leading-6 text-muted">
+                    将「{modal.teacher.name}」名下的 <strong className="text-ink">{modal.teacher.student_count} 名</strong>学生档案及其历史评估、照片与分享授权一并移交给其他启用中的教练继续跟进。
+                  </p>
+                  {candidates.length === 0 ? (
+                    <Feedback message="暂无其他启用中的老师账户，请先新增或启用一名老师后再执行移交。" />
+                  ) : (
+                    <Field label="接收档案的目标老师">
+                      <AppSelect
+                        ariaLabel="接收档案的目标老师"
+                        value={transferTargetId}
+                        disabled={busy}
+                        onValueChange={setTransferTargetId}
+                        options={candidates.map((t) => ({
+                          value: t.id,
+                          label: `${t.name}（当前 ${t.student_count} 名学生）`,
+                        }))}
+                      />
+                    </Field>
+                  )}
+                  <Feedback message={dialogError} />
+                  <div className="flex justify-end gap-2">
+                    <Button kind="secondary" disabled={busy} onClick={closeModal}>取消</Button>
+                    <Button type="submit" disabled={busy || candidates.length === 0 || !transferTargetId}>
+                      {busy ? "正在移交…" : "确认移交"}
+                    </Button>
+                  </div>
+                </form>
+              );
+            })()}
+
             {modal.kind === "delete" && (
               <div className="grid gap-4">
-                {modal.teacher.studentCount > 0 ? (
+                {modal.teacher.student_count > 0 ? (
                   <p className="rounded-xl border border-warning/25 bg-warning-soft p-3.5 text-sm leading-6 text-on-warning-soft">
-                    老师「{modal.teacher.name}」名下仍有 {modal.teacher.studentCount} 名学生档案，为防止历史评估照片与训练计划丢失，请改用「停用账号」。
+                    老师「{modal.teacher.name}」名下仍有 {modal.teacher.student_count} 名学生档案，为防止历史评估照片与训练计划丢失，请改用「停用账号」或先移交档案后再删除。
                   </p>
                 ) : (
                   <p className="text-sm leading-6 text-muted">
@@ -387,9 +525,13 @@ export default function TeachersPage() {
                   </p>
                 )}
                 <Feedback message={dialogError} />
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button kind="secondary" disabled={busy} onClick={closeModal}>关闭</Button>
-                  {modal.teacher.studentCount === 0 && (
+                  {modal.teacher.student_count > 0 ? (
+                    <Button disabled={busy} onClick={() => openModal({ kind: "transfer", teacher: modal.teacher })}>
+                      前往移交档案
+                    </Button>
+                  ) : (
                     <Button disabled={busy} onClick={() => void handleDelete(modal.teacher)}>
                       {busy ? "正在删除…" : "确认删除"}
                     </Button>
@@ -399,7 +541,7 @@ export default function TeachersPage() {
             )}
           </div>
         )}
-      </dialog>
+      </AppDialog>
     </div>
   );
 }
