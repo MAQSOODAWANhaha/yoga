@@ -236,20 +236,20 @@ function ReportPreview() {
       ) : (
         <div className="grid gap-4" role="status" aria-label="正在打开报告预览">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="h-64 rounded-[var(--radius-md)] border border-line bg-white p-5 lg:col-span-4">
-              <div className="h-5 w-24 rounded bg-surface-muted" />
-              <div className="mt-4 h-12 rounded-xl bg-surface-muted" />
-              <div className="mt-3 h-12 rounded-xl bg-surface-muted" />
+            <div className="h-64 rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)] p-5 lg:col-span-6">
+              <div className="h-5 w-24 ui-skeleton" />
+              <div className="mt-4 h-12 ui-skeleton" />
+              <div className="mt-3 h-12 ui-skeleton" />
             </div>
-            <div className="h-64 rounded-[var(--radius-md)] border border-line bg-white p-5 lg:col-span-8">
-              <div className="h-5 w-32 rounded bg-surface-muted" />
+            <div className="h-64 rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)] p-5 lg:col-span-6">
+              <div className="h-5 w-32 ui-skeleton" />
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="h-24 rounded-xl bg-surface-muted" />
-                <div className="h-24 rounded-xl bg-surface-muted" />
+                <div className="h-24 ui-skeleton" />
+                <div className="h-24 ui-skeleton" />
               </div>
             </div>
           </div>
-          <p>正在打开报告预览…</p>
+          <p className="text-sm text-meta">正在打开报告预览…</p>
         </div>
       )}
     </div>

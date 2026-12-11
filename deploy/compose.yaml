@@ -1,0 +1,94 @@
+name: yoga
+
+x-application: &application
+  image: ${YOGA_IMAGE:?Set YOGA_IMAGE to a published image reference}
+  environment: &application-env
+    APP_URL: ${APP_URL:?Set APP_URL to the public application URL}
+    YOGA_STUDIO_NAME: ${YOGA_STUDIO_NAME:-禅逸瑜伽}
+    BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+    APP_CONFIG_ENCRYPTION_KEY: ${APP_CONFIG_ENCRYPTION_KEY:?Set APP_CONFIG_ENCRYPTION_KEY}
+    DATABASE_URL: postgresql://yoga:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/yoga
+    RUSTFS_ENDPOINT: http://rustfs:9000
+    RUSTFS_BUCKET: ${RUSTFS_BUCKET:-yoga-photos}
+    RUSTFS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY_ID:-yoga-storage}
+    RUSTFS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_ACCESS_KEY:?Set RUSTFS_SECRET_ACCESS_KEY}
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_MODEL: ${OPENAI_MODEL:-}
+    OPENAI_TIMEOUT_MS: ${OPENAI_TIMEOUT_MS:-}
+    ALLOW_PRIVATE_OPENAI_URL: ${ALLOW_PRIVATE_OPENAI_URL:-0}
+    TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: yoga
+      POSTGRES_DB: yoga
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "yoga", "-d", "yoga"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rustfs:
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY_ID:-yoga-storage}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_ACCESS_KEY:?Set RUSTFS_SECRET_ACCESS_KEY}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfs_data:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  setup:
+    <<: *application
+    command: ["./node_modules/.bin/tsx", "src/server/setup.ts"]
+    environment:
+      <<: *application-env
+      INIT_RUSTFS_BUCKET: "1"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      ADMIN_NAME: ${ADMIN_NAME:-馆内管理员}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  web:
+    <<: *application
+    ports:
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    <<: *application
+    command: ["./node_modules/.bin/tsx", "src/worker.ts"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  rustfs_data:

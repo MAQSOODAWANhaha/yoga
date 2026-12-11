@@ -1,6 +1,6 @@
 .figure {
   --map-ink: var(--primary);
-  --map-surface: #ffffff;
+  --map-surface: #fff;
   --map-line: var(--line);
   display: flex;
   flex-direction: column;
@@ -34,7 +34,7 @@
   flex: none;
   place-items: center;
   border-radius: var(--radius-sm);
-  background: #4338ca1a;
+  background: var(--primary-soft);
   color: var(--primary);
 }
 
@@ -60,7 +60,7 @@
   border: 1px solid var(--map-line);
   border-radius: var(--radius-md);
   padding: 1.125rem;
-  background: #f1f5f9b3;
+  background: var(--surface-subtle);
 }
 
 .rootColumn {
@@ -79,19 +79,19 @@
   border-radius: var(--radius-md);
   padding: 1.25rem 1rem;
   background: var(--primary);
-  color: #ffffff;
+  color: #fff;
   text-align: center;
   box-shadow: 0 4px 12px rgb(67 56 202 / 0.18);
 }
 
 .rootNode strong {
   font-family: var(--stitch-headline-font, var(--display-font));
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: var(--weight-semibold);
 }
 
 .rootNode span {
-  color: #e0e7ff;
+  color: var(--primary-soft);
   font-size: 0.75rem;
   line-height: 1.5;
 }
@@ -123,7 +123,7 @@
   justify-content: space-between;
   gap: 0.5rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--surface-muted);
 }
 
 .branchHead strong {
@@ -136,7 +136,7 @@
   flex: none;
   border-radius: var(--radius-pill);
   padding: 0.125rem 0.5rem;
-  background: #f1f5f9;
+  background: var(--surface-muted);
   color: var(--muted);
   font-size: 0.6875rem;
   font-weight: var(--weight-medium);
@@ -157,7 +157,7 @@
 
 .entryHeading {
   color: var(--ink);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: var(--weight-semibold);
   line-height: 1.45;
 }
@@ -201,7 +201,7 @@
     top: 50%;
     width: 0.875rem;
     height: 2px;
-    background: #cbd5e1;
+    background: var(--border);
   }
 
   .rootNode {

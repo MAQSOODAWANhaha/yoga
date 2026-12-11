@@ -170,13 +170,17 @@ export function CycleFeedback({ planner }: { planner: CyclePlannerState }) {
   return (
     <>
       {planner.saving && (
-        <p role="status" className={styles.planNotice}>
-          正在调用 AI 为 {planner.selectedTotal} 节定制四阶段训练方案，请稍候…
-        </p>
+        <div role="status" className={`${styles.planNotice} ui-feedback grid gap-2`}>
+          <span>正在调用 AI 为 {planner.selectedTotal} 节定制四阶段训练方案，请稍候…</span>
+          <span aria-hidden="true" className="grid gap-1.5">
+            <span className="ui-skeleton block h-2 w-3/4" />
+            <span className="ui-skeleton block h-2 w-1/2" />
+          </span>
+        </div>
       )}
       {planner.notice && (
-        <p role="status" className={styles.planNotice}>
-          <Check size={13} className="inline mr-1" aria-hidden="true" />
+        <p key={planner.notice} role="status" className={`${styles.planNotice} ui-feedback`}>
+          <Check size={13} className="ui-check inline mr-1" aria-hidden="true" />
           {planner.notice}
         </p>
       )}

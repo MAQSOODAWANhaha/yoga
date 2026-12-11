@@ -4,6 +4,7 @@ import type {
   ButtonHTMLAttributes,
   ReactNode,
 } from "react";
+import { CircleAlert, CircleCheck, Info } from "lucide-react";
 import { Label } from "radix-ui";
 import { AppDatePicker } from "@/components/ui/date-picker";
 import { AppDialog, AppDrawer } from "@/components/ui/dialog";
@@ -95,7 +96,13 @@ export function Feedback({ message, tone = "error" }: { message?: string; tone?:
     success: "border-success/25 bg-success-soft text-on-success-soft",
     notice: "border-warning/25 bg-warning-soft text-on-warning-soft",
   };
-  return <p role={tone === "error" ? "alert" : "status"} className={"rounded-xl border px-3.5 py-2.5 text-sm leading-6 " + styles[tone]}>{message}</p>;
+  const Icon = tone === "success" ? CircleCheck : tone === "error" ? CircleAlert : Info;
+  return (
+    <p key={message} role={tone === "error" ? "alert" : "status"} className={"ui-feedback flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm leading-6 " + styles[tone]}>
+      <Icon size={16} aria-hidden="true" className={"mt-1 shrink-0" + (tone === "success" ? " ui-check" : "")} />
+      <span className="min-w-0">{message}</span>
+    </p>
+  );
 }
 
 export function Status({ children, tone = "neutral" }: { children: ReactNode; tone?: "green" | "neutral" | "warm" }) {

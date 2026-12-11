@@ -303,6 +303,43 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     });
     try {
       const page = await intakeBrowser.newPage();
+      const intakeViewport = page.viewportSize()!;
+      await page.goto("/workspace/assessment/new");
+      const sideCard = page.locator("#photo-side");
+      await sideCard.getByLabel("上传侧面照片", { exact: true }).setInputFiles({
+        name: "side-preview.png", mimeType: "image/png",
+        buffer: await sharp({ create: { width: 32, height: 48, channels: 3, background: "#dad0be" } }).png().toBuffer(),
+      });
+      await expect(sideCard.getByRole("img", { name: "侧面照片", exact: true })).toHaveAttribute("src", /^blob:/);
+      const controls = [
+        { name: "所拍侧别", locator: sideCard.getByRole("combobox", { name: "所拍侧别", exact: true }) },
+        { name: "重拍", locator: sideCard.getByRole("button", { name: "重拍", exact: true }) },
+        { name: "删除侧面照片", locator: sideCard.getByRole("button", { name: "删除侧面照片", exact: true }) },
+      ];
+      for (const { width, height } of [{ width: 320, height: 760 }, { width: 390, height: 956 }, { width: 1024, height: 900 }, intakeViewport]) {
+        await page.setViewportSize({ width, height });
+        const card = (await sideCard.boundingBox())!;
+        const bounds = await Promise.all(controls.map(async ({ name, locator }) => {
+          await expect(locator).toBeVisible();
+          return { name, ...(await locator.boundingBox())! };
+        }));
+        for (const [index, box] of bounds.entries()) {
+          const { name } = box;
+          expect(box.x, `${width}px ${name} left edge`).toBeGreaterThanOrEqual(card.x - 1);
+          expect(box.x + box.width, `${width}px ${name} right edge`).toBeLessThanOrEqual(card.x + card.width + 1);
+          expect(box.y, `${width}px ${name} top edge`).toBeGreaterThanOrEqual(card.y - 1);
+          expect(box.y + box.height, `${width}px ${name} bottom edge`).toBeLessThanOrEqual(card.y + card.height + 1);
+          for (const previous of bounds.slice(0, index)) {
+            const gap = Math.max(
+              box.x - previous.x - previous.width, previous.x - box.x - box.width,
+              box.y - previous.y - previous.height, previous.y - box.y - box.height,
+            );
+            expect(gap, `${width}px ${previous.name} and ${name} focus clearance`).toBeGreaterThanOrEqual(4);
+          }
+        }
+      }
+      await page.setViewportSize(intakeViewport);
+
       const oldRoute = await page.goto(studentWorkspace);
       expect(oldRoute?.status()).toBe(404);
       await expect(page).toHaveURL(new URL(studentWorkspace, baseURL).href);
@@ -969,7 +1006,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
 
       await staffPage.getByRole("button", { name: "确认发布方案", exact: true }).click();
       const confirmDialog = staffPage.getByRole("dialog", { name: /确认发布第 \d+ 阶段方案/ });
-      await confirmDialog.getByRole("button", { name: "确认发布", exact: true }).click();
+      const confirmPublish = confirmDialog.getByRole("button", { name: "确认发布", exact: true });
+      await staffPage.mouse.move(0, 0);
+      await expect(confirmPublish).toHaveCSS("background-color", "rgb(67, 56, 202)");
+      await confirmPublish.click();
       await expect(staffPage.getByText("方案与对应完整评估报告已发布，会员可通过分享链接查看。")).toBeVisible();
       await expect(staffPage.getByText(/^已发布 · \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
       const publishedShare = await shared();

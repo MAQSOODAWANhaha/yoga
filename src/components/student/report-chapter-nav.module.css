@@ -1,58 +1,75 @@
-/* 报告吸顶横向章节标签栏（精修版）：桌面与手机共用 */
+/*
+ * 报告吸顶章节栏（精修规范 ④）：白底胶囊容器 + 胶囊标签，选中底色由 .ui-indicator 滑块绘制。
+ * 桌面整条为悬浮胶囊，吸顶时与顶栏留 12 px；手机为通栏底，内部胶囊条横向滑动。
+ */
 .bar {
   position: sticky;
   z-index: 9;
-  top: var(--chapter-nav-top, 0px);
+  top: calc(var(--chapter-nav-top, 0px) + var(--chapter-nav-gap, 0px));
   margin-inline: calc(var(--report-gutter, 1rem) * -1);
-  border-block-end: 1px solid var(--hairline);
-  background: rgb(255 255 255 / 0.95);
+  padding: 0.5rem var(--report-gutter, 1rem);
+  background: rgb(248 250 252 / 0.92);
   backdrop-filter: blur(8px);
 }
 
 .scroller {
+  --indicator-bg: #eef0fd;
   display: flex;
-  gap: 0.375rem;
+  max-width: 100%;
+  gap: 0.25rem;
   overflow-x: auto;
-  padding: 0.375rem var(--report-gutter, 1rem);
+  overscroll-behavior-x: contain;
+  padding: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
   scrollbar-width: none;
-  /* 两端淡出遮罩，提示还可以横向滑动 */
-  mask-image: linear-gradient(to right, transparent 0, #000 1rem, #000 calc(100% - 1rem), transparent 100%);
+  scroll-padding-inline: 1.5rem;
 }
 
 .scroller::-webkit-scrollbar { display: none; }
 
 .tab {
+  position: relative;
   display: inline-flex;
   flex: none;
-  min-height: 2rem;
+  min-height: 2.25rem;
   align-items: center;
   border-radius: var(--radius-pill);
-  padding: 0.25rem 0.875rem;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: var(--weight-medium);
+  padding: 0.375rem 0.875rem;
+  color: var(--meta);
+  font-size: 0.8125rem;
+  font-weight: var(--weight-semibold);
+  line-height: 1.5;
   text-decoration: none;
   white-space: nowrap;
+  transition: color var(--duration-fast) ease-out, background-color var(--duration-fast) ease-out;
 }
 
-.tab:hover { background: var(--surface-muted); color: var(--ink); }
-.tab[aria-current="true"] { background: var(--primary-soft); color: var(--primary); }
+.tab[aria-current="true"] { background: #eef0fd; color: var(--primary); }
+/* 选中底色由滑块绘制，标签本身保持透明，切换时底色平滑滑过去 */
+.scroller[data-indicator] .tab[aria-current="true"] { background: transparent; }
+
+@media (hover: hover) {
+  .tab:not([aria-current="true"]):hover { color: var(--ink); }
+}
+
+/* 触屏：视觉高度保持 36 px，透明扩展区让可点范围达到 44 px */
+@media (hover: none) {
+  .tab::after { content: ""; position: absolute; inset: -0.25rem 0; }
+}
 
 @media (min-width: 64rem) {
   .bar {
+    --chapter-nav-gap: 0.75rem;
     margin-inline: 0;
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-card);
-    border-block-end: 1px solid rgb(203 213 225 / 0.2);
+    padding: 0;
+    background: none;
+    backdrop-filter: none;
   }
   .scroller {
-    min-height: 2.75rem;
-    align-items: center;
-    padding: 0.375rem 1rem;
-    mask-image: none;
+    background: rgb(255 255 255 / 0.94);
+    backdrop-filter: blur(8px);
+    box-shadow: var(--ring-hairline), 0 4px 16px rgb(15 23 42 / 0.06);
   }
-}
-
-@media (hover: none) {
-  .tab { min-height: 2.75rem; }
 }

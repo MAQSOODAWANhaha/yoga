@@ -188,20 +188,18 @@ function ReportOverview({ assessment, plan }: { assessment: ReportAssessment; pl
 
       {topThree.length > 0 && (
         <div className={L.topIssuesWrap}>
-          <span className={L.mobileTopLabel}>核心待改善问题（Top {topThree.length}）</span>
+          <span className={L.topIssuesLabel}>核心待改善问题</span>
           <ol className={L.topIssuesGrid}>
             {topThree.map((item, index) => (
               <li key={index}>
-                <div className={L.topIssueCopy}>
-                  <span>首要问题 {index + 1}</span>
-                  <strong>{observationTitle(item)}</strong>
-                </div>
+                <span className={L.topIssueRank} aria-hidden="true">{index + 1}</span>
+                <strong className={L.topIssueName}>{observationTitle(item)}</strong>
                 {item.measure?.startsWith("BMI") ? (
-                  <span className={L.chip} data-tone="error">{item.measure}</span>
+                  <span className={L.chip} data-severity={item.severity ?? undefined} data-tone={item.severity ? undefined : "outline"}>{item.measure}</span>
                 ) : item.severity ? (
                   <SeverityBadge severity={item.severity} />
                 ) : item.comparable === false ? (
-                  <span className={L.chip} data-tone="warning">待核对</span>
+                  <span className={L.chip} data-tone="outline">待核对</span>
                 ) : null}
               </li>
             ))}
@@ -438,7 +436,7 @@ export function PublishedContent({
                 hideHeaderOnMobile
                 className={L.orderTraining}
               >
-                <article className={`${styles.card} ${L.trainingSection}`}>
+                <article className={`${styles.card} ${L.trainingSection}`} data-reveal="">
                   <Training
                     plan={plan}
                     source={planSource}

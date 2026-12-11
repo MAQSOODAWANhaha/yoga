@@ -255,8 +255,8 @@ export default function SettingsPage() {
           <div className="grid gap-4 rounded-[var(--radius-md)] bg-white p-6 shadow-[var(--shadow-card)]">
             <p className="text-sm text-muted">正在读取后台服务配置…</p>
             <div className="grid gap-3 md:grid-cols-2">
-              <div className="h-11 rounded-xl bg-surface-muted" />
-              <div className="h-11 rounded-xl bg-surface-muted" />
+              <div className="h-11 ui-skeleton" />
+              <div className="h-11 ui-skeleton" />
             </div>
           </div>
         </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import styles from "./report-chapter-nav.module.css";
+import { useSlidingIndicator } from "@/components/ui/motion";
 
 export type ReportChapter = {
   id: string;
@@ -60,8 +61,10 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
     const update = () => {
       const header = stickyHeader();
       const top = header ? header.offsetHeight : 0;
+      // 桌面悬浮卡片与顶栏之间的间距（手机通栏为 0），跳转预留高度时一并计入
       bar.style.setProperty("--chapter-nav-top", `${top}px`);
-      document.documentElement.style.setProperty("--report-scroll-offset", `${top + bar.offsetHeight + 12}px`);
+      const stickTop = parseFloat(getComputedStyle(bar).top) || top;
+      document.documentElement.style.setProperty("--report-scroll-offset", `${stickTop + bar.offsetHeight + 12}px`);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -118,6 +121,8 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
     scroller.scrollTo({ left, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [active]);
 
+  useSlidingIndicator(scrollerRef, `${active}|${present.length}`);
+
   if (present.length < 2) return null;
 
   function jump(event: MouseEvent<HTMLAnchorElement>, id: string) {
@@ -131,7 +136,7 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
 
   return (
     <nav ref={barRef} aria-label="报告章节" className={styles.bar}>
-      <div ref={scrollerRef} className={styles.scroller}>
+      <div ref={scrollerRef} className={`${styles.scroller} ui-indicator`}>
         {present.map((chapter) => (
           <a
             key={chapter.id}

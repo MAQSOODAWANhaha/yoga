@@ -15,6 +15,7 @@ import { errorMessage, request, send } from "@/lib/request";
 import { AppCheckbox } from "@/components/ui/input";
 import { AppDialog, AppInput, AppSelect, Feedback } from "@/components/staff/ui";
 import styles from "@/app/workspace/directory.module.css";
+import { CountUp } from "@/components/ui/motion";
 
 const statuses = [
   { id: "all", label: "全部", mobile: "全部" },
@@ -202,7 +203,7 @@ function ArchiveSummary({ summary, loading, admin }: { summary: ReturnType<typeo
             <span className={styles.kpiIcon}><Icon size={16} aria-hidden="true" /></span>
           </div>
           <div className={styles.kpiBody}>
-            <strong>{loading ? "—" : count}</strong>
+            <strong>{loading ? "—" : <CountUp value={count} onMount />}</strong>
             {!loading && <small><span className={styles.desktop}>{detail}</span><span className={styles.mobile}>{short}</span></small>}
           </div>
         </article>
@@ -717,7 +718,12 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
             </div>
           </div>
         </div>
-        {!students && !loadError && <div className={styles.empty} role="status"><p>正在加载档案…</p></div>}
+        {!students && !loadError && (
+          <div className={styles.loadingRows} role="status">
+            <span className="sr-only">正在加载档案…</span>
+            {[0, 1, 2, 3].map((row) => <div key={row} aria-hidden="true" className="ui-skeleton" />)}
+          </div>
+        )}
         {loadError && !students && <div className={styles.empty}><button type="button" className={styles.secondary} onClick={() => {
           setLoadError("");
           void loadStudents().catch((cause: unknown) => setLoadError(errorMessage(cause)));
@@ -778,7 +784,7 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
               </table>
             </div>
             <section className={styles.cards} aria-label="会员档案卡片列表">{paged.map((student) => (
-              <article key={student.id} className={`${styles.entry} ${styles.card}`} data-status={student.status} data-phase={pendingPhase(student) ?? undefined} data-featured={student.id === featuredStudentId || undefined}>
+              <article key={student.id} data-reveal="" className={`${styles.entry} ${styles.card}`} data-status={student.status} data-phase={pendingPhase(student) ?? undefined} data-featured={student.id === featuredStudentId || undefined}>
                 <div className={styles.cardHeader}><Member student={student} admin={admin} mobile onStartCapture={() => guardedStart(student, "initial")} onEditProfile={showEditProfile(student)} /><StatusBadge student={student} onRestore={showRestore(student)} /></div>
                 <Issues student={student} mobile />
                 <div className={styles.cardBottom}>

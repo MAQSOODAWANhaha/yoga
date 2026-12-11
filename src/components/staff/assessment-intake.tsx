@@ -9,6 +9,7 @@ import { photoLabels, photoViews, type Assessment, type AssessmentInput, type Ph
 import { Goals } from "./goals";
 import { AppCheckbox, AppDatePicker, AppInput, AppRadioGroup, AppSelect, AppTextarea, Feedback, PhotoUploadField } from "./ui";
 import styles from "./assessment-intake.module.css";
+import { enterDelay } from "@/lib/motion";
 
 const noteFields = [
   ["experience", "训练经验"], ["discomfort", "当前不适"], ["history", "既往伤病或手术"],
@@ -25,7 +26,7 @@ const symptomChoices = [
 const photoGuide = { front: "肩线 · 骨盆 · 膝力线", back: "脊柱 · 肩胛 · 足跟", side: "头前伸 · 骨盆倾角" };
 const genderOptions = [{ value: "female", label: "女性" }, { value: "male", label: "男性" }] as const;
 const sideOptions = [
-  { value: "", label: "请选择侧别" },
+  { value: "", label: "侧别" },
   { value: "left", label: "左侧" },
   { value: "right", label: "右侧" },
 ] as const;
@@ -178,7 +179,7 @@ function BodyFields({
 
 function MoreBodyDetails({ data, update, dateField }: { data: AssessmentInput; update: UpdateInput; dateField: ReactNode }) {
   return (
-    <details className={styles.disclosure} open={data.goals.includes("康复理疗") || undefined}>
+    <details className={`${styles.disclosure} ui-disclosure`} open={data.goals.includes("康复理疗") || undefined}>
       <summary>训练背景、身体数据与作息</summary>
       <div className={styles.additional}>
         <Field label="腰围（cm，可选）">
@@ -274,7 +275,7 @@ function IntakeSteps({ progress, consent }: {
             aria-current={index === current ? "step" : undefined}
             onClick={() => go(step.target)}
           >
-            <span className={styles.stepIndex} aria-hidden="true">{step.done ? <Check size={14} /> : index + 1}</span>
+            <span className={styles.stepIndex} aria-hidden="true">{step.done ? <Check size={14} className="ui-check" /> : index + 1}</span>
             <span className={styles.stepText}>
               <strong>{step.label}</strong>
               <span>{step.hint}</span>
@@ -351,7 +352,7 @@ export function AssessmentIntake({
 
   const form = (
     <form className={styles.form} onSubmit={submit} onReset={(event) => { event.preventDefault(); reset(); }}>
-      <section id="intake-step-body" aria-labelledby="intake-body-title" className={styles.card}>
+      <section id="intake-step-body" aria-labelledby="intake-body-title" className={`${styles.card} enter-stagger`} style={enterDelay(1)}>
         <div className={styles.cardHeader}>
           <div><UserRound size={20} aria-hidden="true" /><h2 id="intake-body-title">会员身体信息</h2></div>
           <span className={styles.step}><span className={styles.desktopOnly}>第 1 步</span><span className={styles.mobileOnly}>1/2</span></span>
@@ -373,7 +374,7 @@ export function AssessmentIntake({
         </fieldset>
       </section>
 
-      <section id="intake-step-photos" aria-label={photoHeading} className={styles.card}>
+      <section id="intake-step-photos" aria-label={photoHeading} className={`${styles.card} enter-stagger`} style={enterDelay(2)}>
         <div className={styles.cardHeader}>
           <div>
             <Camera size={20} aria-hidden="true" />

@@ -54,7 +54,7 @@
   .profile {
     min-width: 0;
     gap: 0.5rem;
-    border: 1px solid #cbd5e180;
+    border: 1px solid rgb(203 213 225 / 0.5);
     border-radius: var(--radius-pill);
     padding: 0.25rem 0.75rem 0.25rem 0.5rem;
     background: var(--surface-muted);

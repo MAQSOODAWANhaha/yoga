@@ -87,7 +87,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 1rem;
-  border: 1px solid #cbd5e180;
+  border: 1px solid rgb(203 213 225 / 0.5);
   border-radius: var(--radius-pill);
   background: var(--intake-low);
   color: var(--intake-muted);
@@ -209,8 +209,8 @@
 /* 固定半径：单行时近似胶囊，长自定义目标换行后变为圆角矩形而不是椭圆 */
 .goals button { border-radius: 1.25rem; }
 .goals > fieldset > div:has(> input) { grid-template-columns: minmax(0, 1fr) max-content; }
-.disclosure { border: 1px solid var(--intake-rule); border-radius: var(--radius-sm); padding-inline: 0.75rem; background: #f8fafc80; }
-.disclosure summary { padding-block: 0.625rem; color: var(--intake-primary); cursor: pointer; font-size: 0.8125rem; font-weight: var(--weight-medium); }
+.disclosure { border: 1px solid var(--intake-rule); border-radius: var(--radius-sm); padding-inline: 0.75rem; background: var(--surface-subtle); }
+.disclosure summary { padding-block: 0.625rem; color: var(--intake-primary); cursor: pointer; font-size: 0.875rem; font-weight: var(--weight-medium); }
 .additional { display: grid; gap: 0.75rem; padding-block: 0.25rem 0.75rem; }
 
 .photoInstructions {
@@ -218,9 +218,9 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem 1rem;
-  border: 1px solid #0e749033;
+  border: 1px solid color-mix(in srgb, var(--secondary) 20%, transparent);
   border-radius: var(--radius-md);
-  background: #e0f2fe66;
+  background: var(--secondary-faint);
   color: var(--intake-secondary-text);
   font-size: 0.75rem;
   line-height: 1.5;
@@ -287,11 +287,12 @@
   place-items: center;
   border-radius: 50%;
   background: var(--surface-muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
   transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out;
 }
+.stepItem { transition: box-shadow var(--duration-enter) var(--ease-standard), background-color var(--duration-fast) ease-out; }
 .stepText { display: grid; min-width: 0; gap: 0.0625rem; }
 .stepText strong { color: var(--ink); font-size: 0.875rem; font-weight: var(--weight-medium); }
 .stepText span { overflow: hidden; font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -304,7 +305,7 @@
 .consent { display: flex; align-items: center; gap: 0.5rem; }
 .confirmation p { color: var(--intake-muted); font-size: 0.75rem; }
 .confirmation svg { flex: none; color: var(--intake-primary); }
-.consent { min-height: 2rem; font-size: 0.8125rem; font-weight: var(--weight-medium); }
+.consent { min-height: 2rem; font-size: 0.875rem; font-weight: var(--weight-medium); }
 .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; align-items: center; }
 .feedback { scroll-margin-block: 5rem; }
 

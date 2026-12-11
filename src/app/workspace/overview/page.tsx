@@ -11,6 +11,8 @@ import type { AdminOverview } from "@/lib/contracts";
 import { useStaffAccount } from "@/components/staff/account";
 import { errorMessage, request } from "@/lib/request";
 import { Feedback, Status } from "@/components/staff/ui";
+import { CountUp } from "@/components/ui/motion";
+import { enterDelay } from "@/lib/motion";
 
 const dateFormatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Shanghai",
@@ -55,7 +57,7 @@ export default function AdminOverviewPage() {
     {
       key: "total",
       label: "在档会员总数",
-      value: kpis ? String(kpis.total_students) : "—",
+      value: kpis ? kpis.total_students : undefined,
       detail: kpis ? `本月新增 +${kpis.new_this_month}` : "",
       icon: FolderOpen,
       tone: "primary",
@@ -63,7 +65,7 @@ export default function AdminOverviewPage() {
     {
       key: "training",
       label: "训练进行中",
-      value: kpis ? String(kpis.training_count) : "—",
+      value: kpis ? kpis.training_count : undefined,
       detail: kpis ? (kpis.average_progress === null ? "完课率待记录" : `平均完课率 ${kpis.average_progress}%`) : "",
       icon: Dumbbell,
       tone: "secondary",
@@ -71,7 +73,7 @@ export default function AdminOverviewPage() {
     {
       key: "followup",
       label: "待设定 / 待复评",
-      value: kpis ? String(kpis.pending_follow_up) : "—",
+      value: kpis ? kpis.pending_follow_up : undefined,
       detail: kpis ? `待设定 ${kpis.pending_plan} · 待复评 ${kpis.reassess_count}` : "",
       icon: ClipboardClock,
       tone: "warning",
@@ -79,7 +81,7 @@ export default function AdminOverviewPage() {
     {
       key: "archive",
       label: "已结课归档",
-      value: kpis ? String(kpis.archived_count) : "—",
+      value: kpis ? kpis.archived_count : undefined,
       detail: kpis ? `活跃教练 ${kpis.active_teachers} 名` : "",
       icon: BadgeCheck,
       tone: "success",
@@ -112,7 +114,7 @@ export default function AdminOverviewPage() {
       <Feedback message={error} />
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" aria-label="全馆统计概览">
-        {kpiCards.map(({ key, label, value, detail, icon: Icon, tone }) => {
+        {kpiCards.map(({ key, label, value, detail, icon: Icon, tone }, index) => {
           const iconStyles = {
             primary: "bg-surface-muted text-primary",
             secondary: "bg-secondary-soft text-on-secondary-soft",
@@ -121,7 +123,7 @@ export default function AdminOverviewPage() {
           }[tone];
           const valColor = tone === "secondary" ? "text-primary" : tone === "warning" ? "text-warning" : "text-ink";
           return (
-            <article key={key} className="grid min-w-0 gap-3 rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)] p-4 sm:p-6">
+            <article key={key} style={enterDelay(index)} className="enter-stagger grid min-w-0 gap-3 rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)] p-4 sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-muted">{label}</span>
                 <span className={`grid size-7 place-items-center rounded-[var(--radius-sm)] ${iconStyles}`}>
@@ -129,7 +131,7 @@ export default function AdminOverviewPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <strong className={`font-[family-name:var(--display-font)] text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums ${valColor}`}>{value}</strong>
+                <strong className={`font-[family-name:var(--display-font)] text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums ${valColor}`}>{value === undefined ? "—" : <CountUp value={value} onMount />}</strong>
                 {detail && <span className="text-xs text-muted tabular-nums">{detail}</span>}
               </div>
             </article>
@@ -151,7 +153,10 @@ export default function AdminOverviewPage() {
             </header>
 
             {!data ? (
-              <p role="status" className="p-6 text-sm text-muted">正在汇总老师数据…</p>
+              <div role="status" className="grid gap-3 p-6">
+                <span className="sr-only">正在汇总老师数据…</span>
+                {[0, 1, 2].map((row) => <div key={row} aria-hidden="true" className="ui-skeleton h-9" />)}
+              </div>
             ) : data.teachers.length === 0 ? (
               <div className="p-6 text-sm text-muted">尚未开通老师账户，请先前往「老师列表」开通。</div>
             ) : (
@@ -159,10 +164,10 @@ export default function AdminOverviewPage() {
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
                     <tr className="whitespace-nowrap border-b border-[var(--divider)] text-xs font-medium text-muted">
-                      <th className="px-6 py-3">老师</th>
-                      <th className="px-3 py-3 tabular-nums">名下学生</th>
-                      <th className="px-3 py-3 tabular-nums">训练中</th>
-                      <th className="px-6 py-3 text-right tabular-nums">待复评</th>
+                      <th className="py-3 pl-4 pr-2 sm:px-6">老师</th>
+                      <th className="px-2 py-3 tabular-nums sm:px-3">名下学生</th>
+                      <th className="px-2 py-3 tabular-nums sm:px-3">训练中</th>
+                      <th className="py-3 pl-2 pr-4 text-right tabular-nums sm:px-6">待复评</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--divider)]">
@@ -174,9 +179,9 @@ export default function AdminOverviewPage() {
                           onClick={() => router.push(targetHref)}
                           className="cursor-pointer transition-colors hover:bg-surface-muted/55"
                         >
-                          <td className="px-6 py-4">
-                            <Link href={targetHref} className="flex items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
-                              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary-soft text-xs font-medium text-on-secondary-soft">
+                          <td className="py-4 pl-4 pr-2 sm:px-6">
+                            <Link href={targetHref} className="flex max-w-[9.5rem] items-center gap-2.5 sm:max-w-[18rem] lg:max-w-none" onClick={(e) => e.stopPropagation()}>
+                              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft text-xs font-medium text-primary">
                                 {Array.from(teacher.name.trim())[0]}
                               </span>
                               <div className="min-w-0">
@@ -185,9 +190,9 @@ export default function AdminOverviewPage() {
                               </div>
                             </Link>
                           </td>
-                          <td className="px-3 py-4 font-semibold text-ink tabular-nums">{teacher.student_count}</td>
-                          <td className="px-3 py-4 font-medium text-primary tabular-nums">{teacher.training_count}</td>
-                          <td className="px-6 py-4 text-right font-medium text-warning tabular-nums">{teacher.follow_up_count}</td>
+                          <td className="px-2 py-4 font-semibold text-ink tabular-nums sm:px-3">{teacher.student_count}</td>
+                          <td className={`px-2 py-4 font-medium tabular-nums sm:px-3 ${teacher.training_count ? "text-primary" : "text-meta"}`}>{teacher.training_count}</td>
+                          <td className={`py-4 pl-2 pr-4 text-right font-medium tabular-nums sm:px-6 ${teacher.follow_up_count ? "text-on-warning-soft" : "text-meta"}`}>{teacher.follow_up_count}</td>
                         </tr>
                       );
                     })}
@@ -200,7 +205,7 @@ export default function AdminOverviewPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Link
               href="/workspace/settings"
-              className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)] transition-colors hover:bg-surface-muted/35"
+              className="flex items-center justify-between gap-3 ui-card-link rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)]"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-primary-soft text-primary">
@@ -218,7 +223,7 @@ export default function AdminOverviewPage() {
 
             <Link
               href="/workspace/settings"
-              className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)] transition-colors hover:bg-surface-muted/35"
+              className="flex items-center justify-between gap-3 ui-card-link rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)]"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-secondary-soft text-on-secondary-soft">

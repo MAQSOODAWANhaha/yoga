@@ -9,6 +9,7 @@ import { version } from "../../../package.json";
 import { errorMessage, request, RequestError, send } from "@/lib/request";
 import { AppCheckbox, AppInput } from "@/components/staff/ui";
 import styles from "./login.module.css";
+import { enterDelay } from "@/lib/motion";
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1, "请输入手机号、教练工号或工作邮箱。").max(254, "账号过长。"),
@@ -85,8 +86,8 @@ export default function Login() {
             <p>融合三视角站姿采集、AI 体态链路分析与分阶段周期规划，协助教练高效管理会员训练档案。</p>
           </div>
           <ul className={styles.features}>
-            {features.map(({ icon: Icon, title, short, detail }) => (
-              <li key={title}>
+            {features.map(({ icon: Icon, title, short, detail }, index) => (
+              <li key={title} className="enter-stagger" style={enterDelay(index + 1)}>
                 <span className={styles.featureIcon}><Icon size={17} aria-hidden="true" /></span>
                 <div>
                   <strong className={styles.desktop}>{title}</strong>
@@ -103,7 +104,7 @@ export default function Login() {
       </header>
 
       <main className={styles.entry}>
-        <div className={styles.card}>
+        <div className={`${styles.card} enter-stagger`} style={enterDelay(1)}>
           <header className={styles.heading}>
             <span className={styles.pill}><span aria-hidden="true" />门店教练专用{studioAvailable ? " · 评估服务在线" : ""}</span>
             <div>

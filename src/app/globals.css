@@ -56,6 +56,12 @@
   --primary-hover: #4f46e5;
   --primary-soft: #ecebfa; /* 主色 10%：导航选中态、主色浅底 */
   --primary-tint: #f0effb; /* 主色 8%：图标框 */
+  --primary-faint: #f5f5fd; /* 主色 5%：强调块的极淡底 */
+  --primary-line: #c7cbf2; /* 主色描边：选中卡片、强调边框 */
+  --warning-faint: #fef9ea; /* 警示极淡底：复核提醒、提示框 */
+  --error-faint: #fff4f2; /* 错误极淡底：风险卡、错误提示框 */
+  --secondary-faint: #f0f9ff; /* 辅色极淡底：拍摄说明、对照提示 */
+  --surface-subtle: #f7f9fb; /* 白卡内的次级浅底：指标行、阶段卡、甘特图底 */
   --secondary: #0e7490;
   --secondary-soft: #e0f2fe;
   --on-secondary-soft: #0c4a6e;
@@ -63,6 +69,7 @@
   /* 文字与线条 */
   --ink: #0f172a;
   --muted: #475569;
+  --meta: #5b6779; /* 说明与辅助文字：白底 5.74、浅灰底 5.24，均达 AA */
   --outline: #64748b;
   --border: #cbd5e1;
   --line: #e2e8f0;
@@ -79,12 +86,27 @@
   --error: #ba1a1a;
   --error-soft: #ffe6e2;
   --on-error-soft: #93000a;
+  /*
+   * 问题程度色阶：轻度琥珀 → 中度橙 → 明显红，同一色相递进，配合圆点使用。
+   * 颜色只表达状态；来源、待核对等说明性标签一律用中性描边标签。
+   */
+  --severity-mild: #92400e;
+  --severity-mild-soft: #fdf3d4;
+  --severity-moderate: #9a3412;
+  --severity-moderate-soft: #fde3c8;
+  --severity-marked: #93000a;
+  --severity-marked-soft: #ffe6e2;
+  /* 指标：超出参考范围用琥珀，范围内用绿色，不再按指标换色 */
+  --metric-attention: #d97706;
+  --metric-normal: #16a34a;
   /* 形状：三档圆角 */
   --radius-sm: 0.625rem; /* 10px：输入框、标签、小图标框 */
   --radius-md: 1rem; /* 16px：卡片、面板、弹窗 */
   --radius-pill: 9999px; /* 按钮、筛选胶囊、状态徽章 */
   /* 阴影：用轻阴影代替卡片边框 */
-  --shadow-card: 0 1px 3px rgb(15 23 42 / 0.03), 0 8px 24px rgb(15 23 42 / 0.03);
+  --ring-hairline: 0 0 0 1px rgb(15 23 42 / 0.05); /* 细描边让卡片边缘更利落 */
+  --shadow-card: var(--ring-hairline), 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px rgb(15 23 42 / 0.04);
+  --shadow-hover: 0 0 0 1px rgb(67 56 202 / 0.1), 0 2px 6px rgb(15 23 42 / 0.05), 0 16px 36px rgb(15 23 42 / 0.08);
   --shadow-raised: 0 2px 6px rgb(15 23 42 / 0.05), 0 12px 32px rgb(15 23 42 / 0.06);
   --shadow-pop: 0 16px 48px rgb(15 23 42 / 0.16);
   /* 字重：只有标题、关键数值和人名使用半粗体 */
@@ -92,10 +114,14 @@
   --weight-medium: 500;
   --weight-semibold: 600;
   /* 动效 */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --duration-fast: 120ms;
-  --duration-enter: 220ms;
-  --duration-fill: 600ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1); /* 进场：减速 */
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1); /* 退场：加速 */
+  --duration-fast: 120ms; /* 状态变化 */
+  --duration-enter: 220ms; /* 元素进入 */
+  --duration-surface: 260ms; /* 弹窗、抽屉、底部面板 */
+  --duration-exit: 180ms;
+  --duration-fill: 640ms; /* 数据填充与数字滚动 */
+  --reveal-shift: 12px; /* 滚动出现的位移，手机减半 */
   /* 布局 */
   --panel-pad: clamp(1rem, 1.7vw, 1.5rem);
   --body-font: "Lato", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -121,6 +147,7 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-outline: var(--outline);
+  --color-meta: var(--meta);
   --color-border: var(--border);
   --color-line: var(--line);
   --color-success: var(--success);
@@ -178,23 +205,188 @@ button, a, [role="tab"] {
     box-shadow var(--duration-fast) ease-out,
     transform var(--duration-fast) ease-out;
 }
-button:not(:disabled):not([role="combobox"]):active { transform: scale(0.98); }
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):not([role="combobox"]):active { transform: scale(0.98); }
+}
 
 /* 进入动效：元素依次淡入上移，延迟用 --enter-delay 控制 */
-@keyframes enter-fade-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+@keyframes enter-fade-up { from { opacity: 0; translate: 0 8px; } }
+@keyframes enter-fade { from { opacity: 0; } }
 .enter-stagger {
-  animation: enter-fade-up var(--duration-enter) var(--ease-standard) both;
-  animation-delay: var(--enter-delay, 0ms);
+  animation: enter-fade 160ms ease-out both;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: enter-fade-up var(--duration-enter) var(--ease-standard) both;
+    animation-delay: var(--enter-delay, 0ms);
+  }
 }
+
+/*
+ * 滚动出现：只用页面自身滚动，元素进入视口时播放一次，往回滚不重播。
+ * 由 MotionProvider 加上 html.motion-ready 后才隐藏视口外元素；脚本失败时内容照常显示。
+ */
+@media (max-width: 47.99rem) { :root { --reveal-shift: 6px; } }
+.motion-ready [data-reveal]:not([data-revealed]) { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .motion-ready [data-reveal]:not([data-revealed]) { translate: 0 var(--reveal-shift); }
+  [data-reveal][data-revealed="animate"] {
+    transition: opacity var(--duration-surface) var(--ease-standard), translate var(--duration-surface) var(--ease-standard);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal][data-revealed="animate"] { transition: opacity 160ms ease-out; }
+}
+/* 打印时直接呈现全部内容，不依赖滚动触发 */
+@media print {
+  .motion-ready [data-reveal] { opacity: 1 !important; translate: none !important; }
+}
+
+/* 可点击卡片：鼠标设备悬停上浮，触屏按下变深；只读卡片不要使用 */
+.ui-card-link {
+  transition: box-shadow var(--duration-enter) var(--ease-standard), translate var(--duration-enter) var(--ease-standard), background-color var(--duration-fast) ease-out;
+  @media (hover: hover) {
+    &:hover { box-shadow: var(--shadow-hover); }
+    @media (prefers-reduced-motion: no-preference) { &:hover { translate: 0 -2px; } }
+  }
+  @media (hover: none) { &:active { background-color: var(--surface-muted); } }
+}
+
+/* 骨架屏：加载与生成中的占位，减少动态效果时保持静态 */
+@keyframes skeleton-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.ui-skeleton {
+  border-radius: var(--radius-sm);
+  background: var(--surface-container);
+  @media (prefers-reduced-motion: no-preference) {
+    background: linear-gradient(90deg, var(--surface-container) 0 40%, #eef2f7 50%, var(--surface-container) 60% 100%) 0 0 / 300% 100%;
+    animation: skeleton-shimmer 1.4s linear infinite;
+  }
+}
+
+/* Radix 弹窗、抽屉：按 data-state 播放进入与退出，Radix 会等退出动画结束再卸载 */
+@keyframes overlay-in { from { opacity: 0; } }
+@keyframes overlay-out { to { opacity: 0; } }
+@keyframes surface-in { from { opacity: 0; scale: 0.96; } }
+@keyframes surface-out { to { opacity: 0; scale: 0.98; } }
+@keyframes drawer-in { from { opacity: 0.6; translate: 24px 0; } }
+@keyframes drawer-out { to { opacity: 0; translate: 24px 0; } }
+@keyframes sheet-in { from { translate: 0 100%; } }
+@keyframes sheet-out { to { translate: 0 100%; } }
+.ui-overlay[data-state="open"] { animation: overlay-in var(--duration-surface) ease-out; }
+.ui-overlay[data-state="closed"] { animation: overlay-out var(--duration-exit) ease-in forwards; }
+.ui-dialog[data-state="open"] { animation: overlay-in var(--duration-surface) var(--ease-standard); }
+.ui-dialog[data-state="closed"] { animation: overlay-out var(--duration-exit) var(--ease-exit) forwards; }
+.ui-drawer[data-state="open"] { animation: overlay-in var(--duration-surface) var(--ease-standard); }
+.ui-drawer[data-state="closed"] { animation: overlay-out var(--duration-exit) var(--ease-exit) forwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog[data-state="open"] { animation-name: surface-in; }
+  .ui-dialog[data-state="closed"] { animation-name: surface-out; }
+  .ui-drawer[data-state="open"] { animation-name: drawer-in; }
+  .ui-drawer[data-state="closed"] { animation-name: drawer-out; }
+  @media (max-width: 39.99rem) {
+    .ui-drawer[data-state="open"] { animation-name: sheet-in; }
+    .ui-drawer[data-state="closed"] { animation-name: sheet-out; }
+  }
+}
+
+/* 提示条：出现时淡入下移；成功对勾描边绘制 */
+@keyframes feedback-in { from { opacity: 0; translate: 0 -4px; } }
+@keyframes check-draw { from { stroke-dashoffset: 24; } }
+.ui-feedback { animation: enter-fade 160ms ease-out both; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-feedback { animation: feedback-in var(--duration-enter) var(--ease-standard) both; }
+  .ui-check :is(path, polyline) { stroke-dasharray: 24; animation: check-draw 360ms var(--ease-standard) 120ms both; }
+}
+
+/*
+ * 选中底色滑动：容器加 .ui-indicator，由 useSlidingIndicator 写入当前项的位置与尺寸；
+ * 首次定位不做动画，之后切换时底色从旧位置滑到新位置。
+ */
+.ui-indicator { position: relative; isolation: isolate; }
+.ui-indicator::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: var(--indicator-w, 0px);
+  height: var(--indicator-h, 0px);
+  translate: var(--indicator-x, 0px) var(--indicator-y, 0px);
+  border-radius: var(--radius-pill);
+  background: var(--indicator-bg, var(--primary-soft));
+  opacity: 0;
+  pointer-events: none;
+}
+.ui-indicator[data-indicator]::before { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-indicator[data-indicator="animate"]::before {
+    transition: translate var(--duration-surface) var(--ease-standard), width var(--duration-surface) var(--ease-standard), height var(--duration-surface) var(--ease-standard);
+  }
+}
+
+/* 照片上传：预览淡入、就绪角标弹出、上传中微光遮罩 */
+@keyframes badge-pop { from { opacity: 0; scale: 0.4; } 70% { scale: 1.08; } }
+.ui-photo-preview { animation: enter-fade var(--duration-enter) ease-out both; }
+.ui-photo-badge { animation: enter-fade 160ms ease-out both; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-photo-badge { animation: badge-pop 320ms var(--ease-standard) both; }
+}
+.ui-photo-uploading {
+  background: rgb(255 255 255 / 0.72);
+  @media (prefers-reduced-motion: no-preference) {
+    background: linear-gradient(90deg, rgb(255 255 255 / 0.78) 0 40%, rgb(238 240 253 / 0.9) 50%, rgb(255 255 255 / 0.78) 60% 100%) 0 0 / 300% 100%;
+    animation: skeleton-shimmer 1.4s linear infinite;
+  }
+}
+
+/* 原生 <dialog>（照片放大、导图大图）：@starting-style 进入，allow-discrete 退出 */
+dialog.ui-native-dialog {
+  opacity: 0;
+  transition-property: opacity, scale, display, overlay;
+  transition-duration: var(--duration-exit);
+  transition-timing-function: var(--ease-exit);
+  transition-behavior: allow-discrete;
+  @media (prefers-reduced-motion: no-preference) { scale: 0.96; }
+}
+dialog.ui-native-dialog[open] {
+  opacity: 1;
+  transition-duration: var(--duration-surface);
+  transition-timing-function: var(--ease-standard);
+  @starting-style { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    scale: 1;
+    @starting-style { scale: 0.96; }
+  }
+}
+dialog.ui-native-dialog::backdrop {
+  background-color: rgb(15 23 42 / 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--duration-surface);
+  transition-behavior: allow-discrete;
+}
+dialog.ui-native-dialog[open]::backdrop {
+  background-color: rgb(15 23 42 / 0.72);
+  @starting-style { background-color: rgb(15 23 42 / 0); }
+}
+
+/* 展开收起：Chromium 平滑过渡到内容高度，其他浏览器直接展开 */
+:root { interpolate-size: allow-keywords; }
+details.ui-disclosure::details-content {
+  block-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: block-size var(--duration-surface) var(--ease-standard), opacity var(--duration-enter) ease-out, content-visibility var(--duration-surface) allow-discrete;
+  @media (prefers-reduced-motion: reduce) { transition-property: opacity, content-visibility; }
+}
+details.ui-disclosure[open]::details-content { block-size: auto; opacity: 1; }
 
 /* 进度条与对比条填充 */
 @keyframes fill-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .fill-in {
   transform-origin: left center;
-  animation: fill-in var(--duration-fill) var(--ease-standard) both;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fill-in var(--duration-fill) var(--ease-standard) both;
+    animation-delay: var(--fill-delay, 0ms);
+  }
 }
 
 @layer components {
@@ -252,7 +444,7 @@ button:not(:disabled):not([role="combobox"]):active { transform: scale(0.98); }
     padding-block: 0.25rem 0.5rem;
   }
 
-  .ui-heading__context { grid-area: context; color: var(--muted); font-size: 0.8125rem; margin-block-end: 0.5rem; }
+  .ui-heading__context { grid-area: context; color: var(--muted); font-size: 0.875rem; margin-block-end: 0.5rem; }
   .ui-heading h1 {
     grid-area: title;
     min-width: 0;
@@ -296,12 +488,8 @@ button:not(:disabled):not([role="combobox"]):active { transform: scale(0.98); }
   }
 }
 
+/* 减少动态效果：各动效在自身规则里按需处理（不再全局压缩时长），这里只关掉平滑滚动 */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-delay: 0ms !important;
-    transition-duration: 0.01ms !important;
-  }
-  button:not(:disabled):active { transform: none; }
+  html { scroll-behavior: auto; }
 }
+

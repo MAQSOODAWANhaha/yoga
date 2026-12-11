@@ -68,6 +68,8 @@ Web 创建评估输入快照和任务记录时，通过 pg-boss 的 Drizzle 事�
 
 客户端流量从 HTTPS 入口到达 Web。数据库、RustFS 对象接口和管理端口位于内网。PostgreSQL 和 RustFS 使用独立持久卷，容器替换时继续挂载原卷。进程启动参数、数据库连接和服务配置加密密钥由部署环境注入。
 
+GitHub Actions 检查 PR 和 `master` 的应用及容器部署，并将通过空库启动检查的 `master` 镜像按提交 SHA 发布到 GHCR。同一镜像用于初始化、Web 和 Worker。正式部署 Compose 拉取指定镜像，由一次性初始化任务在依赖就绪后迁移数据库、初始化队列、创建私有照片桶及首位管理员。宿主将 Web 的回环映射端口交给 HTTPS 入口，PostgreSQL 和 RustFS 使用各自的内部端口。部署变量、端口及数据卷见 [镜像构建与单机部署](../README.md#镜像构建与单机部署)。涉及 REQ-01、REQ-03、REQ-04 和 AC-16、AC-17。
+
 ## 数据与版本
 
 | 记录 | PostgreSQL 表 | 数据与关联 |

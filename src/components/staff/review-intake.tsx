@@ -12,6 +12,7 @@ import { assessmentMeasurementBounds as bounds, bodyReportMetrics } from "@/lib/
 import { photoLabels, photoViews, type Assessment, type AssessmentInput, type Photo, type PhotoView } from "@/lib/contracts";
 import { AppCheckbox, AppDatePicker, AppInput, AppSelect, AppTextarea, DateText, Feedback, PhotoUploadField } from "./ui";
 import styles from "./review-intake.module.css";
+import { enterDelay } from "@/lib/motion";
 
 const feelingChips = [
   "久站腰酸明显减轻",
@@ -31,7 +32,7 @@ type UpdateInput = <K extends keyof AssessmentInput>(key: K, value: AssessmentIn
 type Operation = "save" | "generate" | PhotoView;
 
 const sideOptions = [
-  { value: "", label: "请选择侧别" },
+  { value: "", label: "侧别" },
   { value: "left", label: "左侧" },
   { value: "right", label: "右侧" },
 ] as const;
@@ -71,7 +72,7 @@ function ComparisonCard({
     : title;
 
   return (
-    <article id={`photo-${view}`} tabIndex={-1} className={styles.card}>
+    <article id={`photo-${view}`} tabIndex={-1} className={styles.card} data-reveal="">
       <div className={styles.cardHead}>
         <h3 className={styles.cardTitle}>
           <Camera size={17} aria-hidden="true" />
@@ -256,7 +257,7 @@ export function ReviewIntake({
                 aria-current={index === currentStep ? "step" : undefined}
                 onClick={() => go(step.target)}
               >
-                <span className={styles.stepIndex} aria-hidden="true">{step.done ? <Check size={14} /> : index + 1}</span>
+                <span className={styles.stepIndex} aria-hidden="true">{step.done ? <Check size={14} className="ui-check" /> : index + 1}</span>
                 <span className={styles.stepCopy}>
                   <strong>{step.label}</strong>
                   <span>{step.hint}</span>
@@ -269,7 +270,7 @@ export function ReviewIntake({
         <form onSubmit={onSubmit} onReset={(event) => { event.preventDefault(); reset(); }}>
           <fieldset className={styles.layout} disabled={disabled}>
             <div className={styles.column}>
-              <section id="review-step-consent" aria-labelledby="review-consent-heading" className={styles.card}>
+              <section id="review-step-consent" aria-labelledby="review-consent-heading" className={`${styles.card} enter-stagger`} style={enterDelay(1)}>
                 <div className={styles.cardHead}>
                   <h2 id="review-consent-heading" className={styles.cardTitle}>
                     <ShieldCheck size={18} aria-hidden="true" />照片分析授权
@@ -289,7 +290,7 @@ export function ReviewIntake({
                 </div>
               </section>
 
-              <section id="review-step-feedback" aria-labelledby="review-feedback-heading" className={styles.card}>
+              <section id="review-step-feedback" aria-labelledby="review-feedback-heading" className={`${styles.card} enter-stagger`} style={enterDelay(2)}>
                 <div className={styles.cardHead}>
                   <h2 id="review-feedback-heading" className={styles.cardTitle}>
                     <ClipboardCheck size={18} aria-hidden="true" />本阶段反馈与当前不适

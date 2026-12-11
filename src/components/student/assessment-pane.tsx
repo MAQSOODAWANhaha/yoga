@@ -15,17 +15,24 @@ import type { ReportAssessment, ReportPlan } from "@/lib/report-contracts";
 import { dateText, metricFormatter } from "./report-format";
 import L from "./report-layout.module.css";
 import styles from "./report.module.css";
+import { CountUp } from "@/components/ui/motion";
 
 type Observation = AssessmentResult["observations"][number];
 export type ReportPhoto = { photo: Photo; date: string; prefix?: string };
 
 const observationSources = { photo: "照片", metric: "测量数据", reported: "学生反馈", record: "评估记录" };
-const severityTones = { mild: "warning", moderate: "tertiary", marked: "error" } as const;
 const photoGuideNames = { front: "正面力线图", side: "侧面垂线图", back: "背面水平线图" } as const;
 const photoViewNames = { front: "正面观", back: "背面观", side: "侧面观" } as const;
 
 export function SeverityBadge({ severity }: { severity: NonNullable<Observation["severity"]> }) {
-  return <span className={L.chip} data-tone={severityTones[severity]}>{observationSeverityLabels[severity]}</span>;
+  return <span className={L.chip} data-severity={severity}>{observationSeverityLabels[severity]}</span>;
+}
+
+/** 指标读数滚动：只对「数字 + 单位」形式的读数做计数，其余原样显示 */
+function MetricNumber({ text }: { text: string }) {
+  const match = /^(\d+(?:\.(\d+))?)(.*)$/.exec(text);
+  if (!match) return <>{text}</>;
+  return <CountUp value={Number(match[1])} decimals={match[2]?.length ?? 0} suffix={match[3]} />;
 }
 
 export function observationTitle(observation: Observation) {
@@ -153,11 +160,11 @@ type MetricCardEntry = {
   zoneStart?: number;
   zoneEnd?: number;
   fill?: number;
-  tone: "primary" | "secondary" | "success" | "warning" | "error";
-  valueTone?: "ink" | "primary" | "secondary" | "success" | "warning" | "error";
+  /** 颜色只表达是否在参考范围：success 范围内、attention 范围外、primary 无参考范围 */
+  tone: "primary" | "success" | "attention";
   leftFoot: string;
   rightFoot: string;
-  rightTone?: "better" | "worse" | "same" | "primary" | "secondary" | "success";
+  rightTone?: "better" | "worse" | "same" | "primary" | "success" | "attention";
 };
 
 function deltaSummary(previous: number, current: number, unit: string, range?: { min: number; max: number }) {
@@ -194,7 +201,7 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
       />
       <div className={L.highlightsGrid} data-single={!(showRisks && showHighlights) || undefined}>
         {showRisks && (
-          <article className={`${L.card} ${L.riskCard}`}>
+          <article className={`${L.card} ${L.riskCard}`} data-reveal="">
             <div className={L.cardBody}>
               <div className={L.cardTop}>
                 <h3>不改善的风险</h3>
@@ -216,7 +223,7 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
         )}
 
         {showHighlights && (
-          <article className={`${L.card} ${L.highlightCard}`}>
+          <article className={`${L.card} ${L.highlightCard}`} data-reveal="">
             <div className={L.cardBody}>
               <div className={L.cardTop}>
                 <h3>身体亮点</h3>
@@ -252,7 +259,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
     const bmiScale = { min: 15, max: 30 };
     const bmiRange = { min: 18.5, max: 23.9 };
     const excess = rangeExcess(bmi.value, bmiRange);
-    const tone = bmi.category === "normal" ? "success" : bmi.category === "underweight" ? "warning" : "error";
+    const tone = bmi.category === "normal" ? "success" : "attention";
     const delta = comparison?.bmi != null ? deltaSummary(comparison.bmi, bmi.value, "", bmiRange) : undefined;
     items.push({
       key: "bmi",
@@ -279,7 +286,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
       ? { min: Math.max(30, Math.round(ref.min * 0.78)), max: Math.max(Math.round(ref.max * 1.25), Math.ceil(weightKg * 1.1)) }
       : undefined;
     const excess = ref ? rangeExcess(weightKg, ref) : 0;
-    const tone = !ref ? "primary" : weightKg < ref.min ? "warning" : weightKg <= ref.max ? "success" : "warning";
+    const tone = !ref ? "primary" : weightKg >= ref.min && weightKg <= ref.max ? "success" : "attention";
     const delta = comparison?.weight_kg != null ? deltaSummary(comparison.weight_kg, weightKg, "kg", ref) : undefined;
     items.push({
       key: "weight",
@@ -290,7 +297,6 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
       zoneEnd: ref && scale ? percentOf(ref.max, scale) : undefined,
       fill: scale ? percentOf(weightKg, scale) : undefined,
       tone,
-      valueTone: "ink",
       leftFoot: comparison?.weight_kg != null
         ? `${previousLabel} ${f(comparison.weight_kg)}kg → 本次 ${f(weightKg)}kg`
         : ref
@@ -307,7 +313,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
     const scale = range ? postureScale(metric.value, range) : undefined;
     const inRange = range ? rangeExcess(metric.value, range) === 0 : undefined;
     const prev = postureComparison?.[metric.label];
-    const tone = inRange === true ? "success" : index % 2 === 0 ? "primary" : "secondary";
+    const tone = inRange === undefined ? "primary" : inRange ? "success" : "attention";
     const delta = prev != null ? deltaSummary(prev, metric.value, unit, range) : undefined;
     items.push({
       key: `posture-${index}`,
@@ -322,7 +328,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
         ? `${previousLabel} ${f(prev)}${unit} → 本次 ${f(metric.value)}${unit}`
         : metric.note || (kind === "initial" ? "初评建档 · 基线参考" : "本次评估估算"),
       rightFoot: delta ? delta.text : metric.target || (inRange ? "处于参考范围" : "待阶段复核"),
-      rightTone: delta ? delta.tone : tone === "success" ? "success" : tone,
+      rightTone: delta ? delta.tone : tone === "success" ? "success" : tone === "attention" ? "attention" : "primary",
     });
   });
 
@@ -332,10 +338,10 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
       key: "waist",
       label: "腰围",
       valueText: `${f(waistCm)} cm`,
-      tone: "secondary",
+      tone: "primary",
       leftFoot: comparison?.waist_cm != null ? `${previousLabel} ${f(comparison.waist_cm)}cm → 本次 ${f(waistCm)}cm` : "核心围度基线记录",
       rightFoot: delta ? delta.text : "阶段对比基准",
-      rightTone: delta ? delta.tone : "secondary",
+      rightTone: delta ? delta.tone : "primary",
     });
   }
 
@@ -350,11 +356,11 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
       <div className={L.card}>
         <div className={L.metricGrid} data-single={items.length === 1 || undefined}>
           {items.map((item) => (
-            <div key={item.key} className={L.metricRow} data-tone={item.tone}>
+            <div key={item.key} className={L.metricRow} data-tone={item.tone} data-reveal="">
               <div className={L.metricTop}>
                 <span className={L.metricLabel}>{item.label}</span>
                 <div className={L.metricValue}>
-                  <strong data-value-tone={item.valueTone}>{item.valueText}</strong>
+                  <strong><MetricNumber text={item.valueText} /></strong>
                   {item.referenceText && <span>{item.referenceText}</span>}
                 </div>
               </div>
@@ -413,20 +419,20 @@ function IssuesSection({ assessment, showPending, onZoom }: {
             const basis = [observation.impact && hasDistinctText ? observation.text : "", observation.evidence !== observation.text ? observation.evidence : ""]
               .map((text) => text?.trim()).filter(Boolean).join(" ");
             return (
-              <article key={index} className={`${L.card} ${L.issueCard}`}>
+              <article key={index} className={`${L.card} ${L.issueCard}`} data-reveal="">
                 <div className={L.issueHead}>
                   <h3>{title}</h3>
                   {(observation.severity || observation.comparable === false) && (
                     <div className={L.badges}>
                       {observation.severity && <SeverityBadge severity={observation.severity} />}
-                      {observation.comparable === false && <span className={L.chip} data-tone="warning">待核对</span>}
+                      {observation.comparable === false && <span className={L.chip} data-tone="outline">待核对</span>}
                     </div>
                   )}
                 </div>
                 {(observation.measure || observation.reference) && (
                   <div className={L.issueMeasure}>
                     {observation.measure && (
-                      <strong data-tone={observation.severity === "marked" || (observation.measure.startsWith("BMI") && observation.severity != null) ? "error" : "primary"}>
+                      <strong data-severity={observation.severity === "marked" || observation.severity === "moderate" ? observation.severity : undefined}>
                         {observation.measure}
                       </strong>
                     )}
@@ -435,7 +441,7 @@ function IssuesSection({ assessment, showPending, onZoom }: {
                 )}
                 <p className={L.issueImpact}>{impactText}</p>
                 {(basis || photo) && (
-                  <details className={L.issueDrawer}>
+                  <details className={`${L.issueDrawer} ui-disclosure`}>
                     <summary>
                       <span>{photo ? "查看评估依据与关联照片" : "查看评估依据"}</span>
                       <ChevronDown size={15} aria-hidden="true" />
@@ -597,7 +603,7 @@ function AnalysisSection({ assessment, directions, showPending }: {
       />
       {showChain && (
         <div className={L.analysisGrid}>
-          <article className={L.card}>
+          <article className={L.card} data-reveal="">
             <h3>体态链路分析</h3>
             {chain.length > 0 ? (
               <ol className={L.stepList}>
@@ -612,7 +618,7 @@ function AnalysisSection({ assessment, directions, showPending }: {
             <EvidenceDetails items={chain} />
           </article>
 
-          <article className={L.card}>
+          <article className={L.card} data-reveal="">
             <h3>根因归纳</h3>
             {causes.length > 0 ? (
               <ul className={L.bulletList}>
@@ -627,7 +633,7 @@ function AnalysisSection({ assessment, directions, showPending }: {
       )}
 
       {showPriorities && (
-        <article className={L.card}>
+        <article className={L.card} data-reveal="">
           <h3>优先改善方向</h3>
           {priorities.length > 0 ? (
             <ol className={L.priorityTiles}>
