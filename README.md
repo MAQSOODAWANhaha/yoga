@@ -21,15 +21,15 @@ pnpm db:setup
 
 在两个终端分别运行 `pnpm dev` 和 `pnpm worker`。打开 `http://localhost:3000`，用本地 `.env` 的 `ADMIN_EMAIL` 和 `ADMIN_PASSWORD` 登录。登录界面的馆名取自 `YOGA_STUDIO_NAME`，默认「禅逸瑜伽」。管理员可开通老师账号，并为其选填登录手机号或员工编号。在「服务配置」设置 OpenAI 模型和 API 密钥并测试可用性。已保存的管理员配置优先于环境变量。
 
-环境变量示例按应用鉴权、PostgreSQL、初始管理员、RustFS 和 OpenAI Responses API 分组。主机进程使用 `DATABASE_URL` 和 `RUSTFS_ENDPOINT`，Compose 中的应用容器使用 `COMPOSE_DATABASE_URL` 和 `RUSTFS_INTERNAL_ENDPOINT`。 [.env.example](.env.example)
+环境变量示例按应用鉴权、PostgreSQL、初始管理员、RustFS 和 OpenAI Responses API 分组。Compose 只向每个容器注入所需变量：数据库连接由 `POSTGRES_PASSWORD` 拼出，RustFS 使用内网地址 `http://rustfs:9000`，管理员凭据只交给初始化任务。模板末尾的 `DATABASE_URL`、`RUSTFS_ENDPOINT` 和 `INIT_RUSTFS_BUCKET` 仅供主机直接运行 `pnpm dev`、`pnpm worker`、`pnpm db:setup` 使用，纯容器部署可删除。 [.env.example](.env.example)
 
-也可以用 `docker compose up -d --build` 启动全部容器。部署时将 `APP_URL` 设成学生手机能访问的地址。馆内局域网使用时可以将 Web 的 `APP_BIND_ADDRESS` 设为 `0.0.0.0`，并把 `APP_URL` 指向主机的局域网地址。正式外部入口使用 HTTPS，数据库和 RustFS 继续在内网运行。
+在仓库内也可以用 `docker compose up -d --build` 启动全部容器：同目录的 `compose.override.yaml` 会自动合并，改用当前代码构建镜像，并把 PostgreSQL、RustFS 开放到本机 `127.0.0.1`。部署时将 `APP_URL` 设成学生手机能访问的地址。馆内局域网使用时可以将 Web 的 `APP_BIND_ADDRESS` 设为 `0.0.0.0`，并把 `APP_URL` 指向主机的局域网地址。正式外部入口使用 HTTPS，数据库和 RustFS 继续在内网运行。
 
 ## 镜像构建与单机部署
 
-提交到 `master` 的 PR 会执行 lint、类型检查、单测、镜像构建和空库启动检查。推送到 `master` 后，同样通过检查的 `linux/amd64` 镜像发布到 `ghcr.io/maqsoodawanhaha/yoga:sha-<完整提交 SHA>`。发布任务的 Actions 摘要会给出可直接使用的 `YOGA_IMAGE`。 [构建流程](.github/workflows/container.yml)
+提交到 `master` 的 PR 会执行 lint、类型检查、单测、镜像构建和空库启动检查。推送到 `master` 后，同样通过检查的 `linux/amd64` 镜像发布到 `ghcr.io/maqsoodawanhaha/yoga`，同时打 `latest` 和 `sha-<完整提交 SHA>` 两个标签。发布任务的 Actions 摘要会给出固定版本的 `YOGA_IMAGE`。 [构建流程](.github/workflows/container.yml)
 
-在安装了 Docker 和 Compose 的 Linux 主机上，把 [部署 Compose](deploy/compose.yaml) 和 [环境模板](deploy/.env.example) 放到同一目录，将模板另存为 `.env` 并限制为当前用户可读写（`chmod 600 .env`）。配置镜像引用、正式网址和凭据。若 GHCR 包为私有，先用具有该包读取权限的账号登录 `ghcr.io`。在部署目录运行：
+部署主机只需要 [compose.yaml](compose.yaml) 和由 [环境模板](.env.example) 另存的 `.env`，无需拉取代码或构建镜像。两个文件放在同一目录，`.env` 限制为当前用户可读写（`chmod 600 .env`），填写正式网址和凭据，模板末尾的本地开发项可删除。镜像默认拉取 `latest`，需要固定版本时设置 `YOGA_IMAGE`。在部署目录运行：
 
 ```bash
 docker compose config --quiet
@@ -37,11 +37,12 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库表、队列、私有照片桶和首位管理员。初始化容器正常退出后，Web 和 Worker 启动。更新时修改 `YOGA_IMAGE` 并再执行 `pull` 和 `up`，保留原项目名、数据卷和密钥。应用镜像可指回上一个版本，涉及数据库迁移时应先确认旧版本与当前数据库结构兼容。
+Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库表、队列、私有照片桶和首位管理员。初始化容器正常退出后，Web 和 Worker 启动。更新时再执行 `pull` 和 `up`（固定版本时先修改 `YOGA_IMAGE`），保留原项目名、数据卷和密钥。应用镜像可指回上一个版本，涉及数据库迁移时应先确认旧版本与当前数据库结构兼容。
 
 | 环境变量 | 部署时的值 |
 | --- | --- |
-| `YOGA_IMAGE`、`APP_URL` | Actions 发布的完整镜像引用，以及学生手机可访问的 HTTPS 地址。员工也通过该地址登录。 |
+| `APP_URL` | 学生手机可访问的 HTTPS 地址（经 cloudflared 等隧道访问时填公网域名）。员工也通过该地址登录。 |
+| `YOGA_IMAGE` | 可选。默认 `ghcr.io/maqsoodawanhaha/yoga:latest`，回滚或固定版本时填 Actions 摘要中的完整镜像引用。 |
 | `BETTER_AUTH_SECRET`、`APP_CONFIG_ENCRYPTION_KEY` | 分别运行 `openssl rand -hex 32` 生成两个独立密钥。后者用于解密已保存的服务凭据与历史照片位置。 |
 | `POSTGRES_PASSWORD` | 用 `openssl rand -hex 24` 生成十六进制密码。Compose 用它生成容器内的数据库连接。 |
 | `RUSTFS_SECRET_ACCESS_KEY` | 单独用 `openssl rand -hex 24` 生成 RustFS 密钥。访问账号和私有桶默认是 `yoga-storage`、`yoga-photos`，可在模板中配置。 |
