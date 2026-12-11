@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
 import sharp from "sharp";
-import { blankAssessment } from "../src/lib/contracts";
+import { blankAssessment, type Plan } from "../src/lib/contracts";
 
 async function success<T = unknown>(response: APIResponse): Promise<T> {
   expect(response.status(), `${response.url()} ${(await response.text()).slice(0, 400)}`).toBeLessThan(300);
@@ -61,7 +61,8 @@ test("security boundaries, plan revision progress, profile phone preservation, a
       const counts = [c1, c2, c3, Math.max(1, total - c1 - c2 - c3)];
       value = {
         focus: "稳肩带 · 立核心",
-        retests: [{ lesson: Math.round(total * 0.5), views: "正面 + 侧面", focus: "观察肩线对比" }],
+        retests: [Math.round(total / 3), Math.round(total * 2 / 3), total].map((lesson) =>
+          ({ lesson, views: "正面 + 侧面", focus: "观察肩线对比" })),
         cycle: {
           weekly_lessons: cycle.weekly_lessons,
           phases: cycle.phases.map((phase, idx) => ({ ...phase, lessons: counts[idx] })),
@@ -215,20 +216,26 @@ test("security boundaries, plan revision progress, profile phone preservation, a
       }, { timeout: 25_000, intervals: [300, 600, 1000] }).toBe("succeeded");
 
       const detail = await success<{
-        plans: { id: string; assessment_id: string; revision: number; status: string }[];
+        plans: Plan[];
         assessments: { id: string; photos: { id: string }[] }[];
       }>(await api.get(`/api/students/${student_id}`));
       const plan = detail.plans.find((entry) => entry.status === "draft" && entry.assessment_id === assessment.id);
       if (!plan) throw new Error("No draft for the completed assessment");
-      const { plan: cycledPlan } = await success<{ plan: { id: string; revision: number; content: { cycle?: { phases: { lessons?: number }[] } | null } } }>(
+      expect((await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: plan.revision } })).status()).toBe(409);
+      const { plan: cycledPlan } = await success<{ plan: Plan }>(
         await api.post(`/api/plans/${plan.id}/cycle`, { data: { revision: plan.revision, total_sessions: 24 } }),
       );
       expect(cycledPlan.content.cycle?.phases.reduce((sum, p) => sum + (p.lessons ?? 0), 0)).toBe(24);
+      const directory = await success<{ students: { id: string; status: string; progress: unknown }[] }>(await api.get("/api/students"));
+      expect(directory.students.find(({ id }) => id === student_id)).toMatchObject({ status: "pending-plan", progress: null });
       // Stale revision must be rejected with 409
       const staleCycle = await api.post(`/api/plans/${plan.id}/cycle`, { data: { revision: plan.revision, total_sessions: 36 } });
       expect(staleCycle.status()).toBe(409);
+      expect((await api.post(`/api/plans/${plan.id}/publish`, {
+        data: { revision: cycledPlan.revision, total_sessions: 36 },
+      })).status()).toBe(409);
 
-      await success(await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: cycledPlan.revision, total_sessions: 24 } }));
+      await success(await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: cycledPlan.revision } }));
       // Published plan cannot regenerate cycle directly without revising first
       const publishedCycle = await api.post(`/api/plans/${plan.id}/cycle`, { data: { revision: cycledPlan.revision + 1, total_sessions: 36 } });
       expect(publishedCycle.status()).toBe(409);
@@ -238,49 +245,80 @@ test("security boundaries, plan revision progress, profile phone preservation, a
     const resA = await completeAndPublish(teacherA, studentA.id);
     const resB = await completeAndPublish(teacherB, studentB.id);
 
+    const archivePath = `/api/students/${studentB.id}/archive`;
+    await success(await teacherB.patch(archivePath, { data: { archived: true } }));
+    expect((await teacherB.get(`/api/students/${studentB.id}/report-preview`)).status()).toBe(200);
+    expect((await teacherB.post(`/api/students/${studentB.id}/assessments`, { data: { kind: "review" } })).status()).toBe(409);
+    expect((await teacherB.post(`/api/plans/${resB.plan.id}/revise`)).status()).toBe(409);
+    await success(await teacherB.patch(archivePath, { data: { archived: false } }));
+
     // 3. RBAC Matrix: Admin read-only 403, Teacher admin-API 403, Cross-teacher 404
     expect((await teacherA.get("/api/admin/overview")).status()).toBe(403);
     expect((await teacherA.get("/api/teachers")).status()).toBe(403);
     expect((await admin.post("/api/students", { data: { name: "x" } })).status()).toBe(403);
     expect((await admin.patch(`/api/students/${studentA.id}`, { data: { name: "y" } })).status()).toBe(403);
-    expect((await admin.patch(`/api/students/${studentA.id}/progress`, { data: { plan_id: resA.plan.id, total_sessions: 12 } })).status()).toBe(403);
+    const progressPath = `/api/students/${studentA.id}/progress`;
+    expect((await admin.patch(progressPath, { data: { plan_id: resA.plan.id, completed_sessions: 1 } })).status()).toBe(403);
     expect((await admin.post(`/api/plans/${resA.plan.id}/revise`)).status()).toBe(403);
     expect((await admin.post(`/api/students/${studentA.id}/share`, { data: { code: "123456", expires_at: null } })).status()).toBe(403);
     expect((await teacherB.get(`/api/students/${studentA.id}`)).status()).toBe(404);
     expect((await teacherB.get(`/api/students/${studentA.id}/report-preview`)).status()).toBe(404);
     expect((await teacherB.post(`/api/plans/${resA.plan.id}/revise`)).status()).toBe(404);
 
-    // 4. Plan Revision preserves completed sessions + saves draft total + 409 concurrency guards
-    await success(await teacherA.patch(`/api/students/${studentA.id}/progress`, {
-      data: { plan_id: resA.plan.id, total_sessions: 24, completed_sessions: 10 },
+    // 4. Revision progress uses the currently published version at confirmation.
+    expect((await teacherA.patch(progressPath, {
+      data: { plan_id: resA.plan.id, total_sessions: 36, completed_sessions: 10 },
+    })).status()).toBe(400);
+    await success(await teacherA.patch(progressPath, {
+      data: { plan_id: resA.plan.id, completed_sessions: 10 },
     }));
-    const { plan: draftP2 } = await success<{ plan: { id: string; revision: number; status: string } }>(
+    const { plan: draftP2 } = await success<{ plan: Plan }>(
       await teacherA.post(`/api/plans/${resA.plan.id}/revise`),
     );
     expect(draftP2.status).toBe("draft");
+    expect((await teacherA.patch(progressPath, {
+      data: { plan_id: draftP2.id, completed_sessions: 10 },
+    })).status()).toBe(409);
 
-    const updatedDraftProgress = await success<{ progress: { total_sessions: number; completed_sessions: number } }>(
-      await teacherA.patch(`/api/students/${studentA.id}/progress`, {
-        data: { plan_id: draftP2.id, total_sessions: 36 },
+    expect(draftP2.content.cycle).toBeDefined();
+    const { goals, training_directions, expected_at, nutrition, recovery } = draftP2.content;
+    const { plan: editedP2 } = await success<{ plan: Plan }>(
+      await teacherA.patch(`/api/plans/${draftP2.id}`, {
+        data: {
+          revision: draftP2.revision,
+          content: { goals, training_directions, expected_at, nutrition, recovery, rationale: "老师更新了训练总体思路。" },
+        },
       }),
     );
-    expect(updatedDraftProgress.progress).toEqual({ total_sessions: 36, completed_sessions: 10 });
+    expect(editedP2.content.cycle).toBeUndefined();
+    expect((await teacherA.post(`/api/plans/${editedP2.id}/publish`, { data: { revision: editedP2.revision } })).status()).toBe(409);
+    const { plan: plannedP2 } = await success<{ plan: Plan }>(
+      await teacherA.post(`/api/plans/${editedP2.id}/cycle`, {
+        data: { revision: editedP2.revision, total_sessions: 36 },
+      }),
+    );
+    const advanced = await success<{ progress: { total_sessions: number; completed_sessions: number } }>(
+      await teacherA.patch(progressPath, { data: { plan_id: resA.plan.id, completed_sessions: 12 } }),
+    );
+    expect(advanced.progress).toEqual({ total_sessions: 24, completed_sessions: 12 });
+    expect((await teacherA.patch(progressPath, {
+      data: { plan_id: resA.plan.id, completed_sessions: 25 },
+    })).status()).toBe(422);
 
     // Stale plan revision -> 409
     expect((await teacherA.post(`/api/plans/${draftP2.id}/publish`, { data: { revision: 99 } })).status()).toBe(409);
 
-    // Publish P2 -> completed sessions (10) are preserved!
-    await success(await teacherA.post(`/api/plans/${draftP2.id}/publish`, { data: { revision: draftP2.revision } }));
+    await success(await teacherA.post(`/api/plans/${draftP2.id}/publish`, { data: { revision: plannedP2.revision } }));
     const dirA = await success<{ students: { id: string; status: string; progress: { total_sessions: number; completed_sessions: number } | null }[] }>(
       await teacherA.get("/api/students"),
     );
     expect(dirA.students.find((entry) => entry.id === studentA.id)).toMatchObject({
       status: "training",
-      progress: { total_sessions: 36, completed_sessions: 10 },
+      progress: { total_sessions: 36, completed_sessions: 12 },
     });
     // Stale plan_id (superseded P1) -> 409 on progress update
-    expect((await teacherA.patch(`/api/students/${studentA.id}/progress`, {
-      data: { plan_id: resA.plan.id, total_sessions: 24, completed_sessions: 12 },
+    expect((await teacherA.patch(progressPath, {
+      data: { plan_id: resA.plan.id, completed_sessions: 13 },
     })).status()).toBe(409);
 
     // 5. Cross-student share isolation + 429 PIN rate limiting
@@ -300,22 +338,52 @@ test("security boundaries, plan revision progress, profile phone preservation, a
       data: { target_type: "plan", target_id: resB.plan.id, body: "cross-tenant" },
     })).status()).toBe(404);
 
+    // Each verified link keeps its own report and photo access on the same browser.
+    await success(await studentACtx.post(`/api/share/${shareB.token}/verify`, { data: { code: "445566", remember_me: true } }));
+    expect((await studentACtx.get(`/api/share/${shareA.token}`)).status()).toBe(200);
+    expect((await studentACtx.get(`/api/photos/${resA.photoId}`)).status()).toBe(200);
+    expect((await studentACtx.get(`/api/share/${shareB.token}`)).status()).toBe(200);
+    expect((await studentACtx.get(`/api/photos/${resB.photoId}`)).status()).toBe(200);
+    await success(await teacherA.delete(`/api/students/${studentA.id}/share`));
+    expect((await studentACtx.get(`/api/share/${shareA.token}`)).status()).toBe(410);
+    expect((await studentACtx.get(`/api/photos/${resA.photoId}`)).status()).toBe(404);
+    expect((await studentACtx.get(`/api/share/${shareB.token}`)).status()).toBe(200);
+    expect((await studentACtx.get(`/api/photos/${resB.photoId}`)).status()).toBe(200);
+
     // Brute-force PIN lockout (8 fails -> 401, 9th -> 429)
     for (let i = 0; i < 8; i++) {
       expect((await guestCtx.post(`/api/share/${shareB.token}/verify`, { data: { code: "000000" } })).status()).toBe(401);
     }
     expect((await guestCtx.post(`/api/share/${shareB.token}/verify`, { data: { code: "000000" } })).status()).toBe(429);
 
-    // 6. ReviewIntake UI smoke test
+    // 6. Record a lesson through the directory, then verify fresh consent in the review form.
     const teacherBrowser = await browser.newContext({ storageState: await teacherA.storageState() });
     try {
       const page = await teacherBrowser.newPage();
+      await page.goto("/workspace");
+      await page.getByRole("button", { name: `更新甲会员 ${stamp}的课程进度`, exact: true }).click();
+      const progressDialog = page.getByRole("dialog", { name: "更新课程进度", exact: true });
+      const courseTotal = progressDialog.getByLabel("课程总节数", { exact: true });
+      await expect(courseTotal).toHaveValue("36");
+      await expect(courseTotal).not.toBeEditable();
+      await progressDialog.getByLabel("已完成节数", { exact: true }).fill("13");
+      const progressSaved = page.waitForResponse((response) =>
+        response.url().endsWith(progressPath) && response.request().method() === "PATCH");
+      await progressDialog.getByRole("button", { name: "保存进度", exact: true }).click();
+      const progressResponse = await progressSaved;
+      expect(progressResponse.request().postDataJSON()).toEqual({ plan_id: draftP2.id, completed_sessions: 13 });
+      expect(progressResponse.ok()).toBe(true);
+      await expect(progressDialog).toBeHidden();
+
       const { assessment: reviewAssessment } = await success<{ assessment: { id: string } }>(
         await teacherA.post(`/api/students/${studentA.id}/assessments`, { data: { kind: "review" } }),
       );
       await page.goto(`/workspace/students/${studentA.id}/intake/${reviewAssessment.id}`);
       await expect(page.getByRole("heading", { name: /阶段复测录入/ })).toBeVisible();
-      await expect(page.getByRole("checkbox", { name: /学生已同意使用照片进行 AI 评估/ })).toBeVisible();
+      const consent = page.getByRole("checkbox", { name: /学生已同意使用照片进行 AI 评估/ });
+      await expect(consent).toBeDisabled();
+      await expect(consent).toBeVisible();
+      await expect(consent).not.toBeChecked();
     } finally {
       await teacherBrowser.close();
     }

@@ -490,13 +490,8 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
     const values = new FormData(event.currentTarget);
     try {
       if (operation === "progress") {
-        const total = Number(values.get("total_sessions"));
         const completed = Number(values.get("completed_sessions"));
-        if (completed > total) {
-          setDialogError("已完成节数不能大于课程总节数。");
-          return;
-        }
-        await send(`/api/students/${student.id}/progress`, "PATCH", { plan_id: student.plan_id, total_sessions: total, completed_sessions: completed });
+        await send(`/api/students/${student.id}/progress`, "PATCH", { plan_id: student.plan_id, completed_sessions: completed });
       } else if (operation === "profile") {
         const name = String(values.get("name") ?? "").trim();
         const rawPhone = String(values.get("phone") ?? "").trim();
@@ -593,7 +588,7 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
   if (modal?.kind === "progress") {
     const { student } = modal;
     const { progress, name } = student;
-    dialogTitle = student.status === "pending-plan" ? "设定节数" : "更新课程进度";
+    dialogTitle = "更新课程进度";
     dialogContent = (
       <form className={styles.dialogForm} onSubmit={(event) => {
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -609,8 +604,8 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
             修改姓名/电话
           </button>
         </div>
-        <label>课程总节数<AppInput name="total_sessions" type="number" required min={1} max={120} step={1} defaultValue={progress?.total_sessions ?? ""} autoFocus /></label>
-        <label>已完成节数<AppInput name="completed_sessions" type="number" required min={0} max={120} step={1} defaultValue={progress?.completed_sessions ?? 0} /></label>
+        <label>课程总节数<AppInput name="total_sessions" value={progress?.total_sessions ?? ""} readOnly /></label>
+        <label>已完成节数<AppInput name="completed_sessions" type="number" required min={0} max={progress?.total_sessions} step={1} defaultValue={progress?.completed_sessions ?? 0} autoFocus /></label>
         <Link className={styles.planLink} href={reportPath(student)}>查看评估与方案<ArrowRight size={14} aria-hidden="true" /></Link>
         <Feedback message={dialogError} />
         <div className={styles.dialogActions}>

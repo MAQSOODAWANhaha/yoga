@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -127,11 +128,11 @@ function storageFailure(error: unknown) {
   return new StorageError("无法连接 RustFS，请核对地址和服务状态。", "connection");
 }
 
-export async function putPhoto(config: ObjectStorageConfig, photo: NormalizedPhoto) {
+async function putPhoto(config: ObjectStorageConfig, photo: NormalizedPhoto) {
   const client = clientFor(config);
   const key = `assessments/${randomUUID()}.jpg`;
   try {
-    await client.send(new PutObjectCommand({
+    const { VersionId: versionId } = await client.send(new PutObjectCommand({
       Bucket: config.bucket,
       Key: key,
       Body: photo.bytes,
@@ -140,6 +141,7 @@ export async function putPhoto(config: ObjectStorageConfig, photo: NormalizedPho
     return {
       bucket: config.bucket,
       object_key: key,
+      version_id: versionId,
       content_type: photo.content_type,
       width_px: photo.width_px,
       height_px: photo.height_px,
@@ -153,8 +155,22 @@ export async function storePhoto(file: Blob, transaction?: Transaction) {
   const photo = await normalizePhoto(file);
   const { storage } = await getRuntimeSettings({}, transaction);
   const storageId = await rememberStorageLocation(storage, transaction);
-  const { object_key, content_type, width_px, height_px } = await putPhoto(storage, photo);
-  return { storage_location_id: storageId, object_key, content_type, width_px, height_px };
+  const { bucket, version_id: versionId, ...stored } = await putPhoto(storage, photo);
+  return {
+    photo: { storage_location_id: storageId, ...stored },
+    version_id: versionId,
+    async discard() {
+      try {
+        await clientFor(storage).send(new DeleteObjectCommand({
+          Bucket: bucket,
+          Key: stored.object_key,
+          VersionId: versionId,
+        }), { abortSignal: AbortSignal.timeout(storageTimeout) });
+      } catch (error) {
+        throw storageFailure(error);
+      }
+    },
+  };
 }
 
 export async function readObject(config: ObjectStorageConfig, bucket: string, key: string) {

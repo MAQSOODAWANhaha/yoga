@@ -35,12 +35,16 @@ const commentInput = z.object({
   target_id: z.uuid(),
   body: z.string().trim().min(1).max(2000),
 });
-const progressInput = z.object({
+const progressInput = z.strictObject({
   plan_id: z.uuid(),
-  total_sessions: z.number().int().min(1).max(120),
-  completed_sessions: z.number().int().min(0).optional(),
-}).refine(({ completed_sessions: completed, total_sessions: total }) => completed === undefined || completed <= total, {
-  path: ["completed_sessions"], message: "已完成节数不能超过计划节数",
+  completed_sessions: z.number().int().min(0),
+});
+const editablePlanInput = planSchema.pick({
+  goals: true, rationale: true, training_directions: true, expected_at: true, nutrition: true, recovery: true,
+});
+const assessmentUpdateInput = assessmentInputSchema.extend({
+  confirm_review_consent: z.boolean().optional(),
+  review_consent_photo_ids: z.array(z.uuid()).length(photoViews.length).optional(),
 });
 
 async function photoResponse(request: Request, id: string) {
@@ -51,7 +55,7 @@ async function photoResponse(request: Request, id: string) {
   if (staff) {
     await getStudent(staff, row.assessment.student_id);
   } else {
-    const grant = await readShareSession(request.headers);
+    const grant = await readShareSession(request.headers, row.assessment.student_id);
     if (!grant || !await sharedPhotoAllowed(grant, row.assessment, row.photo)) fail(404, "照片不存在");
   }
   const bytes = await readPhoto(row.photo.storage_location_id, row.photo.object_key);
@@ -172,9 +176,8 @@ async function dispatch(request: Request, path: string[]) {
         return json({ revoked: true });
       }
       if (operation === "comments" && method === "POST") {
-        await getStudent(actor, studentId, true);
         const input = await parseJson(request, commentInput);
-        return json({ comment: await addComment(studentId, "teacher", input.target_type, input.target_id, input.body) }, 201);
+        return json({ comment: await addComment(studentId, actor, input.target_type, input.target_id, input.body) }, 201);
       }
     }
   }
@@ -182,8 +185,9 @@ async function dispatch(request: Request, path: string[]) {
   if (resource === "assessments" && id) {
     const assessmentId = idFrom(id);
     if (!operation && method === "PATCH") {
-      const input = await parseJson(request, assessmentInputSchema);
-      return json({ assessment: await updateAssessment(actor, assessmentId, input) });
+      const { confirm_review_consent: confirmReviewConsent, review_consent_photo_ids: photoIds, ...input } =
+        await parseJson(request, assessmentUpdateInput);
+      return json({ assessment: await updateAssessment(actor, assessmentId, input, confirmReviewConsent ? photoIds ?? [] : undefined) });
     }
     if (operation === "photos" && method === "POST") {
       if (actor.role !== "teacher") fail(403, "由创建学生档案的老师上传照片");
@@ -210,13 +214,13 @@ async function dispatch(request: Request, path: string[]) {
   if (resource === "plans" && id) {
     const planId = idFrom(id);
     if (!operation && method === "PATCH") {
-      const input = await parseJson(request, z.object({ revision, content: planSchema }));
+      const input = await parseJson(request, z.object({ revision, content: editablePlanInput }));
       return json({ plan: await updatePlan(actor, planId, input.revision, input.content) });
     }
     if (operation === "publish" && method === "POST") {
       const input = await parseJson(request, z.object({
         revision,
-        total_sessions: z.number().int().min(1).max(120).optional(),
+        total_sessions: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max).optional(),
       }));
       return json({ plan: await publishPlan(actor, planId, input.revision, input.total_sessions) });
     }

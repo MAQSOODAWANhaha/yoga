@@ -1,5 +1,6 @@
 import { and, eq, lt, sql } from "drizzle-orm";
 import { fromDrizzle, PgBoss, type Job } from "pg-boss";
+import { hasConfirmedReviewConsent, reviewConsentRequiredMessage } from "@/server/assessment-consent";
 import { db, type Transaction } from "@/server/db";
 import {
   EVALUATION_PROMPT_VERSION,
@@ -7,7 +8,7 @@ import {
   isEvaluationMock,
   ModelError,
 } from "@/server/model";
-import { assessmentTasks, assessments, plans } from "@/server/schema";
+import { assessmentTasks, assessments, plans, trainingProgress } from "@/server/schema";
 import { getRuntimeSettings, SettingsError } from "@/server/settings";
 import { StorageError } from "@/server/storage";
 
@@ -112,6 +113,7 @@ async function saveAssessment(
     if (draft) {
       await tx.update(plans).set({ content: evaluated.plan, revision: draft.revision + 1 })
         .where(eq(plans.id, draft.id));
+      await tx.delete(trainingProgress).where(eq(trainingProgress.plan_id, draft.id));
       return;
     }
     await tx.insert(plans).values({
@@ -140,6 +142,9 @@ async function processEvaluation(job: EvaluationJob) {
   }
   let model = isEvaluationMock() ? "synthetic-local" : "";
   try {
+    if (snapshot.source_plan && !hasConfirmedReviewConsent(snapshot.input)) {
+      throw new ModelError(reviewConsentRequiredMessage, false);
+    }
     const configuration = await getRuntimeSettings();
     model = isEvaluationMock() ? "synthetic-local" : configuration.openai.model_id;
     console.info("Started evaluation task", {

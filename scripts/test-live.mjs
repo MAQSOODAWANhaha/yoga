@@ -36,6 +36,7 @@ async function signIn(email, password) {
 }
 
 async function uploadViews(path, cookie, shift) {
+  const photoIds = [];
   for (const view of ["front", "back", "side"]) {
     const offset = view === "back" ? -shift : shift;
     const side = view === "side";
@@ -51,20 +52,30 @@ async function uploadViews(path, cookie, shift) {
     form.set("file", new Blob([file], { type: "image/png" }), `${view}.png`);
     form.set("view", view);
     if (side) form.set("side", "left");
-    await request(`${path}/photos`, { method: "POST", cookie, form });
+    const { value: { photo } } = await request(`${path}/photos`, { method: "POST", cookie, form });
+    photoIds.push(photo.id);
   }
+  return photoIds;
 }
 
 async function assess(studentPath, cookie, kind, shift, data) {
   const { value: { assessment } } = await request(`${studentPath}/assessments`, { method: "POST", cookie, data: { kind } });
   const path = `/api/assessments/${assessment.id}`;
-  if (data) {
-    const { value: detail } = await request(studentPath, { cookie });
-    const created = detail.assessments.find((entry) => entry.id === assessment.id);
-    if (!created) throw new Error("The synthetic assessment was not created.");
-    await request(path, { method: "PATCH", cookie, data: { ...created.input_data, ...data } });
+  const { value: detail } = await request(studentPath, { cookie });
+  const created = detail.assessments.find((entry) => entry.id === assessment.id);
+  if (!created) throw new Error("The synthetic assessment was not created.");
+  if (kind === "review" && created.input_data.consent !== false) {
+    throw new Error("The new synthetic reassessment did not require fresh photo authorization.");
   }
-  await uploadViews(path, cookie, shift);
+  const photoIds = await uploadViews(path, cookie, shift);
+  await request(path, {
+    method: "PATCH", cookie,
+    data: {
+      ...created.input_data,
+      ...data,
+      ...(kind === "review" ? { review_consent_photo_ids: photoIds } : {}),
+    },
+  });
   await request(`${path}/generate`, { method: "POST", cookie, data: { request_id: randomUUID() } });
   const started = Date.now();
   while (Date.now() - started < 180_000) {
@@ -78,7 +89,7 @@ async function assess(studentPath, cookie, kind, shift, data) {
       if (!content || !result?.summary || !content.rationale
         || !Array.isArray(content.training_directions) || content.training_directions.length < 2 || content.training_directions.length > 4
         || !content.training_directions.every(({ title, target, guidance }) => title && target && guidance)
-        || content.schedule?.length || content.cycle
+        || content.schedule?.length || content.cycle || content.retests?.length
         || result.observations.length > 6
         || !result.observations.every((item) => item.title && item.evidence && item.source)
         || !Array.isArray(result.highlights) || !content.nutrition?.training_day || !content.recovery?.review
@@ -161,6 +172,20 @@ async function main() {
     const publish = (draft) => request(`/api/plans/${draft.id}/publish`, {
       method: "POST", cookie: teacher, data: { revision: draft.revision },
     });
+    const planCycle = async (draft, totalSessions) => {
+      const { value: { plan } } = await request(`/api/plans/${draft.id}/cycle`, {
+        method: "POST", cookie: teacher, timeoutMs: 100_000,
+        data: { revision: draft.revision, total_sessions: totalSessions },
+      });
+      const { cycle, retests } = plan.content;
+      if (cycle?.phases.length !== 4 || cycle.phases.reduce((total, phase) => total + phase.lessons, 0) !== totalSessions
+        || cycle.phases.some(({ title, guidance, target }) => !title || !guidance || !target)
+        || retests?.length !== 3 || retests.some(({ lesson }, index) => lesson < 1 || lesson > totalSessions
+          || (index > 0 && lesson <= retests[index - 1].lesson))) {
+        throw new Error("Generated cycle did not match the four-phase structure, retest checkpoints, or planned session total");
+      }
+      return plan;
+    };
     const first = await assess(studentPath, teacher, "initial", 3, data);
     const directoryEntry = async () => {
       const { value: { students } } = await request("/api/students", { cookie: teacher });
@@ -168,15 +193,8 @@ async function main() {
     };
     if ((await directoryEntry())?.status !== "pending-plan") throw new Error("Completed intake did not enter course planning");
     const totalSessions = 60;
-    const { value: { plan: firstPlan } } = await request(`/api/plans/${first.draft.id}/cycle`, {
-      method: "POST", cookie: teacher, timeoutMs: 100_000,
-      data: { revision: first.draft.revision, total_sessions: totalSessions },
-    });
+    const firstPlan = await planCycle(first.draft, totalSessions);
     const { cycle, retests } = firstPlan.content;
-    if (cycle?.phases.length !== 4 || cycle.phases.reduce((total, phase) => total + phase.lessons, 0) !== totalSessions
-      || cycle.phases.some(({ title, guidance, target }) => !title || !guidance || !target)) {
-      throw new Error("Generated cycle did not match the four-phase structure or planned session total");
-    }
     console.log("合成初评周期规划", JSON.stringify({ cycle, retests }));
     const { value: staffReport } = await request(`${studentPath}/report-preview`, { cookie: teacher });
     if (staffReport.version !== 2 || staffReport.plans.find(({ id }) => id === firstPlan.id)?.timeline?.total_sessions !== totalSessions) {
@@ -189,16 +207,17 @@ async function main() {
     }
     await request(`${studentPath}/progress`, {
       method: "PATCH", cookie: teacher,
-      data: { plan_id: firstPlan.id, total_sessions: totalSessions, completed_sessions: totalSessions },
+      data: { plan_id: firstPlan.id, completed_sessions: totalSessions },
     });
     if ((await directoryEntry())?.status !== "reassess") throw new Error("Completed stage did not become ready for reassessment");
     console.log("档案状态与周期：待设定节数、已保存课次、训练中和待复评均已核对。");
-    const second = await assess(studentPath, teacher, "review", 1);
+    const second = await assess(studentPath, teacher, "review", 1, { consent: true, confirm_review_consent: true });
     if (second.draft.stage !== 2 || second.state.source_plan_id !== first.draft.id || second.state.comparison_id !== first.state.id) {
       throw new Error("The first reassessment did not reference the initial photos and first published plan.");
     }
-    await publish(second.draft);
-    const third = await assess(studentPath, teacher, "review", 0);
+    const secondPlan = await planCycle(second.draft, 48);
+    await publish(secondPlan);
+    const third = await assess(studentPath, teacher, "review", 0, { consent: true, confirm_review_consent: true });
     if (third.draft.stage !== 3 || third.state.source_plan_id !== second.draft.id || third.state.comparison_id !== second.state.id) {
       throw new Error("The second reassessment did not reference the immediately preceding photos and published plan.");
     }

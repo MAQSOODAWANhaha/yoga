@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import sharp from "sharp";
 import { blankAssessment } from "@/lib/contracts";
-import { generateCyclePlan, generateEvaluation, ModelError, probeOpenAI } from "@/server/model";
+import { generateCyclePlan, generateEvaluation, ModelError, probeOpenAI, type CycleGenerationInput } from "@/server/model";
+import type { EvaluationSnapshot } from "@/server/schema";
 import { normalizePhoto, StorageError } from "@/server/storage";
 
 test("photo normalization uses verified image data and strips metadata", async () => {
@@ -78,7 +79,7 @@ test("OpenAI probe sends a synthetic image and rejects an incorrect structured r
   }
 });
 
-test("generateEvaluation preserves posture details, highlights, and cycle even without professional_advice", async () => {
+test("generateEvaluation preserves assessment details and leaves detailed planning for the cycle request", async () => {
   const samplePayload = {
     analysis_result: {
       summary: "站姿显示画面右侧肩位略低，体重偏轻，可先建立对称支撑与核心稳定。",
@@ -212,16 +213,18 @@ test("generateEvaluation preserves posture details, highlights, and cycle even w
   try {
     const address = server.address();
     assert.ok(address && typeof address === "object");
-    const generated = await generateEvaluation({
+    const config = {
       base_url: `http://127.0.0.1:${address.port}/v1`,
       api_key: "test-local",
       model_id: "stub-vision",
       timeout_ms: 4000,
-    }, {
+    };
+    const snapshot: EvaluationSnapshot = {
       kind: "evaluation",
       input: {
         ...blankAssessment,
         age: 26,
+        gender: "female",
         height_cm: 175,
         weight_kg: 52,
         consent: true,
@@ -230,15 +233,16 @@ test("generateEvaluation preserves posture details, highlights, and cycle even w
       },
       photo_groups: [],
       source_plan: null,
-    });
+    };
+    const generated = await generateEvaluation(config, snapshot);
     assert.equal(generated.analysis_result.highlights.length, 2);
     assert.equal(generated.analysis_result.details?.outlook, "系统训练可明显改善");
     assert.equal(generated.analysis_result.details?.grade, "B");
     assert.deepEqual(generated.analysis_result.observations.map((item) => item.severity), ["mild", "moderate"]);
     assert.equal(generated.analysis_result.details?.causes.length, 1);
     assert.equal(generated.analysis_result.details?.risks.length, 1);
-    assert.equal(generated.plan.cycle?.phases.length, 4);
-    assert.equal(generated.plan.cycle?.phases[0].weekly_action, "每周：3 次呼吸与死虫激活");
+    assert.deepEqual(generated.plan.cycle_recommendation, { recommended_min: 36, recommended_max: 48, weekly_lessons: 3 });
+    assert.equal(generated.plan.cycle, undefined);
     assert.deepEqual(generated.analysis_result.posture_metrics?.map(({ label, value, unit }) => [label, value, unit]), [["双肩高低差", 1.2, "cm"]]);
     assert.equal(generated.analysis_result.photo_marks?.[0].points.length, 2);
     assert.equal(generated.analysis_result.observations[1].measure, "BMI 17.0");
@@ -246,8 +250,15 @@ test("generateEvaluation preserves posture details, highlights, and cycle even w
     assert.equal(generated.plan.nutrition?.daily_kcal, 1900);
     assert.equal(generated.plan.nutrition?.macros?.reduce((sum, { percent }) => sum + percent, 0), 100);
     assert.equal(generated.plan.recovery?.positions?.length, 2);
-    assert.deepEqual(generated.plan.retests?.map(({ lesson }) => lesson), [12, 24, 48]);
+    assert.equal(generated.plan.retests, undefined);
     assert.equal(generated.plan.focus, "对称站姿 · 核心唤醒 · BMI 回到参考");
+    const youth = await generateEvaluation(config, {
+      ...snapshot,
+      input: { ...snapshot.input, age: 17 },
+    });
+    assert.equal(youth.plan.nutrition?.daily_kcal, null);
+    assert.deepEqual(youth.plan.nutrition?.macros, []);
+    assert.equal(youth.plan.nutrition?.meals.length, 3);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
@@ -492,12 +503,13 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
   try {
     const address = server.address();
     assert.ok(address && typeof address === "object");
-    const generated = await generateCyclePlan({
+    const config = {
       base_url: `http://127.0.0.1:${address.port}/v1`,
       api_key: "test-local",
       model_id: "stub-vision",
       timeout_ms: 4000,
-    }, {
+    };
+    const input: CycleGenerationInput = {
       assessment_summary: "站姿显示画面右侧肩位略低。",
       observations: [{ title: "高低肩", text: "右肩略低", severity: "mild" }],
       plan: {
@@ -511,7 +523,8 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
       },
       total_sessions: 36,
       weekly_lessons: 3,
-    });
+    };
+    const generated = await generateCyclePlan(config, input);
     assert.equal(capturedFormat, "yoga_cycle_plan_v1");
     assert.match(capturedInput, /"total_sessions":36/);
     assert.equal(generated.request_id, "resp_cycle_36");
@@ -521,6 +534,10 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
     assert.deepEqual(generated.cycle.phases.map((phase) => phase.lessons), [6, 12, 12, 6]);
     assert.equal(generated.retests.length, 3);
     assert.equal(generated.focus, "稳肩带 · 立核心 · 顺呼吸");
+    for (const lessons of [[12, 12, 36], [12, 24, 35]]) {
+      cyclePayload.retests = cyclePayload.retests.map((retest, index) => ({ ...retest, lesson: lessons[index] }));
+      await assert.rejects(generateCyclePlan(config, input), /阶段课次或复测节点无效/u);
+    }
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());

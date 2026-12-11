@@ -48,6 +48,8 @@ Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库�
 | `RUSTFS_SECRET_ACCESS_KEY` | 单独用 `openssl rand -hex 24` 生成 RustFS 密钥。访问账号和私有桶默认是 `yoga-storage`、`yoga-photos`，可在模板中配置。 |
 | `ADMIN_EMAIL`、`ADMIN_PASSWORD` | 首位管理员的登录邮箱和至少 12 字符的密码。同一邮箱已经是管理员时，重新部署会保留其当前密码。 |
 | `OPENAI_*` | 可选默认值。管理员可在「服务配置」里填写和测试，后台保存的值优先。 |
+| `TRUSTED_PROXY_IPS`、`TRUST_X_REAL_IP` | 通过反代提供工作台时，填写受信代理地址并由入口清洗客户端地址头。仅在 Web 只经受信入口访问且入口覆盖 `X-Real-IP` 时，可使用 `TRUST_X_REAL_IP=1`。 |
+| `ALLOW_PRIVATE_OPENAI_URL` | 使用经授权的内网模型网关时设为 `1`。 |
 
 Web 在容器内监听 `3000`，默认映射到宿主机 `127.0.0.1:3000`。已有的宿主机反向代理使用 `443` 提供 HTTPS，并转发到该地址。`APP_PORT` 可避开宿主机端口冲突。反代需放行 15 MiB 照片及表单开销，并为同步 AI 规划请求预留响应时间（`OPENAI_TIMEOUT_MS` 默认 180 秒）。PostgreSQL `5432` 和 RustFS `9000` 通过 Compose 内网访问，RustFS 控制台关闭。Worker 和初始化任务无入站端口。
 

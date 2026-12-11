@@ -157,7 +157,7 @@ export const planSchema = z.object({
   recovery: recoverySchema.optional(),
   /** v9：本阶段一句话目标（如「稳腰骶 · 正力线 · BMI 回归 <24」） */
   focus: z.string().trim().max(60).optional(),
-  /** v9：照片复测节点，lesson 按建议课次上限计 */
+  /** 具有明确四阶段课次的规划保存绝对 lesson，早期计划按建议课次上限计。 */
   retests: z.array(z.object({
     lesson: z.number().int().min(1).max(120),
     views: z.string().trim().min(1).max(20),
@@ -275,7 +275,7 @@ export type Comment = {
   body: string;
   created_at: string;
 };
-export type Student = { id: string; name: string; owner_id: string; created_at: string };
+export type Student = { id: string; name: string; owner_id: string; created_at: string; archived_at: string | null };
 export type StudentDetail = {
   student: Student;
   assessments: Assessment[];

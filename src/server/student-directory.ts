@@ -4,8 +4,9 @@ import type { AssessmentInput, AssessmentResult, StaffUser } from "@/lib/contrac
 import type { StudentDirectoryEntry, StudentDirectoryStatus, StudentTrainingProgress } from "@/lib/student-directory";
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
-import { getStudent } from "./records";
+import { latestPublishedPlan } from "./records";
 import { assessments, assessmentTasks, comments, photos, plans, students, trainingProgress, user } from "./schema";
+import { lockOwnedStudent } from "./student-access";
 
 const shanghaiDay = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
@@ -102,8 +103,10 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
     else assessmentsByStudent.set(assessment.student_id, [assessment]);
   }
   const activePlans = new Map<string, DirectoryPlan>();
+  const publishedPlans = new Map<string, DirectoryPlan>();
   for (const plan of planRows) {
     if (!activePlans.has(plan.student_id)) activePlans.set(plan.student_id, plan);
+    if (plan.status === "published" && !publishedPlans.has(plan.student_id)) publishedPlans.set(plan.student_id, plan);
   }
   const today = shanghaiDay.format();
   const pendingByStudent = new Map<string, DirectoryAssessment>();
@@ -140,8 +143,9 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
       kind === "review" && stage === plan.stage && !completed) : undefined;
     const pending = pendingByStudent.get(id);
     const rawTaskStatus = pending?.latest_task_id ? taskStatusById.get(pending.latest_task_id) ?? null : null;
-    const progress = plan && plan.total_sessions !== null && plan.completed_sessions !== null
-      ? { total_sessions: plan.total_sessions, completed_sessions: plan.completed_sessions } : null;
+    const published = publishedPlans.get(id);
+    const progress = published && published.total_sessions !== null && published.completed_sessions !== null
+      ? { total_sessions: published.total_sessions, completed_sessions: published.completed_sessions } : null;
     const issues = new Set<string>();
     for (const observation of recent?.observations ?? []) {
       const title = observation.title?.trim();
@@ -163,53 +167,34 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
         photo_count: photoCountByAssessment.get(pending.id) ?? 0,
         task_status: rawTaskStatus && rawTaskStatus !== "succeeded" ? rawTaskStatus : null,
       } : null,
-      plan_id: plan?.id ?? null,
+      plan_id: progress ? published?.id ?? null : null,
       progress,
       comment_count: commentsByStudent.get(id) ?? 0,
     };
   });
 }
 
-async function lockStudent(tx: Transaction, id: string) {
-  const [student] = await tx.select({ archived_at: students.archived_at }).from(students).where(eq(students.id, id)).for("update");
-  if (!student) fail(404, "学生档案不存在");
-  return student;
-}
-
-export async function updateStudentProgress(actor: StaffUser, studentId: string, input: { plan_id: string; total_sessions: number; completed_sessions?: number }) {
-  await getStudent(actor, studentId, true);
+export async function updateStudentProgress(actor: StaffUser, studentId: string, input: { plan_id: string; completed_sessions: number }) {
   return db.transaction(async (tx) => {
-    await lockStudent(tx, studentId);
-    const activeRows = await directoryPlans(tx, [studentId]);
-    const active = activeRows[0];
-    const targetPlan = active?.id === input.plan_id
-      ? active
-      : activeRows.find((entry) =>
-          entry.id === input.plan_id
-          && entry.status === "draft"
-          && entry.stage >= (active?.stage ?? 0),
-        );
-    if (!targetPlan) fail(409, "当前训练方案已变化，请刷新档案后重试");
-    let baselineCompleted = targetPlan.completed_sessions ?? 0;
-    if (targetPlan.status === "draft" && targetPlan.completed_sessions === null && active?.status === "published" && active.stage === targetPlan.stage) {
-      baselineCompleted = active.completed_sessions ?? 0;
+    const student = await lockOwnedStudent(tx, actor, studentId);
+    if (student.archived_at) fail(409, "请先恢复训练再更新进度");
+    const active = await latestPublishedPlan(tx, studentId);
+    if (active?.id !== input.plan_id) fail(409, "当前生效方案已变化，请刷新档案后重试");
+    const [progress] = await tx.select().from(trainingProgress).where(eq(trainingProgress.plan_id, active.id));
+    if (!progress) fail(409, "生效方案没有课程总节数，请在报告中修订并重新发布");
+    const completed = input.completed_sessions;
+    if (completed > progress.total_sessions) fail(422, "已完成节数不能超过计划节数");
+    if (completed !== progress.completed_sessions) {
+      await tx.update(trainingProgress).set({ completed_sessions: completed, updated_at: new Date() })
+        .where(eq(trainingProgress.plan_id, active.id));
     }
-    const total = input.total_sessions;
-    const completed = Math.min(input.completed_sessions ?? baselineCompleted, total);
-    if (targetPlan.total_sessions !== total || targetPlan.completed_sessions !== completed) {
-      await tx.insert(trainingProgress).values({ plan_id: targetPlan.id, total_sessions: total, completed_sessions: completed }).onConflictDoUpdate({
-        target: trainingProgress.plan_id,
-        set: { total_sessions: total, completed_sessions: completed, updated_at: new Date() },
-      });
-    }
-    return { total_sessions: total, completed_sessions: completed };
+    return { total_sessions: progress.total_sessions, completed_sessions: completed };
   });
 }
 
 export async function updateStudentArchive(actor: StaffUser, studentId: string, archived: boolean) {
-  await getStudent(actor, studentId, true);
   return db.transaction(async (tx) => {
-    const student = await lockStudent(tx, studentId);
+    const student = await lockOwnedStudent(tx, actor, studentId);
     if (archived !== Boolean(student.archived_at)) {
       await tx.update(students).set({ archived_at: archived ? new Date() : null }).where(eq(students.id, studentId));
     }

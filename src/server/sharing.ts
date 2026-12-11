@@ -2,14 +2,16 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
 import type { Comment, StaffUser } from "@/lib/contracts";
-import { db } from "./db";
+import { db, type Transaction } from "./db";
 import { fail } from "./http";
 import { getStudent, shareSummary } from "./records";
 import { loadReportView } from "./report-view";
 import { assessments, comments, photos, plans, shareAttempts, shares, shareSessions } from "./schema";
+import { lockOwnedStudent } from "./student-access";
 
 const derive = promisify(scrypt);
 const sessionCookie = "yoga_share";
+const shareCookieName = (studentId: string) => `${sessionCookie}_${studentId}`;
 const rememberLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 const sessionOnlyLifetimeMs = 24 * 60 * 60 * 1000;
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -37,33 +39,38 @@ async function hashCode(code: string, salt = randomBytes(16).toString("hex")) {
 
 export async function setShare(actor: StaffUser, studentId: string, code: string, expiresAt: Date | null) {
   await getStudent(actor, studentId, true);
-  if (expiresAt && expiresAt.getTime() <= Date.now()) fail(422, "分享有效期应晚于当前时间");
   const codeHash = await hashCode(code);
   const token = randomBytes(24).toString("base64url");
-  const [share] = await db.insert(shares).values({ student_id: studentId, access_code_hash: codeHash, expires_at: expiresAt, token })
-    .onConflictDoUpdate({
-      target: shares.student_id,
-      set: {
-        access_code_hash: codeHash, expires_at: expiresAt, revoked_at: null,
-        token: sql`case when ${shares.revoked_at} is not null then ${token} else ${shares.token} end`,
-        access_version: sql`${shares.access_version} + 1`,
-      },
-    }).returning();
-  await db.delete(shareAttempts).where(eq(shareAttempts.share_id, share.id));
-  return shareSummary(share);
+  return db.transaction(async (tx) => {
+    await lockOwnedStudent(tx, actor, studentId);
+    if (expiresAt && expiresAt.getTime() <= Date.now()) fail(422, "分享有效期应晚于当前时间");
+    const [share] = await tx.insert(shares).values({ student_id: studentId, access_code_hash: codeHash, expires_at: expiresAt, token })
+      .onConflictDoUpdate({
+        target: shares.student_id,
+        set: {
+          access_code_hash: codeHash, expires_at: expiresAt, revoked_at: null,
+          token: sql`case when ${shares.revoked_at} is not null then ${token} else ${shares.token} end`,
+          access_version: sql`${shares.access_version} + 1`,
+        },
+      }).returning();
+    await tx.delete(shareAttempts).where(eq(shareAttempts.share_id, share.id));
+    return shareSummary(share);
+  });
 }
 
 export async function revokeShare(actor: StaffUser, studentId: string) {
-  await getStudent(actor, studentId, true);
-  await db.update(shares).set({ revoked_at: new Date(), access_version: sql`${shares.access_version} + 1` })
-    .where(eq(shares.student_id, studentId));
-  await db.delete(shareSessions).where(lt(shareSessions.expires_at, new Date()));
+  await db.transaction(async (tx) => {
+    await lockOwnedStudent(tx, actor, studentId);
+    const [revoked] = await tx.update(shares).set({ revoked_at: new Date(), access_version: sql`${shares.access_version} + 1` })
+      .where(eq(shares.student_id, studentId)).returning({ id: shares.id });
+    if (revoked) await tx.delete(shareSessions).where(eq(shareSessions.share_id, revoked.id));
+  });
 }
 
 export async function updateShareExpiry(actor: StaffUser, studentId: string, expiresAt: Date | null) {
-  await getStudent(actor, studentId, true);
-  if (expiresAt && expiresAt.getTime() <= Date.now()) fail(422, "分享有效期应晚于当前时间");
   return db.transaction(async (tx) => {
+    await lockOwnedStudent(tx, actor, studentId);
+    if (expiresAt && expiresAt.getTime() <= Date.now()) fail(422, "分享有效期应晚于当前时间");
     const [existing] = await tx.select().from(shares).where(eq(shares.student_id, studentId)).for("update");
     if (!existing || existing.revoked_at) fail(404, "尚未开通有效分享链接");
     const [updated] = await tx.update(shares).set({ expires_at: expiresAt }).where(eq(shares.id, existing.id)).returning();
@@ -84,17 +91,19 @@ async function getShare(token: string) {
   return share;
 }
 
-function sessionToken(headers: Headers) {
-  const cookie = headers.get("cookie")?.split(";").map((part) => part.trim())
-    .find((entry) => entry.startsWith(`${sessionCookie}=`))?.slice(sessionCookie.length + 1);
-  return cookie && /^[A-Za-z0-9_-]{43}$/.test(cookie) ? cookie : null;
+function sessionToken(headers: Headers, studentId: string) {
+  const cookies = headers.get("cookie")?.split(";").map((part) => part.trim()) ?? [];
+  const value = (name: string) => cookies.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+  const token = value(shareCookieName(studentId)) ?? value(sessionCookie);
+  return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
 }
 
-export async function readShareSession(headers: Headers) {
-  const token = sessionToken(headers);
+export async function readShareSession(headers: Headers, studentId: string) {
+  const token = sessionToken(headers, studentId);
   if (!token) return null;
   const [row] = await db.select({ session: shareSessions, share: shares }).from(shareSessions)
-    .innerJoin(shares, eq(shares.id, shareSessions.share_id)).where(eq(shareSessions.id, hashToken(token)));
+    .innerJoin(shares, eq(shares.id, shareSessions.share_id))
+    .where(and(eq(shareSessions.id, hashToken(token)), eq(shares.student_id, studentId)));
   if (!row || !usable(row.share) || row.session.expires_at.getTime() <= Date.now()
     || row.session.access_version !== row.share.access_version) return null;
   return row.share;
@@ -102,7 +111,7 @@ export async function readShareSession(headers: Headers) {
 
 export async function requireShare(headers: Headers, token: string) {
   const share = await getShare(token);
-  const session = await readShareSession(headers);
+  const session = await readShareSession(headers, share.student_id);
   if (session?.id !== share.id || session.access_version !== share.access_version) fail(401, "请输入访问码");
   return share;
 }
@@ -134,7 +143,7 @@ export async function verifyShare(token: string, code: string, rememberMe = true
     await tx.delete(shareAttempts).where(eq(shareAttempts.share_id, share.id));
   });
   return {
-    name: sessionCookie, value: browserToken, httpOnly: true, sameSite: "lax" as const,
+    name: shareCookieName(share.student_id), value: browserToken, httpOnly: true, sameSite: "lax" as const,
     secure: process.env.APP_URL?.startsWith("https:") ?? false, path: "/api",
     ...(cookieExpires ? { expires: cookieExpires } : {}),
   };
@@ -149,8 +158,8 @@ export async function reportPreview(actor: StaffUser, studentId: string) {
   return loadReportView(studentId, { type: "preview", name: student.name });
 }
 
-async function isPublishedAssessment(studentId: string, assessmentId: string) {
-  const [publishedPlan] = await db.select({ id: plans.id }).from(plans).where(and(
+async function isPublishedAssessment(studentId: string, assessmentId: string, conn: Transaction | typeof db = db) {
+  const [publishedPlan] = await conn.select({ id: plans.id }).from(plans).where(and(
     eq(plans.assessment_id, assessmentId), eq(plans.student_id, studentId), eq(plans.status, "published"),
   )).limit(1);
   return Boolean(publishedPlan);
@@ -158,25 +167,40 @@ async function isPublishedAssessment(studentId: string, assessmentId: string) {
 
 export async function addComment(
   studentId: string,
+  author: "student" | StaffUser,
+  targetType: Comment["target_type"],
+  targetId: string,
+  body: string,
+) {
+  if (author === "student") return insertComment(db, studentId, "student", targetType, targetId, body);
+  return db.transaction(async (tx) => {
+    await lockOwnedStudent(tx, author, studentId);
+    return insertComment(tx, studentId, "teacher", targetType, targetId, body);
+  });
+}
+
+async function insertComment(
+  conn: Transaction | typeof db,
+  studentId: string,
   author: Comment["author_role"],
   targetType: Comment["target_type"],
   targetId: string,
   body: string,
 ) {
   if (targetType === "plan") {
-    const [plan] = await db.select({ status: plans.status }).from(plans).where(and(
+    const [plan] = await conn.select({ status: plans.status }).from(plans).where(and(
       eq(plans.id, targetId), eq(plans.student_id, studentId),
     ));
     if (plan?.status !== "published") fail(404, "已发布计划不存在");
   } else {
-    const [record] = await db.select({ id: assessments.id, analysis_result: assessments.analysis_result }).from(assessments).where(and(
+    const [record] = await conn.select({ id: assessments.id, analysis_result: assessments.analysis_result }).from(assessments).where(and(
       eq(assessments.id, targetId), eq(assessments.student_id, studentId),
     ));
-    if (!record?.analysis_result || !(await isPublishedAssessment(studentId, record.id))) {
+    if (!record?.analysis_result || !(await isPublishedAssessment(studentId, record.id, conn))) {
       fail(404, "已发布评估不存在");
     }
   }
-  const [comment] = await db.insert(comments).values({ student_id: studentId, author_role: author, target_type: targetType, target_id: targetId, body }).returning();
+  const [comment] = await conn.insert(comments).values({ student_id: studentId, author_role: author, target_type: targetType, target_id: targetId, body }).returning();
   return comment;
 }
 

@@ -31,7 +31,7 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
       <MessageCircle size={15} aria-hidden="true" />上课反馈（{commentCount}）
     </a>
   ) : null;
-  if (!editable) return feedbackLink;
+  if (!editable || detail?.student.archived_at) return feedbackLink;
 
   const record = detail?.assessments.find(({ id }) => id === assessment?.id);
   const locked = Boolean(detail?.plans.some(({ assessment_id: assessmentId, status }) =>
@@ -106,6 +106,7 @@ function ReportPreview() {
   const backHref = isAdmin ? "/workspace/students" : "/workspace";
   const dossier = `/workspace/students/${id}`;
   const editable = account.role === "teacher" && detail?.student.owner_id === account.id;
+  const canTrain = editable && !detail?.student.archived_at;
   const ready = Boolean(view && !error && (detail || detailError));
   const setBarAction = useSetWorkspaceBarAction();
 
@@ -131,11 +132,8 @@ function ReportPreview() {
     await Promise.all([loadReport(), reload()]);
   }
 
-  async function publishReportPlan(plan: ReportPlan, total: number | undefined) {
-    await send(`/api/plans/${plan.id}/publish`, "POST", {
-      revision: plan.revision,
-      ...(total !== undefined ? { total_sessions: total } : {}),
-    });
+  async function publishReportPlan(plan: ReportPlan) {
+    await send(`/api/plans/${plan.id}/publish`, "POST", { revision: plan.revision });
     await Promise.all([loadReport(), reload()]);
   }
 
@@ -170,13 +168,13 @@ function ReportPreview() {
           key={`${id}:${requestedAssessment ?? "current"}`}
           view={view}
           initialAssessmentId={requestedAssessment}
-          canPlan={editable}
+          canPlan={canTrain}
           readOnly={isAdmin}
           isPreview
-          onSaveTotal={editable ? savePlanTotal : undefined}
-          onPublishPlan={editable ? publishReportPlan : undefined}
-          onEditPlan={editable ? (target) => setEditingPlanId(target.id) : undefined}
-          onRevisePlan={editable ? revisePlanDraft : undefined}
+          onSaveTotal={canTrain ? savePlanTotal : undefined}
+          onPublishPlan={canTrain ? publishReportPlan : undefined}
+          onEditPlan={canTrain ? (target) => setEditingPlanId(target.id) : undefined}
+          onRevisePlan={canTrain ? revisePlanDraft : undefined}
           onReplyComment={editable ? replyComment : undefined}
           canReplyTarget={(targetType, targetId) => targetType === "plan"
             ? detail?.plans.find((item) => item.id === targetId)?.status === "published"

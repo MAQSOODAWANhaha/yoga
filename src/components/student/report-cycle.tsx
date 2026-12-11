@@ -11,6 +11,7 @@ import { cycleLessonBounds, type CycleTimeline, type TrainingCycle } from "@/lib
 import styles from "./report-cycle.module.css";
 
 const { min: minimum, max: maximum } = cycleLessonBounds;
+const invalidSessionTotal = `请输入 ${minimum}–${maximum} 之间的整数课次。`;
 const presets = [24, 36, 48, 60];
 const tickPositions = ["0%", "25%", "50%", "75%", "100%"] as const;
 
@@ -18,16 +19,16 @@ export type PlanCycleControls = {
   plan: ReportPlan;
   canPlan: boolean;
   onSaveTotal?: (plan: ReportPlan, total: number) => Promise<void>;
-  onPublishPlan?: (plan: ReportPlan, total: number | undefined) => Promise<void>;
+  onPublishPlan?: (plan: ReportPlan) => Promise<void>;
   onEditPlan?: (plan: ReportPlan) => void;
   onRevisePlan?: (plan: ReportPlan) => Promise<string | void>;
 };
 
 export type CyclePlannerState = ReturnType<typeof useCyclePlanner>;
 
-function clampSessions(raw: string | undefined, fallback: number) {
-  const value = raw?.trim() ? Number(raw) : fallback;
-  return Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, Math.round(value))) : fallback;
+function readSessionTotal(raw: string) {
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= minimum && value <= maximum ? value : null;
 }
 
 function formatShortDate(value: string | null) {
@@ -42,11 +43,9 @@ export function useCyclePlanner({ plan, canPlan, onSaveTotal, onPublishPlan, onR
   const hasCycle = Boolean(cycle && timeline);
   const defaultTotal = plan.total_sessions ?? timeline?.total_sessions ?? recommendation?.recommended_max ?? 24;
   const [syncedDefault, setSyncedDefault] = useState(defaultTotal);
-  const [selectedTotal, setSelectedTotal] = useState<number>(defaultTotal);
   const [input, setInput] = useState<string>(String(defaultTotal));
   if (syncedDefault !== defaultTotal) {
     setSyncedDefault(defaultTotal);
-    setSelectedTotal(defaultTotal);
     setInput(String(defaultTotal));
   }
   const [replanning, setReplanning] = useState(false);
@@ -59,22 +58,18 @@ export function useCyclePlanner({ plan, canPlan, onSaveTotal, onPublishPlan, onR
   const [dialogError, setDialogError] = useState("");
 
   const showDetails = hasCycle && (!canPlan || !replanning);
+  const selectedTotal = readSessionTotal(input);
   const hasPendingChange = Boolean(hasCycle && timeline && selectedTotal !== timeline.total_sessions);
   const busy = saving || publishing || revising;
 
   function choose(value: number) {
-    setSelectedTotal(value);
-    setInput(String(value));
-    setNotice("");
-    setError("");
+    handleInputChange(String(value));
   }
 
   function handleInputChange(value: string) {
     setInput(value);
-    const count = Number(value);
-    if (Number.isInteger(count) && count >= minimum && count <= maximum) {
-      setSelectedTotal(count);
-    }
+    setNotice("");
+    setError("");
   }
 
   function enterReplanMode() {
@@ -84,9 +79,13 @@ export function useCyclePlanner({ plan, canPlan, onSaveTotal, onPublishPlan, onR
   }
 
   async function saveTotalNow() {
-    const total = clampSessions(input, selectedTotal);
-    choose(total);
     if (!canPlan || !onSaveTotal) return;
+    const total = selectedTotal;
+    if (total === null) {
+      setError(invalidSessionTotal);
+      return;
+    }
+    choose(total);
     setSaving(true);
     setError("");
     setNotice("");
@@ -109,11 +108,11 @@ export function useCyclePlanner({ plan, canPlan, onSaveTotal, onPublishPlan, onR
   }
 
   async function confirmPublish() {
-    if (!onPublishPlan) return;
+    if (!onPublishPlan || hasPendingChange) return;
     setPublishing(true);
     setDialogError("");
     try {
-      await onPublishPlan(plan, timeline?.total_sessions);
+      await onPublishPlan(plan);
       setPublishOpen(false);
       setReplanning(false);
       setNotice("方案与对应完整评估报告已发布，会员可通过分享链接查看。");
@@ -293,7 +292,7 @@ function PhaseCards({ phases, timeline, className }: { phases: TrainingCycle["ph
   );
 }
 
-function PublishStatusAction({ plan, busy, revising, iconSize, onOpenPublish, onEditPlan, onRevisePlan }: {
+function PublishStatusAction({ plan, busy, revising, iconSize, onOpenPublish, onEditPlan, onRevisePlan, pendingChanges }: {
   plan: ReportPlan;
   busy: boolean;
   revising: boolean;
@@ -301,6 +300,7 @@ function PublishStatusAction({ plan, busy, revising, iconSize, onOpenPublish, on
   onOpenPublish: () => void;
   onEditPlan?: (plan: ReportPlan) => void;
   onRevisePlan?: () => void;
+  pendingChanges?: boolean;
 }) {
   return plan.status === "draft" ? (
     <>
@@ -309,7 +309,7 @@ function PublishStatusAction({ plan, busy, revising, iconSize, onOpenPublish, on
           <FilePenLine size={iconSize} aria-hidden="true" />编辑草案
         </button>
       )}
-      <button type="button" className={styles.publishPlanButton} disabled={busy} onClick={onOpenPublish}>
+      <button type="button" className={styles.publishPlanButton} disabled={busy || pendingChanges} onClick={onOpenPublish}>
         <Send size={iconSize} aria-hidden="true" />确认发布方案
       </button>
     </>
@@ -402,6 +402,7 @@ export function MobileReportCycle(props: PlanCycleControls & { planner: CyclePla
               <PublishStatusAction
                 plan={plan}
                 busy={planner.busy}
+                pendingChanges={planner.hasPendingChange}
                 revising={planner.revising}
                 iconSize={14}
                 onOpenPublish={planner.openPublish}
@@ -410,6 +411,13 @@ export function MobileReportCycle(props: PlanCycleControls & { planner: CyclePla
               />
             )}
           </div>
+          {planner.showDetails && planner.hasPendingChange && (
+            <p className={styles.muted} role="status">
+              {planner.selectedTotal === null
+                ? invalidSessionTotal
+                : `已选中 ${planner.selectedTotal} 节，点击「生成规划方案」调用 AI 重新生成。`}
+            </p>
+          )}
         </form>
       )}
 
@@ -431,7 +439,7 @@ export function MobileReportCycle(props: PlanCycleControls & { planner: CyclePla
         canPlan && draft && (
           <div className={styles.pendingCyclePrompt}>
             <h3>请确认课程节数并生成详细方案</h3>
-            <p>已选择 {planner.selectedTotal} 节，点击下方按钮调用 AI 定制四阶段周期、甘特图与复测节点。</p>
+            <p>{planner.selectedTotal === null ? invalidSessionTotal : `已选择 ${planner.selectedTotal} 节，点击下方按钮调用 AI 定制四阶段周期、甘特图与复测节点。`}</p>
             <button type="button" className={styles.mobileSaveButton} disabled={planner.busy} onClick={() => void planner.saveTotalNow()}>
               <Sparkles size={15} aria-hidden="true" />{planner.saving ? "AI 生成中…" : "立即生成详细训练方案"}
             </button>
@@ -489,13 +497,20 @@ export function ReportCycle(props: PlanCycleControls & { planner: CyclePlannerSt
                 </div>
                 <p role={canPlan ? "status" : undefined}>
                   {planner.showDetails && planner.displayed
-                    ? `当前详细方案：${planner.displayed.total_sessions} 节课（约 ${planner.displayed.estimated_weeks} 周 · 按每周 ${planner.displayed.weekly_lessons} 节）· 4 个进阶周期${planner.hasPendingChange ? `（已选中 ${planner.selectedTotal} 节，点击「生成规划方案」调用 AI 重新生成）` : ""}`
+                    ? `当前详细方案：${planner.displayed.total_sessions} 节课（约 ${planner.displayed.estimated_weeks} 周 · 按每周 ${planner.displayed.weekly_lessons} 节）· 4 个进阶周期`
                     : rec && recommendation
                       ? `评估参考周期：${recommendation}（每周 ${rec.weekly_lessons} 节）`
                       : draft
                         ? "请选择课程总节数，由 AI 定制四阶段详细课程与复测节点"
                         : "当前已发布方案未包含周期规划，如需补充请点击「修订方案」生成。"}
                 </p>
+                {canPlan && planner.showDetails && planner.hasPendingChange && (
+                  <p>
+                    {planner.selectedTotal === null
+                      ? invalidSessionTotal
+                      : `已选中 ${planner.selectedTotal} 节，点击「生成规划方案」调用 AI 重新生成。`}
+                  </p>
+                )}
               </div>
               {canPlan && draft && (
                 <form className={styles.plannerForm} noValidate onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void planner.saveTotalNow(); }}>
@@ -534,6 +549,7 @@ export function ReportCycle(props: PlanCycleControls & { planner: CyclePlannerSt
                     <PublishStatusAction
                       plan={plan}
                       busy={planner.busy}
+                      pendingChanges={planner.hasPendingChange}
                       revising={planner.revising}
                       iconSize={15}
                       onOpenPublish={planner.openPublish}
@@ -563,7 +579,7 @@ export function ReportCycle(props: PlanCycleControls & { planner: CyclePlannerSt
             canPlan && draft && (
               <div className={styles.pendingCyclePrompt}>
                 <h3>请确认课程节数并生成详细方案</h3>
-                <p>已选择 {planner.selectedTotal} 节，点击下方按钮将请求后端调用 AI 定制四阶段周期、甘特图与复测节点。</p>
+                <p>{planner.selectedTotal === null ? invalidSessionTotal : `已选择 ${planner.selectedTotal} 节，点击下方按钮将请求后端调用 AI 定制四阶段周期、甘特图与复测节点。`}</p>
                 <button type="button" className={styles.replanButton} disabled={planner.busy} onClick={() => void planner.saveTotalNow()}>
                   <Sparkles size={15} aria-hidden="true" />{planner.saving ? "AI 生成中…" : "立即生成详细训练方案"}
                 </button>

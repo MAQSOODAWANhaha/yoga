@@ -6,7 +6,7 @@ import type {
   ReportPlanContent,
   ReportRetestNode,
 } from "./report-contracts";
-import type { CycleTimeline } from "./training-cycle";
+import { plannedCycleTotal, type CycleTimeline } from "./training-cycle";
 
 const RETEST_TONES = ["primary", "secondary", "success"] as const;
 
@@ -17,14 +17,13 @@ export function buildReportRetestNodes(
   const { cycle, retests } = content;
   const segments = timeline?.segments ?? [];
   if (retests?.length && cycle) {
-    const total = timeline?.total_sessions ?? cycle.recommended_max;
+    const sourceTotal = plannedCycleTotal(cycle) ?? cycle.recommended_max;
+    const total = timeline?.total_sessions ?? sourceTotal;
     const weekly = timeline?.weekly_lessons ?? cycle.weekly_lessons;
     return retests.slice(0, 3).map(({ lesson, views, focus }, index, list) => {
-      const scaled = index === list.length - 1 && lesson >= cycle.recommended_max
-        ? total
-        : Math.max(1, Math.min(total, Math.round((lesson * total) / cycle.recommended_max)));
+      const lessonNumber = Math.max(1, Math.min(total, Math.round((lesson * total) / sourceTotal)));
       return {
-        title: `第 ${scaled} 节 · 第 ${Math.max(1, Math.ceil(scaled / weekly))} 周`,
+        title: `第 ${lessonNumber} 节 · 第 ${Math.max(1, Math.ceil(lessonNumber / weekly))} 周`,
         detail: focus,
         badge: views,
         tone: index === list.length - 1 ? "success" : RETEST_TONES[index % 2],

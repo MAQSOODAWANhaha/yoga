@@ -89,7 +89,7 @@ GitHub Actions 检查 PR 和 `master` 的应用及容器部署，并将通过空
 
 `drizzle/0000_initial.sql` 是空库部署的建表基线，直接创建当前物理列。先准备全新的 PostgreSQL 数据库，再运行 `pnpm db:setup` 初始化表和队列。数据库、业务类型、API、持久化 JSON、队列载荷以及模型业务内容共用 `snake_case` 字段。Better Auth 和外部 SDK 使用其约定的字段。对应 REQ-01 至 REQ-06。
 
-模型生成的阶段训练方向、建议课次区间、饮食、作息与预计复测日期以版本化草案保存在 `training_plan` 中。建档老师可在报告内「编辑草案」抽屉调用 `PATCH /api/plans/{id}`（携带 `revision` 与 `planSchema` 校验内容）保存修改，也可对已发布方案调用 `POST /api/plans/{id}/revise` 生成新的修订草案继续编辑。报告内选定 12–120 节并点击「生成规划方案」时调用 `POST /api/plans/{id}/cycle`（携带 `revision`、`total_sessions` 及可选 `weekly_lessons`），后端调用 OpenAI Structured Outputs（`yoga_cycle_plan_v1`）结合评估结论、训练方向与指定总节数生成 4 个阶段定制内容与精确分阶段课次（4 阶段课次之和等于 `total_sessions`）及复测节点，随后在事务内递增 `revision` 更新草案并原子写入 `training_progress`（保留并钳制现有已完成节数）；草案状态下点击「确认发布方案」调用 `POST /api/plans/{id}/publish`（可附带 `total_sessions`），在同一数据库事务内原子完成方案发布及 `training_progress` 写入或更新，从而将目录状态自动转为「训练进行中」，并同步对有效分享链接开放该版方案关联的完整评估报告。`PlanContent.schedule` 字段在 Zod 契约中仅作可选保留，以便向后兼容读取历史记录；逐节排课生成入口已停用。对应 REQ-02、REQ-03、REQ-04、REQ-05。
+模型生成的阶段训练方向、建议课次区间、饮食、作息与预计复测日期以版本化草案保存在 `training_plan` 中。建档老师可在报告内「编辑草案」抽屉调用 `PATCH /api/plans/{id}`（携带 `revision` 与可编辑内容，课程周期及复测节点由服务端保存）保存修改，也可对已发布方案调用 `POST /api/plans/{id}/revise` 生成新的修订草案继续编辑。报告内选定 12–120 节并点击「生成规划方案」时调用 `POST /api/plans/{id}/cycle`（携带 `revision`、`total_sessions` 及可选 `weekly_lessons`），后端调用 OpenAI Structured Outputs（`yoga_cycle_plan_v1`）结合评估结论、训练方向与指定总节数生成 4 个阶段定制内容与精确分阶段课次（4 阶段课次之和等于 `total_sessions`）及复测节点，随后在事务内递增 `revision` 更新草案并原子写入 `training_progress`。训练目标、总体思路或训练方向变更时，服务端同时清除上一份详细规划与草稿总节数。草案状态下点击「确认发布方案」调用 `POST /api/plans/{id}/publish` 并提交 `revision`，服务端核对草稿版本以及四阶段课次之和与已保存总数一致，然后原子提交发布与该版本进度，从而将目录状态自动转为「训练进行中」，并同步对有效分享链接开放该版方案关联的完整评估报告。`PlanContent.schedule` 字段在 Zod 契约中仅作可选保留，以便向后兼容读取历史记录；逐节排课生成入口已停用。对应 REQ-02、REQ-03、REQ-04、REQ-05。
 
 评估和计划按已保存版本读取。性别、分析详情和计划周期是当前记录的可选 JSON 字段。报告按实际记录提示饮食或睡眠缺项，初评 BMI 在成年且有有效身高与体重时由服务端计算。对应 REQ-01、REQ-02、REQ-06。
 
@@ -99,11 +99,11 @@ GitHub Actions 检查 PR 和 `master` 的应用及容器部署，并将通过空
 
 对应 REQ-03。
 
-管理员和老师使用 Better Auth 密码认证。通过部署过程初始化首位管理员，由管理员通过 `/api/teachers` 管理老师账号（支持新增、编辑姓名/邮箱/登录别名、重置密码、停用/启用以及无关联学生档案时的物理删除），并在接口校验管理员权限。被停用的老师在 `readStaff` 校验及登录时均被拒绝，停用时立即清除其现有 `staff_session`。学生继续使用独立的分享链接和访问码会话。业务权限在服务端根据角色、档案归属和发布记录判断。 [Better Auth Next.js 集成](https://better-auth.com/docs/integrations/next) · [Better Auth Drizzle 适配器](https://better-auth.com/docs/adapters/drizzle) · [账户管理](https://better-auth.com/docs/plugins/admin)
+管理员和老师使用 Better Auth 密码认证。通过部署过程初始化首位管理员，由管理员通过 `/api/teachers` 管理老师账号（支持新增、编辑姓名/邮箱/登录别名、重置密码、停用/启用以及无关联学生档案时的物理删除），并在接口校验管理员权限。被停用的老师在 `readStaff` 校验及登录时均被拒绝，停用时立即清除其现有 `staff_session`。学生继续使用独立的分享链接和访问码会话。业务权限在服务端根据角色、档案归属和发布记录判断。老师的写入事务先锁定仍在职的老师记录，再锁定当前归属的学生档案。管理员移交使用相同锁顺序；停用和撤销会话使用同一事务。 [Better Auth Next.js 集成](https://better-auth.com/docs/integrations/next) · [Better Auth Drizzle 适配器](https://better-auth.com/docs/adapters/drizzle) · [账户管理](https://better-auth.com/docs/plugins/admin)
 
 工作台登录可通过 `GET /api/login-studio` 读取 `YOGA_STUDIO_NAME` 配置的显示名，默认「禅逸瑜伽」。`POST /api/auth/sign-in/staff` 接收 `identifier`、`password` 和 `remember_me`，将帐号解析为认证邮箱后交给 Better Auth 原有的邮箱密码处理器。来源校验、限流及会话 Cookie 规则由 Better Auth 执行。邮箱认证入口继续用于邮箱登录和自动化。
 
-`POST /api/teachers` 可接受唯一的 `login_alias`，数据库以可空的 `staff_user.login_alias` 保存。手机号统一规范，员工编号按小写保存。`GET /api/teachers` 额外返回每个老师的 `banned` 状态、`student_count` 及 `created_at`；`PATCH /api/teachers/{id}` 支持编辑姓名、邮箱、登录别名、重置密码与停用/启用；`POST /api/teachers/{id}/transfer` 接受 `target_teacher_id`（目标老师须未停用且不同于原老师），在事务内将原老师名下全部学生档案移交至目标老师并返回 `{ transferred_count }`；`DELETE /api/teachers/{id}` 仅在 `student_count === 0` 时允许物理删除，否则返回 `409` 提示改用停用账号或先移交档案。`GET /api/admin/overview` 聚合全馆学生统计、老师带教分布、最近评估动态及 OpenAI / RustFS 服务配置状态供管理员总览页使用。
+`POST /api/teachers` 可接受唯一的 `login_alias`，数据库以可空的 `staff_user.login_alias` 保存。手机号统一规范，员工编号按小写保存。`GET /api/teachers` 额外返回每个老师的 `banned` 状态、`student_count` 及 `created_at`；`PATCH /api/teachers/{id}` 支持编辑姓名、邮箱、登录别名、重置密码与停用/启用。账号资料、Better Auth 密码重置和会话撤销使用同一事务。`POST /api/teachers/{id}/transfer` 接受 `target_teacher_id`（目标老师须未停用且不同于原老师），在事务内将原老师名下全部学生档案移交至目标老师并返回 `{ transferred_count }`；`DELETE /api/teachers/{id}` 仅在 `student_count === 0` 时允许物理删除，否则返回 `409` 提示改用停用账号或先移交档案。`GET /api/admin/overview` 聚合全馆学生统计、老师带教分布、最近评估动态及 OpenAI / RustFS 服务配置状态供管理员总览页使用。
 
 | 角色 | 服务端授权规则 |
 | --- | --- |
@@ -115,12 +115,12 @@ GitHub Actions 检查 PR 和 `master` 的应用及容器部署，并将通过空
 
 `GET /api/students` 返回按角色筛选的 `StudentDirectoryEntry`（含 `comment_count` 统计各学生的反馈留言总条数）。后端批量获取有权查看的初评身体资料、最新完成的评估、前 3 个观察标题、有效计划、进度和留言数。完整电话保留在档案存储，列表只发 `phone_display` 和 `phone_last4` 给有权限的工作人员。报告接口与建档响应使用各自的字段投影。
 
-`POST /api/students` 接受可选的 `phone`。`PATCH /api/students/{id}` 支持建档老师修改学生姓名与联系电话（至少提供一项）。`PATCH /api/students/{id}/progress` 接受 `plan_id`、`total_sessions` 与可选的 `completed_sessions`（缺省时保留当前已完成节数并钳制至总节数）。`PATCH /api/students/{id}/archive` 接受 `archived`。教师写入按档案归属校验，进度与归档在学生行锁下提交，相同值的重复提交保持状态一致。服务端优先选择最新阶段内有依据的草案或已发布计划；同阶段以已发布版本优先。提交时计划版本已变化则返回 409。归档状态优先显示，其余状态由完成评估、当前计划、未完成复测、上海日期与累计节数推导。
+`POST /api/students` 接受可选的 `phone`。`PATCH /api/students/{id}` 支持建档老师修改学生姓名与联系电话（至少提供一项）。`PATCH /api/students/{id}/progress` 接受生效方案的 `plan_id` 与 `completed_sessions`，总节数读取该版本已保存的值。`PATCH /api/students/{id}/archive` 接受 `archived`。教师写入按档案归属校验，进度与归档在学生行锁下提交，相同值的重复提交保持状态一致。服务端优先选择最新阶段内有依据的草案或已发布计划；同阶段以已发布版本优先。提交时计划版本已变化则返回 409。归档后可以读取既有报告及管理分享，继续评估和方案写入需先恢复训练。归档状态优先显示，其余状态由完成评估、当前计划、未完成复测、上海日期与累计节数推导。
 
-专属链接使用随机且不可枚举的标识，访问码保存为哈希，验证入口限制尝试频率。老师可设置共享长期有效或指定到期时间，服务端保存统一的到期时刻；已开通分享后可通过 `PATCH /api/students/{id}/share` 单独调整有效期（截断超出新到期时刻的已存会话 `expires_at`）而不重置访问码或中断未过期会话。记住设备的 Cookie 关联服务端会话。每次请求报告、照片或留言时，检查当前授权的有效期、撤销状态、会话、学生归属及对应评估是否关联已发布方案。授权到期、撤销链接或重设访问码后，旧会话随之失效。受保护的照片响应由应用按当前权限交付并禁用缓存。
+专属链接使用随机且不可枚举的标识，访问码保存为哈希，验证入口限制尝试频率。老师可设置共享长期有效或指定到期时间，服务端保存统一的到期时刻；已开通分享后可通过 `PATCH /api/students/{id}/share` 单独调整有效期（截断超出新到期时刻的已存会话 `expires_at`）而不重置访问码或中断未过期会话。每个会员档案使用独立的分享 Cookie 与服务端会话，浏览器可同时记住多个会员链接。每次请求报告、照片或留言时，检查当前授权的有效期、撤销状态、会话、学生归属及对应评估是否关联已发布方案。授权到期、撤销链接或重设访问码后，旧会话随之失效。受保护的照片响应由应用按当前权限交付并禁用缓存。
 
-- **发布方案与报告开放。** `POST /api/plans/{id}/publish` 可携带 `total_sessions`（1–120）。服务端在同一事务中原子发布计划版本并更新或初始化 `training_progress`；只要评估记录已完成分析且至少存在一版已发布方案，该次评估的完整报告与最新三视角照片即随分享链接对会员可见，不再单独配置分字段发布范围（已移除 `PATCH /api/assessments/{id}/publication`、`assessment.publication` 列与 `/workspace/students/{id}/publication/{assessment_id}` 路由）。
-- **学生报告投影。** 服务端使用当前分享会话返回该学生已发布计划以及关联已发布方案的完整评估记录（含身体指标、摘要、全部观察、亮点、体态指标、照片标注、分析详情与三视角最新照片；绝不向学生端返回 `review_notes` 或原始内部资料）。上次与本次可见记录都含有效身体数据时附带 `metrics_comparison`（上次体重、腰围、BMI 及记录类型和日期）。每张照片按具体评估是否已完成且关联已发布方案鉴权，仅放行各视角最新一张。留言仅来自学生有权读取的已发布计划或对应评估记录。
+- **发布方案与报告开放。** `POST /api/plans/{id}/publish` 以当前 `revision` 确认已保存的规划。兼容请求附带的 `total_sessions` 仅用于核对。服务端在同一事务中发布方案，并在同阶段修订时按新总节数接续当时生效方案的最新完成数；只要评估记录已完成分析且至少存在一版已发布方案，该次评估的完整报告与最新三视角照片即随分享链接对会员可见，不再单独配置分字段发布范围（已移除 `PATCH /api/assessments/{id}/publication`、`assessment.publication` 列与 `/workspace/students/{id}/publication/{assessment_id}` 路由）。
+- **学生报告投影。** 服务端使用当前分享会话返回该学生已发布计划以及关联已发布方案的完整评估记录（含身体指标、摘要、全部观察、亮点、体态指标、照片标注、分析详情与三视角最新照片；绝不向学生端返回 `review_notes` 或原始内部资料）。本次有实测时，从较早已开放的报告中查找最近可配对的身体数据，附带 `metrics_comparison`（上次体重、腰围、BMI 及记录类型和日期）。照片沿用紧邻的已完成评估作为对照。每张照片按具体评估是否已完成且关联已发布方案鉴权，仅放行各视角最新一张。留言仅来自学生有权读取的已发布计划或对应评估记录。
 - **工作台报告预览。** `/workspace/students/{id}/preview` 请求 `GET /api/students/{id}/report-preview`。接口使用工作台会话和档案读取权限，可读管理员全馆档案或老师自有档案的现存评估、草案、照片以及关联留言（`comments`）。预览复用学生报告的数据契约和组件，管理员保持严格只读，建档老师可进行节数选定与 AI 周期规划、方案发布、分享管理以及回复学生反馈。分享授权与学生会话独立管理。
 
 #### 报告数据结构 v2
@@ -150,13 +150,15 @@ Web 和 Worker 从同一配置记录加载生效值。每次任务记录实际�
 
 - 使用本地 RustFS 容器的 S3 接口存放照片，持久化存储卷与容器分开配置，使替换容器后对象仍可读取。应用使用私有桶及受限服务凭据，根据档案归属、分享有效期及评估对应方案是否已发布授权照片读取。 [RustFS Docker 容器文档](https://docs.rustfs.com/en/installation/container/docker)
 - 后端通过 `@aws-sdk/client-s3` 连接 RustFS 内网地址，为每次评估上传写入独立对象键。用 `sharp` 校验解码和像素范围，修正方向并移除非业务必需的元数据。照片与低体积预览使用独立对象引用，数据库保存对象键和业务引用。前端通过应用鉴权接口读取照片，评估任务从私有桶读取需要的图片字节。首版验证 JPEG、PNG 和 WebP，HEIC 取决于部署镜像里的解码能力，列入实现前的手机上传样例验证。 [AWS SDK JavaScript v3](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/welcome.html) · [sharp 输入格式](https://sharp.pixelplumbing.com/api-constructor/)
-- 正式评估照片永久保留。新照片分别创建对象，历史照片沿用原有对象和存储位置引用。管理员更新存储位置时，该位置用于后续上传，历史读取仍按已保存的位置解析。
+- 正式评估照片永久保留。新照片分别创建对象，历史照片沿用原有对象和存储位置引用。管理员更新存储位置时，该位置用于后续上传，历史读取仍按已保存的位置解析。上传后再次校验归属与评估状态，确认落库事务未提交时，使用原存储配置按对象键及返回的版本删除本次上传。补偿需要该对象的删除权限。补偿失败或提交结果不明确时保留对象，日志记录评估编号、存储位置、对象键和可用的对象版本，供后续核对。
 
 ## 多模态评估
 
 ### 输入快照
 
 后端在发起任务前按场景校验必填信息、照片状态和授权，然后固定本次任务输入快照。复测核对本次三视图和授权，从同一学生的已完成评估中选择紧邻的上次记录，首轮使用初评，之后使用上一轮复测。老师可用原快照重试，或补充资料后发起新的分析。对应 REQ-01、REQ-04、REQ-06。
+
+老师确认这组三视图时，编辑请求附带 `confirm_review_consent` 和 `review_consent_photo_ids`。后端在评估行锁下核对当前三张照片并记录确认时间。换照和清除授权在同一事务提交。复测发起接口和 Worker 校验快照中的授权，未发布旧评估缺少授权时须重新确认并完成分析后才能规划及发布。对应 REQ-04、AC-08。
 
 | 场景 | 传给模型的信息 |
 | --- | --- |
@@ -189,8 +191,11 @@ Worker 用官方 `openai` SDK 的 `client.responses.create` 调用 `POST /v1/res
 | 输出 | 主要字段 |
 | --- | --- |
 | 评估结果 | 摘要、最多六项按训练优先级排序的具体观察、3–4 项积极身体亮点和待老师复核说明。观察包含短标题、所见事实、来源、依据、照片视角、可比性、非诊断性的日常影响，以及程度 `severity`（`mild` / `moderate` / `marked`，证据不足或待核对为 `null`）。提示词版本 `yoga-evaluation-v8` 的 `details` 在照片与体态指标齐全时生成整体体态等级 `grade`（A–D）、状态、优先方向、日常影响、有条件的定性改善展望，以及分别带 `text` 与 `evidence` 的链路、习惯/肌力诱因和未改善的潜在负荷风险。复测同时保留对比的记录引用。v8 之前保存的结果没有 `grade` 和 `severity`，按原记录读取，报告不显示对应标签。提示词版本 `yoga-evaluation-v9` 增加：观察的 `measure`/`reference`；`posture_metrics`（`label`、`value`、`unit`、`normal_min`、`normal_max`、`view`、`note`、`target`，照片二维估算，不重复 BMI/体重/腰围）；`photo_marks`（每视角 `caption`、`line` 与 0–4 个相对原图百分比的 `points`）；`details.risk_advice` 与 `details.priorities`。复测快照带上次的 `posture_metrics`（`previous_metrics`）以沿用指标名，报告按 `label` 生成 `posture_comparison`。体态指标与照片标注随评估发布，照片标注只随已发布视角下发。`yoga-evaluation-v10` 将评估照片输入分辨率提升为 `detail: "high"`，引入三视角从头到足全段与体成分/档案交叉核查框架，放宽至最多 6 项核心观察与 4 项亮点，并沿用 `yoga_evaluation_v9` 结构化输出格式。v9 之前的记录缺这些字段，报告回退到原有展示。 |
-| 阶段计划草案 | 阶段目标、2–4 条描述性训练建议及可选预计复测日期。建议通过 `title`、`target` 和 `guidance` 记录方向、希望改善的问题或目标和练习说明。资料支持循序渐进安排时模型稳定生成 `cycle`（12–120 节建议区间、每周节数及四阶段），仅在存在严重禁忌或待核停训情形下返回空值。饮食包含依据、餐次搭配、替换建议和训练日提示。作息与恢复包含依据、行为步骤及阶段末回顾。v9 起饮食另含 `daily_kcal`、`macros`（3 项合计 100%）、`hydration`、`weight_goal`，作息另含 `sleep_hours`、`positions`、`routine`，周期阶段另含 `weekly_action`、`daily_action`，计划另含 `focus` 与 `retests`（`lesson` 以建议上限计，报告按已保存总节数等比换算课次与周次）。 |
+| 阶段计划草案 | 评估提示词 `yoga-evaluation-v13` 生成阶段目标、2–4 条描述性训练建议、饮食与睡眠建议、预计复测日期和 `cycle_recommendation`。建议通过 `title`、`target` 和 `guidance` 记录方向、改善目标与练习说明。建议课次区间为 12–120 节，存在明确停训禁忌时可留空。服务端只保存评估契约定义的计划字段。 |
+| 详细周期规划 | 老师确定总节数后由单独的模型请求生成四阶段详情、每周和每日行动、阶段里程碑，以及三个递增的照片复测节点，最后一个位于末节。四个阶段的课次之和等于所选总节数。模型输出、草案展示、修订复用及发布沿用这一校验。报告和导图按实际课次展示复测节点。历史目录覆盖了已生成总节数时，从原四阶段总数折算到报告显示的总数。更早缺少逐阶段课次的记录以建议上限为折算基准。 |
 | 待老师处理 | 低可比性、拍摄遮挡、训练限制冲突、新发或加重的不适等需要复核的事实或提示。 |
+
+饮食卡保留餐次搭配、替换建议和训练日提示。数值建议经服务端核对成年、年龄、性别、身高、最新实测体重及档案明确录入的相关限制。校验每日参考热量下限、相对日常消耗的最大减脂缺口和蛋白、碳水、脂肪各一项且占比合计 100%。明确录入的饮食禁忌、限食、流质饮食医嘱、暂缓减重或进食障碍触发数值限制。受限制时也从饮食依据、餐次、补水和训练日说明中省略明确的数值热量、供能占比和体重目标。系统分别检查当前训练限制、注意事项、专业建议、饮食记录和既往病史。「医生要求」等引导语和后续限制内容按同一条医嘱处理。病史中的明确解除说明只取消紧邻记录中的对应限制。遇到多项限制但解除对象未写明时，保留限制。成人 BMI 超出参考上限且阶段减重目标在当前体重 5% 以内时保留该目标。草案保存接受「阶段减重 2 公斤」等明确的公斤数值表达，对无法识别或不符合条件的手动目标返回 422。
 
 照片观察以照片中可见的体态现象为依据，比较条件有差异时标明无法可靠比较的视角。链路、诱因与风险项目基于可见照片、实测数据及档案背景给出非诊断性体态力学与习惯分析，有已录入专业评估建议时优先引用并遵循；缺证据时返回空项，避免临床诊断或疾病预测。改善说明使用有条件的定性表述，照片参考线用于取景参考。缺少饮食与睡眠记录时，建议可按一般习惯提供，依据写明记录缺项。可发布的计划与生活建议避免复述评估私密信息。康复理疗方案以老师录入的专业建议和限制为前提，新发或加重不适交给老师确认。对应 REQ-02、REQ-06。
 

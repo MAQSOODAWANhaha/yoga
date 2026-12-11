@@ -5,6 +5,7 @@ import {
 import type {
   AssessmentInput, AssessmentResult, AssessmentTask, Comment, PhotoView, PlanContent, PostureMetric,
 } from "@/lib/contracts";
+import type { StoredAssessmentInput } from "./assessment-consent";
 
 const date = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const created = () => date("created_at").defaultNow().notNull();
@@ -76,7 +77,7 @@ export const assessments = pgTable("assessment", {
   student_id: uuid().notNull().references(() => students.id),
   kind: text().$type<"initial" | "review">().notNull(),
   stage: integer().notNull(),
-  input_data: jsonb().$type<AssessmentInput>().notNull(),
+  input_data: jsonb().$type<StoredAssessmentInput>().notNull(),
   analysis_result: jsonb().$type<AssessmentResult>(),
   latest_task_id: uuid(),
   source_plan_id: uuid(),
@@ -111,7 +112,7 @@ export const photos = pgTable("assessment_photo", {
 export type StoredPhoto = Pick<typeof photos.$inferSelect, "id" | "view" | "side" | "storage_location_id" | "object_key" | "content_type">;
 export type EvaluationSnapshot = {
   kind?: "evaluation";
-  input: AssessmentInput;
+  input: StoredAssessmentInput;
   photo_groups: { label: "baseline" | "previous" | "current"; photos: StoredPhoto[] }[];
   source_plan: PlanContent | null;
   /** v9：上次已完成评估的体态量化指标，复测沿用相同指标名对比 */

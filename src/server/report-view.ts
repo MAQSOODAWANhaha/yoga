@@ -1,11 +1,12 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { buildReportActionMap, buildReportRetestNodes } from "@/lib/action-map";
 import { assessmentReportMetrics } from "@/lib/assessment-metrics";
-import { planSchema, type Photo } from "@/lib/contracts";
+import { planSchema, type AssessmentInput, type Photo } from "@/lib/contracts";
 import type { ReportAssessment, ReportMetricsComparison, ReportPhotoComparison, ReportPlan, ShareView } from "@/lib/report-contracts";
-import { cycleLessonBounds, trainingCycleTimeline } from "@/lib/training-cycle";
+import { completeCycleTotal, cycleLessonBounds, trainingCycleTimeline } from "@/lib/training-cycle";
 import { db } from "./db";
 import { latestPhotos, previousCompletedAssessment } from "./records";
+import { nutritionForAssessment } from "./plan-nutrition";
 import { assessments, comments, photos, plans, students, trainingProgress } from "./schema";
 
 type AssessmentRow = typeof assessments.$inferSelect;
@@ -86,13 +87,19 @@ function pairPhotos(currentAssessment: ReportAssessment, previousAssessment: Rep
   });
 }
 
-function projectPlan(plan: typeof plans.$inferSelect, plannedTotal: number | undefined): ReportPlan {
+function projectPlan(plan: typeof plans.$inferSelect, plannedTotal: number | undefined, assessmentInput: AssessmentInput | undefined): ReportPlan {
   const { id, assessment_id: assessmentId, stage, status, revision, created_at: createdAt, published_at: publishedAt, content } = plan;
   const { goals, rationale, training_directions: trainingDirections, expected_at: expectedAt, nutrition, recovery, cycle_recommendation: cycleRecommendation, cycle, focus, retests } = content;
-  const projectedContent = { goals, rationale, training_directions: trainingDirections, expected_at: expectedAt, nutrition, recovery, cycle_recommendation: cycleRecommendation, cycle, focus, retests };
   const timelineTotal = plannedTotal !== undefined && plannedTotal >= cycleLessonBounds.min && plannedTotal <= cycleLessonBounds.max
     ? plannedTotal : undefined;
-  const timeline = cycle ? trainingCycleTimeline(cycle, timelineTotal) : undefined;
+  const savedCycle = status === "published" || completeCycleTotal(cycle, retests) === timelineTotal ? cycle : undefined;
+  const projectedContent = {
+    goals, rationale, training_directions: trainingDirections, expected_at: expectedAt,
+    nutrition: assessmentInput ? nutritionForAssessment(nutrition, assessmentInput) : undefined,
+    recovery, cycle_recommendation: cycleRecommendation ?? (!savedCycle ? cycle : undefined),
+    cycle: savedCycle, focus, retests: savedCycle ? retests : undefined,
+  };
+  const timeline = savedCycle ? trainingCycleTimeline(savedCycle, timelineTotal) : undefined;
   const retestNodes = buildReportRetestNodes(projectedContent, timeline);
   const actionMap = buildReportActionMap(projectedContent, retestNodes);
   return {
@@ -105,7 +112,7 @@ function projectPlan(plan: typeof plans.$inferSelect, plannedTotal: number | und
     published_at: publishedAt?.toISOString() ?? null,
     content: projectedContent,
     timeline,
-    total_sessions: timelineTotal ?? null,
+    total_sessions: savedCycle ? timelineTotal ?? null : null,
     retest_nodes: retestNodes,
     action_map: actionMap,
   };
@@ -118,7 +125,7 @@ export async function loadReportView(studentId: string, access: { type: "share" 
     preview ? { name: access.name } : db.select({ name: students.name }).from(students)
       .where(eq(students.id, studentId)).then(([record]) => record),
     db.select().from(plans).where(and(eq(plans.student_id, studentId), preview ? undefined : eq(plans.status, "published")))
-      .orderBy(desc(plans.stage), desc(plans.published_at), desc(plans.created_at)),
+      .orderBy(desc(plans.stage), desc(plans.published_at), desc(plans.created_at), desc(plans.id)),
     db.select().from(assessments).where(eq(assessments.student_id, studentId)).orderBy(desc(assessments.created_at)),
     db.select().from(comments).where(eq(comments.student_id, studentId)).orderBy(comments.created_at),
   ]);
@@ -163,16 +170,27 @@ export async function loadReportView(studentId: string, access: { type: "share" 
     current: projectAssessment(record, photosByAssessment.get(record.id) ?? [], preview),
   }));
   const assessmentById = new Map(projectedAssessments.map(({ current }) => [current.id, current]));
+  const assessmentInputs = new Map(assessmentRows.map(({ id, input_data: input }) => [id, input]));
   const reportAssessments = projectedAssessments.map(({ record, current }) => {
     const previous = previousCompletedAssessment(record, assessmentRows);
     const visiblePrevious = previous && assessmentById.get(previous.id);
-    if (!visiblePrevious) return current;
+    let metricsComparison: ReportMetricsComparison | undefined;
+    if (record.kind === "review" && current.metrics) {
+      for (const candidate of projectedAssessments) {
+        if (candidate.record.kind !== "initial" && candidate.record.stage >= record.stage) continue;
+        if (!publishedAssessmentIds.has(candidate.current.id)) continue;
+        metricsComparison = compareMetrics(current, candidate.current);
+        if (metricsComparison) break;
+      }
+    }
     return {
       ...current,
-      comparison_id: visiblePrevious.id,
-      photo_comparisons: pairPhotos(current, visiblePrevious),
-      metrics_comparison: compareMetrics(current, visiblePrevious),
-      posture_comparison: comparePosture(current, visiblePrevious),
+      ...(visiblePrevious ? {
+        comparison_id: visiblePrevious.id,
+        photo_comparisons: pairPhotos(current, visiblePrevious),
+        posture_comparison: comparePosture(current, visiblePrevious),
+      } : {}),
+      metrics_comparison: metricsComparison,
     };
   });
   const planIds = new Set(planRows.map(({ id }) => id));
@@ -181,7 +199,7 @@ export async function loadReportView(studentId: string, access: { type: "share" 
     version: 2,
     name: student?.name ?? "我的训练",
     assessments: reportAssessments,
-    plans: planRows.map((plan) => projectPlan(plan, planTotals.get(plan.id))),
+    plans: planRows.map((plan) => projectPlan(plan, planTotals.get(plan.id), assessmentInputs.get(plan.assessment_id))),
     comments: commentRows.flatMap(({ id, target_type: targetType, target_id: targetId, author_role: author, body, created_at: createdAt }) => {
       const allowed = targetType === "assessment" ? assessmentById.has(targetId) : targetType === "plan" && planIds.has(targetId);
       return allowed ? [{ id, target_type: targetType, target_id: targetId, author_role: author, body, created_at: createdAt.toISOString() }] : [];

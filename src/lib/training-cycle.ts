@@ -19,13 +19,28 @@ export type CycleTimeline = {
   }[];
 };
 
-export function trainingCycleTimeline(cycle: TrainingCycle, total = cycle.recommended_max): CycleTimeline {
-  const aiLessons = cycle.phases.map((phase) => phase.lessons);
-  const validAiSplit = aiLessons.every((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1)
-    && aiLessons.reduce((sum, n) => sum + n, 0) === total;
+export function plannedCycleTotal(cycle?: TrainingCycle): number | null {
+  if (cycle?.phases.length !== 4) return null;
+  const lessons = cycle.phases.map((phase) => phase.lessons);
+  if (!lessons.every((count): count is number => typeof count === "number" && Number.isInteger(count) && count > 0)) return null;
+  const total = lessons.reduce((sum, count) => sum + count, 0);
+  return total >= cycleLessonBounds.min && total <= cycleLessonBounds.max ? total : null;
+}
 
-  const ends = validAiSplit
-    ? aiLessons.reduce<number[]>((acc, count) => [...acc, (acc.at(-1) ?? 0) + count], [])
+export function completeCycleTotal(cycle?: TrainingCycle, retests?: PlanContent["retests"]): number | null {
+  const total = plannedCycleTotal(cycle);
+  if (!cycle || total === null || retests?.length !== 3 || retests[2].lesson !== total) return null;
+  const hasText = (text?: string) => typeof text === "string" && text.trim().length > 0;
+  if (!cycle.phases.every(({ title, guidance, target, milestone, weekly_action, daily_action }) =>
+    [title, guidance, target, milestone, weekly_action, daily_action].every(hasText))) return null;
+  if (!retests.every(({ lesson, views, focus }, index) =>
+    Number.isInteger(lesson) && lesson > (retests[index - 1]?.lesson ?? 0) && hasText(views) && hasText(focus))) return null;
+  return total;
+}
+
+export function trainingCycleTimeline(cycle: TrainingCycle, total = cycle.recommended_max): CycleTimeline {
+  const ends = plannedCycleTotal(cycle) === total
+    ? cycle.phases.reduce<number[]>((acc, phase) => [...acc, (acc.at(-1) ?? 0) + (phase.lessons ?? 0)], [])
     : [Math.round(total * 0.19), Math.round(total * 0.565), Math.min(total - 2, Math.round(total * 0.875)), total];
 
   const segments: CycleTimeline["segments"] = [];

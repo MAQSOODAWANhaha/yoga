@@ -10,7 +10,7 @@ async function success<T = unknown>(response: APIResponse): Promise<T> {
 
 async function signIn(api: APIRequestContext, email: string, password: string) {
   const response = await api.post("/api/auth/sign-in/email", { data: { email, password } });
-  expect(response.ok(), "Staff sign-in").toBeTruthy();
+  expect(response.ok(), `Staff sign-in returned ${response.status()}`).toBeTruthy();
 }
 
 test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback flow work end-to-end", async ({ playwright, browser, baseURL }) => {
@@ -33,15 +33,37 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
   const feedbackText = `学生课堂反馈 ${stamp}`;
 
   const adminApi = await playwright.request.newContext({ baseURL });
-  const teacherApi = await playwright.request.newContext({ baseURL });
+  let teacherApi = await playwright.request.newContext({ baseURL });
   const guestApi = await playwright.request.newContext({ baseURL });
   const pool = new Pool({ connectionString: databaseUrl });
 
   try {
     await signIn(adminApi, adminEmail, adminPassword);
-    await success<{ user: { id: string } }>(
+    const { user: emptyTeacher } = await success<{ user: { id: string } }>(
       await adminApi.post("/api/teachers", { data: { email: emptyTeacherEmail, name: `待删教练 ${stamp}`, password } }),
     );
+    let resetApi = await playwright.request.newContext({ baseURL });
+    try {
+      await signIn(resetApi, emptyTeacherEmail, password);
+      const newName = `已重置教练 ${stamp}`;
+      const newPassword = `Pw-${randomUUID()}`;
+      const teacherPath = `/api/teachers/${emptyTeacher.id}`;
+      await pool.query("ALTER TABLE staff_account ADD CONSTRAINT e2e_reject_password_update CHECK (password_hash IS NULL) NOT VALID");
+      try {
+        expect((await adminApi.patch(teacherPath, { data: { name: newName, password: newPassword } })).status()).toBe(500);
+        expect((await pool.query("SELECT name FROM staff_user WHERE id = $1", [emptyTeacher.id])).rows[0].name).toBe(`待删教练 ${stamp}`);
+        expect((await resetApi.get("/api/me")).status()).toBe(200);
+      } finally {
+        await pool.query("ALTER TABLE staff_account DROP CONSTRAINT e2e_reject_password_update");
+      }
+      await success(await adminApi.patch(teacherPath, { data: { name: newName, password: newPassword } }));
+      expect((await resetApi.get("/api/me")).status()).toBe(401);
+      await resetApi.dispose();
+      resetApi = await playwright.request.newContext({ baseURL });
+      await signIn(resetApi, emptyTeacherEmail, newPassword);
+    } finally {
+      await resetApi.dispose();
+    }
     await success<{ user: { id: string } }>(
       await adminApi.post("/api/teachers", { data: { email: transferTeacherEmail, name: transferTeacherName, password } }),
     );
@@ -192,8 +214,15 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       })).status()).toBe(403);
 
       await editedRow.getByRole("button", { name: "启用", exact: true }).click();
+      const enabled = page.waitForResponse((response) =>
+        response.url().endsWith(`/api/teachers/${activeTeacher.id}`) && response.request().method() === "PATCH");
       await page.getByRole("dialog").getByRole("button", { name: "确认启用", exact: true }).click();
-      await expect(editedRow.getByText("启用", { exact: true }).first()).toBeVisible();
+      expect((await enabled).status()).toBe(200);
+      await expect(editedRow.getByRole("button", { name: "停用", exact: true })).toBeVisible();
+      expect((await teacherApi.get("/api/me")).status()).toBe(401);
+      await teacherApi.dispose();
+      teacherApi = await playwright.request.newContext({ baseURL });
+      await signIn(teacherApi, activeTeacherEmail, password);
 
       // UI delete warning when student_count > 0; physical delete works when student_count === 0.
       await editedRow.getByRole("button", { name: "删除（需先移交档案）", exact: true }).click();
@@ -242,6 +271,12 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       await page.getByRole("option", { name: new RegExp(transferTeacherName) }).first().click();
       await transferDialog.getByRole("button", { name: "确认移交", exact: true }).click();
       await expect(editedRow.getByText("0 名", { exact: true })).toBeVisible();
+      const sharePath = `/api/students/${student.id}/share`;
+      const shareInput = { code: "472609", expires_at: null };
+      expect((await teacherApi.post(sharePath, { data: shareInput })).status()).toBe(404);
+      await signIn(guestApi, transferTeacherEmail, password);
+      await success(await guestApi.post(sharePath, { data: shareInput }));
+
       await editedRow.getByRole("button", { name: "停用", exact: true }).click();
       await page.getByRole("dialog").getByRole("button", { name: "确认停用", exact: true }).click();
       await expect(editedRow.getByText("已停用", { exact: true })).toBeVisible();

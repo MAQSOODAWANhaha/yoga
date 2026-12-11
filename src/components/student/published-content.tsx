@@ -65,7 +65,7 @@ type TrainingProps = {
   source?: ReportAssessment;
   canPlan: boolean;
   onSaveTotal?: (plan: ReportPlan, total: number) => Promise<void>;
-  onPublishPlan?: (plan: ReportPlan, total: number | undefined) => Promise<void>;
+  onPublishPlan?: (plan: ReportPlan) => Promise<void>;
   onEditPlan?: (plan: ReportPlan) => void;
   onRevisePlan?: (plan: ReportPlan) => Promise<string | void>;
 };
@@ -261,7 +261,7 @@ export function PublishedContent({
   previewActions?: (assessment?: ReportAssessment, plan?: ReportPlan) => ReactNode;
   canPlan?: boolean;
   onSaveTotal?: (plan: ReportPlan, total: number) => Promise<void>;
-  onPublishPlan?: (plan: ReportPlan, total: number | undefined) => Promise<void>;
+  onPublishPlan?: (plan: ReportPlan) => Promise<void>;
   onEditPlan?: (plan: ReportPlan) => void;
   onRevisePlan?: (plan: ReportPlan) => Promise<string | void>;
 }) {
@@ -273,6 +273,7 @@ export function PublishedContent({
   const assessment = assessments.find((candidate) => candidate.id === (selection.assessmentId ?? chosenPlan?.assessment_id))
     ?? assessments[0];
   const plan = chosenPlan ?? plans.find((candidate) => candidate.assessment_id === assessment?.id) ?? plans[0];
+  const activePlanId = view.plans.find(({ status }) => status === "published")?.id;
   const planSource = assessments.find((candidate) => candidate.id === plan?.assessment_id);
   const linkedPlan = assessment && planSource?.id === assessment.id ? plan : undefined;
   const preview = Boolean(isPreview);
@@ -444,7 +445,7 @@ export function PublishedContent({
                     onSaveTotal={onSaveTotal}
                     onPublishPlan={onPublishPlan}
                     onEditPlan={onEditPlan}
-                    onRevisePlan={onRevisePlan ? async (target) => {
+                    onRevisePlan={onRevisePlan && plan.id === activePlanId ? async (target) => {
                       const nextId = await onRevisePlan(target);
                       if (typeof nextId === "string" && nextId) {
                         setSelection({ assessmentId: target.assessment_id, planId: nextId });

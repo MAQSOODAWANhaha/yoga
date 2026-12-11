@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, or } from "drizzle-orm";
 import { getStaffAuth, staffView } from "./auth";
 import { db } from "./db";
 import { fail } from "./http";
@@ -60,49 +60,26 @@ export async function updateTeacher(
   id: string,
   input: { name?: string; email?: string; login_alias?: string | null; password?: string; banned?: boolean },
 ) {
-  const [target] = await db.select().from(user).where(and(eq(user.id, id), eq(user.role, "user")));
-  if (!target) fail(404, "老师账户不存在");
-
-  const nextEmail = input.email ? input.email.toLowerCase() : target.email;
-  const nextAlias = input.login_alias === undefined ? target.login_alias : input.login_alias;
-  const conflictChecks = [
-    input.email ? eq(user.email, nextEmail) : undefined,
-    nextAlias ? eq(user.login_alias, nextAlias) : undefined,
-  ].filter((cond): cond is NonNullable<typeof cond> => Boolean(cond));
-
-  if (conflictChecks.length) {
-    const conflicts = await db.select({ id: user.id, email: user.email, login_alias: user.login_alias })
-      .from(user)
-      .where(and(ne(user.id, id), or(...conflictChecks)));
-    if (conflicts.some((c) => c.email === nextEmail)) fail(409, "该邮箱已有账户");
-    if (nextAlias && conflicts.some((c) => c.login_alias === nextAlias)) fail(409, "该手机号或员工编号已有账户");
-  }
-
   let updated: TeacherRecord;
   try {
-    const nextBanned = input.banned !== undefined ? input.banned : Boolean(target.banned);
-    const [row] = await db.update(user).set({
-      name: input.name ?? target.name,
-      email: nextEmail,
-      login_alias: nextAlias,
-      banned: nextBanned,
-      updatedAt: new Date(),
-    }).where(eq(user.id, id)).returning();
-    if (!row) fail(404, "老师账户不存在");
-    updated = row;
+    updated = await db.transaction(async (tx) => {
+      const [row] = await tx.update(user).set({
+        name: input.name,
+        email: input.email?.toLowerCase(),
+        login_alias: input.login_alias,
+        banned: input.banned,
+        updatedAt: new Date(),
+      }).where(and(eq(user.id, id), eq(user.role, "user"))).returning();
+      if (!row) fail(404, "老师账户不存在");
+      if (input.password) {
+        await getStaffAuth(tx).api.setUserPassword({ headers, body: { userId: id, newPassword: input.password } });
+      }
+      if (input.banned === true || input.password) await tx.delete(sessionTable).where(eq(sessionTable.userId, id));
+      return row;
+    });
   } catch (error) {
     if (pgErrorCode(error) === "23505") fail(409, "该邮箱、手机号或员工编号已有账户");
     throw error;
-  }
-
-  if (input.password) {
-    await getStaffAuth().api.setUserPassword({
-      headers,
-      body: { userId: id, newPassword: input.password },
-    });
-  }
-  if (input.banned === true || Boolean(input.password)) {
-    await db.delete(sessionTable).where(eq(sessionTable.userId, id));
   }
 
   const [{ total }] = await db.select({ total: count() }).from(students).where(eq(students.owner_id, id));
@@ -110,11 +87,10 @@ export async function updateTeacher(
 }
 
 export async function deleteTeacher(id: string) {
-  const [target] = await db.select({ id: user.id }).from(user).where(and(eq(user.id, id), eq(user.role, "user")));
-  if (!target) fail(404, "老师账户不存在");
-
   try {
     await db.transaction(async (tx) => {
+      const [target] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, id), eq(user.role, "user"))).for("update");
+      if (!target) fail(404, "老师账户不存在");
       const [{ total }] = await tx.select({ total: count() }).from(students).where(eq(students.owner_id, id));
       if (Number(total) > 0) {
         fail(409, "该老师名下仍有学生档案，为保护历史评估数据请改用「停用账号」");
@@ -134,9 +110,11 @@ export async function deleteTeacher(id: string) {
 export async function transferTeacherStudents(fromId: string, toId: string) {
   if (fromId === toId) fail(422, "请选择不同的目标老师");
   return db.transaction(async (tx) => {
-    const [source] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, fromId), eq(user.role, "user"))).for("update");
+    const locked = await tx.select({ id: user.id, banned: user.banned }).from(user)
+      .where(and(inArray(user.id, [fromId, toId]), eq(user.role, "user"))).orderBy(user.id).for("update");
+    const source = locked.find(({ id }) => id === fromId);
     if (!source) fail(404, "原老师账户不存在");
-    const [target] = await tx.select({ id: user.id, banned: user.banned }).from(user).where(and(eq(user.id, toId), eq(user.role, "user"))).for("update");
+    const target = locked.find(({ id }) => id === toId);
     if (!target) fail(404, "目标老师账户不存在");
     if (target.banned) fail(409, "不能移交给已停用的老师账号");
     const moved = await tx.update(students).set({ owner_id: toId }).where(eq(students.owner_id, fromId)).returning({ id: students.id });

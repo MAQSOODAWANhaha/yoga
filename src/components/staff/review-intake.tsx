@@ -281,11 +281,13 @@ export function ReviewIntake({
                   <AppCheckbox
                     id="review-consent"
                     checked={data.consent}
-                    disabled={disabled}
+                    disabled={disabled || !photosReady}
                     required
                     onCheckedChange={(checked) => update("consent", checked)}
                     label="学生已同意使用照片进行 AI 评估"
-                    description={`确认会员知晓本次复测照片将与${previousDateText ? ` ${previousDateText} ` : "上次"}基准照进行 AI 体态变化对比分析，并仅用于教学规划。`}
+                    description={photosReady
+                      ? `确认会员知晓本次复测照片将与${previousDateText ? ` ${previousDateText} ` : "上次"}基准照进行 AI 体态变化对比分析，并仅用于教学规划。`
+                      : "请先上传完整三视角照片，再确认本次授权。"}
                   />
                 </div>
               </section>

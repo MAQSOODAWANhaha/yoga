@@ -31,6 +31,7 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const review = assessment.kind === "review";
+  const [reviewConsentPhotoIds, setReviewConsentPhotoIds] = useState<string[]>();
   const disabled = working || Boolean(busy);
   const endpoint = "/api/assessments/" + assessment.id;
   const reviewInputChanged = data.feedback !== assessment.input_data.feedback
@@ -47,11 +48,15 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
 
   function update<K extends keyof AssessmentInput>(field: K, value: AssessmentInput[K]) {
     setData((previous) => ({ ...previous, [field]: value }));
+    if (review && field === "consent") {
+      setReviewConsentPhotoIds(value === true ? storedPhotos.map(({ id }) => id) : undefined);
+    }
     setNotice("");
   }
 
   function reset() {
     setData(review ? { ...assessment.input_data, feedback: "", expected_at: null, consent: false, review_weight_kg: null, review_waist_cm: null } : { ...blankAssessment });
+    setReviewConsentPhotoIds(undefined);
     setSide(recentPhoto(assessment, "side")?.side ?? "");
     setError("");
     setNotice("已清空表单，已保存的照片仍可使用。");
@@ -68,7 +73,9 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
         document.querySelector<HTMLButtonElement>("#assessment-goals button")?.focus();
         return;
       }
-      if (progress.needs_consent) return setError("请确认学生已同意照片用于 AI 评估。");
+      if (progress.needs_consent && (!review || !progress.missing_views.length)) {
+        return setError("请确认学生已同意照片用于 AI 评估。");
+      }
       const [missing] = progress.missing_views;
       if (missing) {
         setError("请上传" + photoLabels[missing] + "照片。");
@@ -76,7 +83,7 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
         return;
       }
     }
-    const shouldSaveInput = !review || !generate || reviewInputChanged;
+    const shouldSaveInput = !review || !generate || reviewInputChanged || Boolean(reviewConsentPhotoIds);
     const validation = shouldSaveInput ? assessmentInputSchema.safeParse(data) : null;
     if (validation?.success === false) {
       const issue = validation.error.issues[0];
@@ -93,7 +100,16 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
     setError("");
     setNotice("");
     try {
-      if (validation) await send(endpoint, "PATCH", validation.data);
+      if (validation) {
+        await send(endpoint, "PATCH", {
+          ...validation.data,
+          ...(reviewConsentPhotoIds && validation.data.consent ? {
+            confirm_review_consent: true,
+            review_consent_photo_ids: reviewConsentPhotoIds,
+          } : {}),
+        });
+        setReviewConsentPhotoIds(undefined);
+      }
       if (generate) {
         const { task } = await send<{ task: AssessmentTask }>(endpoint + "/generate", "POST", { request_id: crypto.randomUUID() });
         onQueued(task);
@@ -122,8 +138,12 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
     if (view === "side") form.append("side", side);
     try {
       await request(endpoint + "/photos", { method: "POST", body: form });
+      if (review) {
+        setData((previous) => ({ ...previous, consent: false }));
+        setReviewConsentPhotoIds(undefined);
+      }
       await reload();
-      setNotice(photoLabels[view] + "照片已上传。");
+      setNotice(photoLabels[view] + "照片已上传。" + (review && data.consent ? "请重新确认本次照片分析授权。" : ""));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
