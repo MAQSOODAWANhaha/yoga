@@ -4,7 +4,7 @@ import { parseEnv } from "node:util";
 import sharp from "sharp";
 
 const live = parseEnv(readFileSync(".env", "utf8"));
-const isolated = parseEnv(readFileSync(".env.e2e", "utf8"));
+const isolated = parseEnv(readFileSync(process.env.PLAYWRIGHT_ENV_FILE || ".env.e2e", "utf8"));
 const app = new URL(isolated.APP_URL);
 const openaiKeys = ["OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_TIMEOUT_MS"];
 const model = Object.fromEntries(openaiKeys.flatMap((key) => live[key] ? [[key.toLowerCase(), live[key]]] : []));
@@ -40,9 +40,12 @@ async function uploadViews(path, cookie, shift) {
   for (const view of ["front", "back", "side"]) {
     const offset = view === "back" ? -shift : shift;
     const side = view === "side";
+    const face = view === "front"
+      ? '<circle cx="-5" cy="0" r="1.6" fill="white"/><circle cx="5" cy="0" r="1.6" fill="white"/>'
+      : side ? '<path d="M-12 -3l-6 5 6 1" fill="#556960"/><circle cx="-8" cy="-2" r="1.6" fill="white"/>' : '';
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="470" viewBox="0 0 150 235">'
       + '<rect width="150" height="235" fill="#efeae1"/><path d="M10 220H140" stroke="#b3b6a8"/>'
-      + `<circle cx="${75 + offset}" cy="34" r="14" fill="#556960"/>`
+      + `<g transform="translate(${75 + offset} 34)"><circle r="14" fill="#556960"/>${face}</g>`
       + '<ellipse cx="75" cy="97" rx="20" ry="46" fill="#556960"/>'
       + '<g fill="none" stroke="#556960" stroke-width="11" stroke-linecap="round">'
       + (side ? '<path d="M68 78l-2 35 3 24"/>' : '<path d="M54 70l-11 37-3 29m56-66 11 37 3 29"/>')
@@ -93,7 +96,7 @@ async function assess(studentPath, cookie, kind, shift, data) {
         || result.observations.length > 6
         || !result.observations.every((item) => item.title && item.evidence && item.source)
         || !Array.isArray(result.highlights) || !content.nutrition?.training_day || !content.recovery?.review
-        || content.nutrition.meals.length < 3 || content.recovery.steps.length < 3) {
+        || content.nutrition.meals.length < 3 || content.recovery.steps.length < 4) {
         throw new Error("Generated assessment report did not match the expected structure");
       }
       const analysis = result.details;
@@ -174,15 +177,22 @@ async function main() {
     });
     const planCycle = async (draft, totalSessions) => {
       const { value: { plan } } = await request(`/api/plans/${draft.id}/cycle`, {
-        method: "POST", cookie: teacher, timeoutMs: 100_000,
+        method: "POST", cookie: teacher, timeoutMs: Number(model.openai_timeout_ms || 180_000) + 15_000,
         data: { revision: draft.revision, total_sessions: totalSessions },
       });
       const { cycle, retests } = plan.content;
       if (cycle?.phases.length !== 4 || cycle.phases.reduce((total, phase) => total + phase.lessons, 0) !== totalSessions
         || cycle.phases.some(({ title, guidance, target }) => !title || !guidance || !target)
-        || retests?.length !== 3 || retests.some(({ lesson }, index) => lesson < 1 || lesson > totalSessions
+        || retests?.length !== 3 || retests[2].lesson !== totalSessions || retests.some(({ lesson }, index) => lesson < 1 || lesson > totalSessions
           || (index > 0 && lesson <= retests[index - 1].lesson))) {
         throw new Error("Generated cycle did not match the four-phase structure, retest checkpoints, or planned session total");
+      }
+      for (const { sample_class: sample } of cycle.phases) {
+        if (!sample?.simplification || !sample.progression || sample.blocks.length < 4 || sample.blocks.length > 6
+          || sample.blocks.some(({ minutes, title, instruction }) => !Number.isInteger(minutes) || minutes < 1 || !title || !instruction)
+          || sample.blocks.reduce((sum, block) => sum + block.minutes, 0) !== sample.duration_minutes) {
+          throw new Error("Generated sample class has invalid content or timing");
+        }
       }
       return plan;
     };
@@ -197,22 +207,40 @@ async function main() {
     const { cycle, retests } = firstPlan.content;
     console.log("合成初评周期规划", JSON.stringify({ cycle, retests }));
     const { value: staffReport } = await request(`${studentPath}/report-preview`, { cookie: teacher });
-    if (staffReport.version !== 2 || staffReport.plans.find(({ id }) => id === firstPlan.id)?.timeline?.total_sessions !== totalSessions) {
+    const savedPlan = staffReport.plans.find(({ id }) => id === firstPlan.id);
+    if (staffReport.version !== 2 || savedPlan?.timeline?.total_sessions !== totalSessions
+      || !savedPlan.content.cycle?.phases.every(({ sample_class: sample }) => sample?.blocks?.length)) {
       throw new Error("Saved training total was not reflected in the authorized report timeline");
     }
-    await publish(firstPlan);
+    const { value: { plan: published } } = await publish(firstPlan);
     const active = await directoryEntry();
     if (active?.status !== "training" || active.progress?.total_sessions !== totalSessions || active.progress.completed_sessions !== 0) {
       throw new Error("The published stage did not enter training with its saved progress");
     }
     await request(`${studentPath}/progress`, {
       method: "PATCH", cookie: teacher,
-      data: { plan_id: firstPlan.id, completed_sessions: totalSessions },
+      data: { plan_id: firstPlan.id, completed_sessions: 8 },
+    });
+    const replacement = await planCycle(published, 36);
+    const before = await directoryEntry();
+    if (replacement.id === firstPlan.id || replacement.status !== "draft" || before?.plan_id !== firstPlan.id
+      || before.progress?.total_sessions !== totalSessions || before.progress.completed_sessions !== 8) {
+      throw new Error("Regeneration overwrote the active plan or progress before confirmation");
+    }
+    await publish(replacement);
+    const after = await directoryEntry();
+    if (after?.plan_id !== replacement.id || after.progress?.total_sessions !== 36 || after.progress.completed_sessions !== 8) {
+      throw new Error("Replacement did not carry forward the completed sessions");
+    }
+    console.log("同轮重新生成通过，确认发布后从 60 节改为 36 节，已上 8 节保留。");
+    await request(`${studentPath}/progress`, {
+      method: "PATCH", cookie: teacher,
+      data: { plan_id: replacement.id, completed_sessions: 36 },
     });
     if ((await directoryEntry())?.status !== "reassess") throw new Error("Completed stage did not become ready for reassessment");
     console.log("档案状态与周期：待设定节数、已保存课次、训练中和待复评均已核对。");
     const second = await assess(studentPath, teacher, "review", 1, { consent: true, confirm_review_consent: true });
-    if (second.draft.stage !== 2 || second.state.source_plan_id !== first.draft.id || second.state.comparison_id !== first.state.id) {
+    if (second.draft.stage !== 2 || second.state.source_plan_id !== replacement.id || second.state.comparison_id !== first.state.id) {
       throw new Error("The first reassessment did not reference the initial photos and first published plan.");
     }
     const secondPlan = await planCycle(second.draft, 48);
@@ -221,7 +249,13 @@ async function main() {
     if (third.draft.stage !== 3 || third.state.source_plan_id !== second.draft.id || third.state.comparison_id !== second.state.id) {
       throw new Error("The second reassessment did not reference the immediately preceding photos and published plan.");
     }
-    console.log("真实模型通过能力探针、三视图初评和两次阶段照片复测。");
+    const { value: final } = await request(studentPath, { cookie: teacher });
+    if (final.plans.length !== 2 || !final.plans.some((plan) => plan.status === "published" && plan.id === secondPlan.id)
+      || final.assessments.filter((assessment) => assessment.published).length !== 2
+      || final.assessments.find(({ id }) => id === second.state.id)?.source_plan_id !== replacement.id) {
+      throw new Error("Superseded plan retained or original assessment references lost");
+    }
+    console.log("真实模型通过能力探针、三视图初评、重新生成、两轮方案发布和两次阶段照片复测。");
   } finally {
     await request("/api/settings", {
       method: "PATCH", cookie: admin, data: { values: Object.fromEntries(Object.keys(model).map((key) => [key, null])) },

@@ -9,7 +9,7 @@ import { completeCycleTotal } from "@/lib/training-cycle";
 import { hasConfirmedReviewConsent, reviewConsentRequiredMessage, type StoredAssessmentInput } from "./assessment-consent";
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
-import { enqueueEvaluation, getEvaluationQueue, STALE_TASK_MS } from "./queue";
+import { finishedSnapshot, enqueueEvaluation, getEvaluationQueue, STALE_TASK_MS } from "./queue";
 import { generateCyclePlan, isEvaluationMock } from "./model";
 import { nutritionForAssessment, nutritionForPlanEdit } from "./plan-nutrition";
 import { getRuntimeSettings } from "./settings";
@@ -17,6 +17,7 @@ import {
   assessments, assessmentTasks, comments, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
 } from "./schema";
 import { StorageError, storePhoto } from "./storage";
+import { planningContext, storedPlan } from "./stored-plan";
 import { lockActiveTeacher, lockOwnedStudent } from "./student-access";
 
 export function photoSummary(photo: typeof photos.$inferSelect) {
@@ -83,7 +84,9 @@ export async function studentDetail(actor: StaffUser, id: string) {
   const student = await getStudent(actor, id);
   const [assessmentRows, planRows, shareRows, commentRows] = await Promise.all([
     db.select().from(assessments).where(eq(assessments.student_id, id)).orderBy(desc(assessments.created_at)),
-    db.select().from(plans).where(eq(plans.student_id, id)).orderBy(desc(plans.stage), desc(plans.created_at)),
+    db.select({ plan: plans, total: trainingProgress.total_sessions }).from(plans)
+      .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
+      .where(eq(plans.student_id, id)).orderBy(desc(plans.stage), desc(plans.created_at)),
     db.select().from(shares).where(eq(shares.student_id, id)),
     db.select().from(comments).where(eq(comments.student_id, id)).orderBy(comments.created_at),
   ]);
@@ -94,30 +97,23 @@ export async function studentDetail(actor: StaffUser, id: string) {
       .orderBy(desc(photos.created_at), desc(photos.id)) : [],
     taskIds.length ? db.select().from(assessmentTasks).where(inArray(assessmentTasks.id, taskIds)) : [],
   ]);
-  const publishedAssessmentIds = new Set(planRows.filter(({ status }) => status === "published").map(({ assessment_id }) => assessment_id));
+  const inputs = new Map(assessmentRows.map((entry) => [entry.id, entry.input_data]));
   return {
     student,
-    assessments: assessmentRows.map(({ latest_task_id: latestTaskId, ...assessment }) => {
+    assessments: assessmentRows.map(({ latest_task_id: latestTaskId, published_at: publishedAt, ...assessment }) => {
       const task = taskRows.find((row) => row.id === latestTaskId);
       return {
         ...assessment,
-        input_data: assessmentInputView(assessment, publishedAssessmentIds.has(assessment.id)),
+        published: !!publishedAt,
+        input_data: assessmentInputView(assessment, !!publishedAt),
         comparison_id: previousCompletedAssessment(assessment, assessmentRows)?.id ?? null,
         photos: latestPhotos(photoRows.filter((photo) => photo.assessment_id === assessment.id)).map(photoSummary),
         task: task ? taskSummary(task) : null,
       };
     }),
-    plans: planRows.flatMap((plan) => {
-      const content = planSchema.safeParse(plan.content);
-      if (!content.success) {
-        console.warn("Skipped invalid stored plan", {
-          plan_id: plan.id,
-          assessment_id: plan.assessment_id,
-          issues: content.error.issues.map((issue) => issue.path.join(".")),
-        });
-        return [];
-      }
-      return [{ ...plan, content: content.data }];
+    plans: planRows.flatMap(({ plan, total }) => {
+      const input = inputs.get(plan.assessment_id);
+      return input ? [{ ...plan, ...storedPlan(plan, input, total) }] : [];
     }),
     share: shareRows[0] ? shareSummary(shareRows[0]) : null,
     comments: commentRows,
@@ -127,7 +123,7 @@ export async function studentDetail(actor: StaffUser, id: string) {
 export async function latestPublishedPlan(tx: Transaction, studentId: string) {
   const [latest] = await tx.select().from(plans)
     .where(and(eq(plans.student_id, studentId), eq(plans.status, "published")))
-    .orderBy(desc(plans.stage), desc(plans.published_at), desc(plans.created_at), desc(plans.id)).limit(1);
+    .limit(1);
   return latest;
 }
 
@@ -152,6 +148,7 @@ export async function newAssessment(actor: StaffUser, studentId: string, kind: "
       eq(assessments.student_id, studentId), eq(assessments.stage, source.stage), eq(assessments.kind, "review"),
     ));
     if (existing) return { ...existing, input_data: assessmentInputView(existing) };
+    await ensureDraftSlot(tx, studentId);
     const [prior] = await tx.select().from(assessments).where(eq(assessments.id, source.assessment_id));
     const [record] = await tx.insert(assessments).values({
       student_id: studentId, kind, stage: source.stage, source_plan_id: source.id,
@@ -161,7 +158,7 @@ export async function newAssessment(actor: StaffUser, studentId: string, kind: "
         weight_kg: prior?.input_data.review_weight_kg ?? prior?.input_data.weight_kg ?? null,
         waist_cm: prior?.input_data.review_waist_cm ?? prior?.input_data.waist_cm ?? null,
         review_weight_kg: null, review_waist_cm: null,
-        goals: source.content.goals,
+        goals: planningContext(source.content, prior?.input_data ?? blankAssessment).goals,
         expected_at: null, feedback: "", consent: false,
       },
     }).returning();
@@ -182,21 +179,34 @@ async function lockAssessment(tx: Transaction, id: string) {
   return assessment;
 }
 
-async function hasPublishedAssessment(connection: typeof db | Transaction, assessmentId: string) {
-  const [published] = await connection.select({ id: plans.id }).from(plans)
-    .where(and(eq(plans.assessment_id, assessmentId), eq(plans.status, "published"))).limit(1);
-  return Boolean(published);
-}
-
-async function requireReviewConsentForPlan(connection: typeof db | Transaction, assessment: typeof assessments.$inferSelect) {
-  if (assessment.kind === "review" && !hasConfirmedReviewConsent(assessment.input_data)
-    && !await hasPublishedAssessment(connection, assessment.id)) {
+function requireReviewConsentForPlan(assessment: typeof assessments.$inferSelect) {
+  if (assessment.kind === "review" && !assessment.published_at && !hasConfirmedReviewConsent(assessment.input_data)) {
     fail(409, "请返回复测录入，重新确认本次照片分析授权并完成分析");
   }
 }
 
+// A queued evaluation reserves the student's single draft until the worker commits.
+// Read the task before the draft so a finishing worker cannot fall between the checks.
+async function ensureDraftSlot(connection: typeof db | Transaction, studentId: string, assessmentId?: string) {
+  const [pending] = await connection.select({ id: assessmentTasks.id }).from(assessmentTasks)
+    .innerJoin(assessments, eq(assessments.latest_task_id, assessmentTasks.id))
+    .where(and(eq(assessments.student_id, studentId), inArray(assessmentTasks.status, ["queued", "running"]))).limit(1);
+  if (pending) fail(409, "正在评估，请等待评估完成后再操作");
+  const [draft] = await connection.select({ assessment_id: plans.assessment_id }).from(plans)
+    .where(and(eq(plans.student_id, studentId), eq(plans.status, "draft"))).limit(1);
+  if (draft && draft.assessment_id !== assessmentId) fail(409, "已有待确认的方案草案，请先处理草案");
+}
+
+async function discardAssessmentDraft(tx: Transaction, assessmentId: string) {
+  const [draft] = await tx.select({ id: plans.id }).from(plans)
+    .where(and(eq(plans.assessment_id, assessmentId), eq(plans.status, "draft")));
+  if (!draft) return;
+  await tx.delete(trainingProgress).where(eq(trainingProgress.plan_id, draft.id));
+  await tx.delete(plans).where(eq(plans.id, draft.id));
+}
+
 async function ensureAssessmentCanChange(tx: Transaction, assessment: typeof assessments.$inferSelect) {
-  if (await hasPublishedAssessment(tx, assessment.id)) fail(409, "该评估已归档，请创建下一阶段复测");
+  if (assessment.published_at) fail(409, "该评估已归档，请创建下一阶段复测");
   if (assessment.latest_task_id) {
     const [task] = await tx.select({
       id: assessmentTasks.id,
@@ -206,6 +216,7 @@ async function ensureAssessmentCanChange(tx: Transaction, assessment: typeof ass
     if (task?.status === "running" && Date.now() - task.updated_at.getTime() > STALE_TASK_MS) {
       await tx.update(assessmentTasks).set({
         status: "failed",
+        input_snapshot: finishedSnapshot,
         error_message: "上次任务执行超时或服务中断，请重新发起。",
         updated_at: new Date(),
       }).where(and(eq(assessmentTasks.id, task.id), eq(assessmentTasks.status, "running")));
@@ -241,6 +252,7 @@ export async function updateAssessment(actor: StaffUser, id: string, data: Asses
       return { ...record, input_data: assessmentInputView(record) };
     }
     await ensureAssessmentCanChange(tx, record);
+    await discardAssessmentDraft(tx, id);
     const [saved] = await tx.update(assessments).set({ input_data: updatedInput, analysis_result: null, latest_task_id: null })
       .where(eq(assessments.id, id)).returning();
     return { ...saved, input_data: assessmentInputView(saved) };
@@ -261,6 +273,7 @@ export async function addPhoto(actor: StaffUser, id: string, view: PhotoView, si
       await lockTrainingStudent(tx, actor, initial.student_id);
       const record = await lockAssessment(tx, initial.id);
       await ensureAssessmentCanChange(tx, record);
+      await discardAssessmentDraft(tx, id);
       const [photo] = await tx.insert(photos).values({ assessment_id: id, view, side, ...stored }).returning();
       const input = { ...record.input_data };
       if (record.kind === "review") {
@@ -325,6 +338,7 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       if (current?.status === "running" && Date.now() - current.updated_at.getTime() > STALE_TASK_MS) {
         await tx.update(assessmentTasks).set({
           status: "failed",
+          input_snapshot: finishedSnapshot,
           error_message: "上次任务执行超时或服务中断，请重新发起。",
           updated_at: new Date(),
         }).where(and(eq(assessmentTasks.id, current.id), eq(assessmentTasks.status, "running")));
@@ -344,6 +358,9 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       if (progress.needs_consent) fail(422, "请先确认学生已同意照片用于 AI 分析");
       fail(422, `请先上传${progress.missing_views.map((view) => photoLabels[view]).join("、")}照片，侧面请注明所拍侧别`);
     }
+    await ensureDraftSlot(tx, record.student_id, id);
+    await discardAssessmentDraft(tx, id);
+    let sourcePlanId = record.source_plan_id;
     const snapshot: EvaluationSnapshot = {
       kind: "evaluation",
       input,
@@ -351,15 +368,17 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       source_plan: null,
     };
     if (record.kind === "review") {
-      // 分析时对照本阶段当前生效的版本：发起复测后若发布了同阶段修订，改用最新修订并更新引用
-      const [source] = await tx.select().from(plans).where(and(
-        eq(plans.student_id, record.student_id), eq(plans.stage, record.stage), eq(plans.status, "published"),
-      )).orderBy(desc(plans.published_at), desc(plans.created_at), desc(plans.id)).limit(1);
+      // 录入期间可能已更换生效方案，以本次分析提交时的来源为准。
+      const [source] = await tx.select({
+        plan: plans, input: assessments.input_data, total: trainingProgress.total_sessions,
+      }).from(plans).innerJoin(assessments, eq(plans.assessment_id, assessments.id))
+        .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id)).where(and(
+          eq(plans.student_id, record.student_id), eq(plans.stage, record.stage), eq(plans.status, "published"),
+        ));
       if (!source) fail(409, "未找到该阶段已发布的训练计划");
-      snapshot.source_plan = source.content;
-      if (record.source_plan_id !== source.id) {
-        await tx.update(assessments).set({ source_plan_id: source.id }).where(eq(assessments.id, id));
-      }
+      sourcePlanId = source.plan.id;
+      snapshot.source_plan = storedPlan(source.plan, source.input, source.total).content;
+      snapshot.input = { ...input, goals: snapshot.source_plan.goals };
       const history = await tx.select().from(assessments)
         .where(eq(assessments.student_id, record.student_id)).orderBy(desc(assessments.created_at));
       const previous = previousCompletedAssessment(record, history);
@@ -367,10 +386,18 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
         label: previous.kind === "initial" ? "baseline" : "previous",
         photos: await assessmentPhotos(tx, previous.id),
       });
-      if (previous?.analysis_result?.posture_metrics?.length) snapshot.previous_metrics = previous.analysis_result.posture_metrics;
+      if (previous?.analysis_result) {
+        snapshot.previous_observations = previous.analysis_result.observations;
+        snapshot.previous_metrics = previous.analysis_result.posture_metrics;
+      }
     }
     const [task] = await tx.insert(assessmentTasks).values({ assessment_id: id, request_id: requestId, input_snapshot: snapshot }).returning();
-    await tx.update(assessments).set({ latest_task_id: task.id, analysis_result: null }).where(eq(assessments.id, id));
+    await tx.update(assessments).set({
+      latest_task_id: task.id,
+      analysis_result: null,
+      input_data: snapshot.input,
+      source_plan_id: sourcePlanId,
+    }).where(eq(assessments.id, id));
     await enqueueEvaluation(tx, task.id);
     return taskSummary(task);
   });
@@ -392,7 +419,7 @@ export async function updatePlan(actor: StaffUser, id: string, revision: number,
     await lockTrainingStudent(tx, actor, known.student_id);
     const assessment = await lockAssessment(tx, known.assessment_id);
     const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
-    if (!plan || plan.status !== "draft") fail(409, "已发布的版本需要另建修订草案");
+    if (!plan || plan.status !== "draft") fail(409, "已发布方案请先重新生成方案，再编辑草案");
     if (plan.revision !== revision) fail(409, "草案已变化，请刷新后重试");
     if (!assessment.analysis_result) fail(409, "评估资料已变化，请重新生成后再编辑草案");
     if (assessment.latest_task_id) {
@@ -438,12 +465,12 @@ export async function generatePlanCycle(
   weeklyLessons?: number,
 ) {
   const known = await getPlan(actor, id);
-  if (known.status !== "draft") fail(409, "已发布的版本请先点击「修订方案」生成修订草案");
+  if (known.status === "published") await ensureDraftSlot(db, known.student_id);
   if (known.revision !== revision) fail(409, "草案已变化，请刷新后重试");
 
   const [assessment] = await db.select().from(assessments).where(eq(assessments.id, known.assessment_id));
   if (!assessment?.analysis_result) fail(409, "评估资料已变化，请重新生成后再规划周期");
-  await requireReviewConsentForPlan(db, assessment);
+  requireReviewConsentForPlan(assessment);
   if (assessment.latest_task_id) {
     const [task] = await db.select({ status: assessmentTasks.status, updated_at: assessmentTasks.updated_at })
       .from(assessmentTasks).where(eq(assessmentTasks.id, assessment.latest_task_id));
@@ -453,23 +480,25 @@ export async function generatePlanCycle(
     }
   }
 
-  const effectiveWeekly = weeklyLessons
-    ?? known.content.cycle_recommendation?.weekly_lessons
-    ?? known.content.cycle?.weekly_lessons
-    ?? 2;
+  const context = planningContext(known.content, assessment.input_data);
+  const effectiveWeekly = weeklyLessons ?? context.cycle_recommendation?.weekly_lessons ?? 2;
   const configuration = await getRuntimeSettings();
   const startedAt = Date.now();
   const generated = await generateCyclePlan(configuration.openai, {
     assessment_summary: assessment.analysis_result.summary,
-    observations: assessment.analysis_result.observations.map(({ title, text, severity }) => ({ title, text, severity })),
+    observations: assessment.analysis_result.observations.filter(({ comparable }) => comparable !== false),
+    experience: assessment.input_data.experience,
+    feedback: assessment.input_data.feedback,
+    history: assessment.input_data.history,
     plan: {
-      goals: known.content.goals,
-      rationale: known.content.rationale,
-      training_directions: known.content.training_directions,
-      focus: known.content.focus,
-      cycle_recommendation: known.content.cycle_recommendation,
+      goals: context.goals,
+      rationale: context.rationale,
+      training_directions: context.training_directions,
+      focus: context.focus,
+      cycle_recommendation: context.cycle_recommendation,
     },
     restrictions: assessment.input_data.restrictions,
+    discomfort: assessment.input_data.discomfort,
     precautions: assessment.input_data.precautions,
     professional_advice: assessment.input_data.professional_advice,
     total_sessions: totalSessions,
@@ -480,22 +509,28 @@ export async function generatePlanCycle(
     await lockTrainingStudent(tx, actor, known.student_id);
     const lockedAssessment = await lockAssessment(tx, known.assessment_id);
     const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
-    if (!plan || plan.status !== "draft") fail(409, "已发布的版本请先点击「修订方案」生成修订草案");
-    if (plan.revision !== revision || !lockedAssessment.analysis_result) fail(409, "草案已变化，请刷新后重试");
-    await requireReviewConsentForPlan(tx, lockedAssessment);
+    if (!plan || plan.status !== known.status || plan.revision !== revision || !lockedAssessment.analysis_result
+      || lockedAssessment.latest_task_id !== assessment.latest_task_id) fail(409, "评估或方案已变化，请刷新后重试");
+    requireReviewConsentForPlan(lockedAssessment);
+    if (plan.status === "published") await ensureDraftSlot(tx, known.student_id);
 
-    const nextContent: PlanContent = {
-      ...plan.content,
+    const nextContent = planSchema.safeParse({
+      ...context,
+      // If no usable directions survived, use only the newly generated phase guidance.
+      training_directions: context.training_directions.length ? context.training_directions
+        : generated.cycle.phases.map(({ title, guidance, target }) => ({ title, guidance, target })),
       cycle: generated.cycle,
       retests: generated.retests,
-      ...(generated.focus ? { focus: generated.focus } : {}),
-    };
-    const [saved] = await tx.update(plans).set({ content: nextContent, revision: revision + 1 }).where(and(
-      eq(plans.id, id), eq(plans.status, "draft"), eq(plans.revision, revision),
-    )).returning();
-    if (!saved) fail(409, "草案已变化，请刷新后重试");
-
-    await tx.insert(trainingProgress).values({ plan_id: id, total_sessions: totalSessions, completed_sessions: 0 }).onConflictDoUpdate({
+      focus: generated.focus || context.focus,
+    });
+    if (!nextContent.success) fail(409, "训练资料不完整，请核对训练目标和建议后再生成");
+    const [saved] = plan.status === "published"
+      ? await tx.insert(plans).values({
+          student_id: plan.student_id, assessment_id: plan.assessment_id, stage: plan.stage,
+          status: "draft", content: nextContent.data,
+        }).returning()
+      : await tx.update(plans).set({ content: nextContent.data, revision: revision + 1 }).where(eq(plans.id, id)).returning();
+    await tx.insert(trainingProgress).values({ plan_id: saved.id, total_sessions: totalSessions, completed_sessions: 0 }).onConflictDoUpdate({
       target: trainingProgress.plan_id,
       set: { total_sessions: totalSessions, completed_sessions: 0, updated_at: new Date() },
     });
@@ -525,7 +560,8 @@ export async function publishPlan(
     await lockTrainingStudent(tx, actor, known.student_id);
     const assessment = await lockAssessment(tx, known.assessment_id);
     const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
-    if (!plan || plan.revision !== revision) fail(409, "草案已变化，请刷新后重试");
+    const retry = plan?.status === "published" && plan.revision === revision + 1;
+    if (!plan || (!retry && plan.revision !== revision)) fail(409, "草案已变化，请刷新后重试");
     const [savedProgress] = await tx.select({ total_sessions: trainingProgress.total_sessions })
       .from(trainingProgress).where(eq(trainingProgress.plan_id, id));
     if (totalSessions !== undefined && totalSessions !== savedProgress?.total_sessions) {
@@ -533,9 +569,10 @@ export async function publishPlan(
     }
     if (plan.status === "published") return plan;
     if (!assessment.analysis_result) fail(409, "评估资料已变化，请重新生成草案后发布");
-    await requireReviewConsentForPlan(tx, assessment);
-    const plannedTotal = completeCycleTotal(plan.content.cycle, plan.content.retests);
-    if (plannedTotal === null || plannedTotal !== savedProgress?.total_sessions) {
+    requireReviewConsentForPlan(assessment);
+    const content = planSchema.safeParse(plan.content).data;
+    const plannedTotal = completeCycleTotal(content?.cycle, content?.retests);
+    if (!content || plannedTotal === null || plannedTotal !== savedProgress?.total_sessions) {
       fail(409, "请先生成并保存详细周期，再确认发布");
     }
     const latest = await latestPublishedPlan(tx, plan.student_id);
@@ -548,43 +585,23 @@ export async function publishPlan(
       completed_sessions: Math.min(priorProgress?.completed_sessions ?? 0, plannedTotal),
       updated_at: new Date(),
     }).where(eq(trainingProgress.plan_id, id));
+    if (latest) {
+      await tx.update(comments).set({ target_type: "assessment", target_id: latest.assessment_id }).where(and(
+        eq(comments.student_id, latest.student_id), eq(comments.target_type, "plan"), eq(comments.target_id, latest.id),
+      ));
+      await tx.delete(trainingProgress).where(eq(trainingProgress.plan_id, latest.id));
+      await tx.delete(plans).where(eq(plans.id, latest.id));
+    }
+    const publishedAt = new Date();
+    if (!assessment.published_at) {
+      await tx.update(assessments).set({ published_at: publishedAt }).where(eq(assessments.id, assessment.id));
+    }
     const [published] = await tx.update(plans).set({
       status: "published",
-      published_at: new Date(),
-      content: { ...plan.content, nutrition: nutritionForAssessment(plan.content.nutrition, assessment.input_data) },
+      published_at: publishedAt,
+      revision: revision + 1,
+      content: { ...content, nutrition: nutritionForAssessment(content.nutrition, assessment.input_data) },
     }).where(eq(plans.id, id)).returning();
     return published;
-  });
-}
-
-export async function revisePlan(actor: StaffUser, id: string) {
-  const known = await getPlan(actor, id);
-  if (known.status !== "published") return known;
-  return db.transaction(async (tx) => {
-    await lockTrainingStudent(tx, actor, known.student_id);
-    const latest = await latestPublishedPlan(tx, known.student_id);
-    if (latest?.id !== id) fail(409, "请从当前生效计划创建修订");
-    const [existing] = await tx.select().from(plans).where(and(
-      eq(plans.assessment_id, known.assessment_id), eq(plans.status, "draft"),
-    ));
-    if (existing) return existing;
-    const [priorProgress] = await tx.select({ total_sessions: trainingProgress.total_sessions })
-      .from(trainingProgress).where(eq(trainingProgress.plan_id, known.id));
-    const plannedTotal = completeCycleTotal(known.content.cycle, known.content.retests);
-    const hasSavedCycle = plannedTotal !== null && plannedTotal === priorProgress?.total_sessions;
-    const content = hasSavedCycle ? known.content : {
-      ...known.content, cycle_recommendation: known.content.cycle_recommendation ?? known.content.cycle, cycle: undefined, retests: undefined,
-    };
-    const [draft] = await tx.insert(plans).values({
-      student_id: known.student_id, assessment_id: known.assessment_id, stage: known.stage, content,
-    }).returning();
-    if (hasSavedCycle) {
-      await tx.insert(trainingProgress).values({
-        plan_id: draft.id,
-        total_sessions: plannedTotal,
-        completed_sessions: 0,
-      });
-    }
-    return draft;
   });
 }

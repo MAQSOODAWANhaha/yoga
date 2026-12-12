@@ -14,10 +14,11 @@ function recentPhoto(assessment: Assessment | undefined, view: PhotoView) {
   return assessment?.photos.filter((photo) => photo.view === view).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 }
 
-export function AssessmentEditor({ assessment, previous, planStage, student, working, backToReport, pollError, reload, onQueued }: {
+export function AssessmentEditor({ assessment, previous, planStage, pendingPlanHref, student, working, backToReport, pollError, reload, onQueued }: {
   assessment: Assessment;
   previous?: Assessment;
   planStage?: number;
+  pendingPlanHref?: string;
   student: Pick<Student, "id" | "name">;
   working: boolean;
   backToReport: boolean;
@@ -162,6 +163,7 @@ export function AssessmentEditor({ assessment, previous, planStage, student, wor
         assessment={assessment}
         previous={previous}
         planStage={planStage}
+        pendingPlanHref={pendingPlanHref}
         data={data}
         photos={storedPhotos}
         progress={progress}

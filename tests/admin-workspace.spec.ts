@@ -145,7 +145,7 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
     };
 
     await pool.query(
-      `UPDATE assessment SET input_data = $1::jsonb, analysis_result = $2::jsonb WHERE id = $3`,
+      `UPDATE assessment SET input_data = $1::jsonb, analysis_result = $2::jsonb, published_at = CURRENT_TIMESTAMP WHERE id = $3`,
       [JSON.stringify(assessmentData), JSON.stringify(assessmentResult), assessment.id],
     );
     await pool.query(
@@ -157,6 +157,13 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
     await success(await teacherApi.post(`/api/students/${student.id}/comments`, {
       data: { target_type: "assessment", target_id: assessment.id, body: feedbackText },
     }));
+
+    // The most recent assessment has no comments. The feedback link must reach the earlier one.
+    await pool.query(
+      `INSERT INTO assessment (student_id, kind, stage, input_data, analysis_result, source_plan_id)
+       SELECT student_id, 'review', 1, $2::jsonb, $3::jsonb, id FROM training_plan WHERE student_id = $1`,
+      [student.id, JSON.stringify(assessmentData), JSON.stringify({ ...assessmentResult, summary: "新评估暂无反馈" })],
+    );
 
     // Teacher with student records cannot be physically deleted (409).
     const deleteWithStudent = await adminApi.delete(`/api/teachers/${activeTeacher.id}`);
@@ -242,25 +249,23 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       await expect(studentRow.getByRole("link", { name: "查看报告", exact: true })).toBeVisible();
       await expect(studentRow.getByRole("link", { name: "1 条反馈", exact: true })).toBeVisible();
 
-      // Open student report & inspect evaluation, unified MindMap modal, and read-only feedback section.
+      // Old plans without sample classes still expose the assessment and feedback to an admin.
       await studentRow.getByRole("link", { name: "1 条反馈", exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`/workspace/students/${student.id}/preview(?:\\?assessment=[^#]+)?#report-comments$`));
+      await expect(page).toHaveURL(new RegExp(`/workspace/students/${student.id}/preview\\?feedback=latest#report-comments$`));
       await expect(page.getByText("管理员只读预览", { exact: true })).toBeVisible();
       await expect(page.getByRole("link", { name: "上课反馈（1）", exact: true })).toBeVisible();
       await expect(page.getByText(feedbackText, { exact: true })).toBeVisible();
       await expect(page.getByRole("region", { name: "上课反馈与建议", exact: true }).getByText("管理员只读查看", { exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "胸椎前倾" })).toBeVisible();
-      const adminMindmap = page.getByRole("figure", { name: /行动思维导图/ });
-      await expect(adminMindmap).toBeVisible();
+      await expect(page.getByText("详细训练方案待老师更新。", { exact: true })).toBeVisible();
+      await expect(page.locator("#report-retest, #report-mindmap")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "重新生成方案", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("spinbutton", { name: "设定训练节数", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "查看大图", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "下载 PNG", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "分享报告给会员", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "发送留言", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "发布回复", exact: true })).toHaveCount(0);
-
-      for (const title of ["体态改善总目标", "1. 体态矫正主线", "2. 饮食与配合", "3. 睡眠与习惯", "4. 复测与闭环"]) {
-        await expect(adminMindmap.getByText(title, { exact: true })).toBeVisible();
-      }
 
       // Transfer student records from editedRow to transferTeacherName, then physically delete editedRow.
       await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "老师列表", exact: true }).click();

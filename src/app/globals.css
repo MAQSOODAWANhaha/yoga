@@ -61,7 +61,7 @@
   --warning-faint: #fef9ea; /* 警示极淡底：复核提醒、提示框 */
   --error-faint: #fff4f2; /* 错误极淡底：风险卡、错误提示框 */
   --secondary-faint: #f0f9ff; /* 辅色极淡底：拍摄说明、对照提示 */
-  --surface-subtle: #f7f9fb; /* 白卡内的次级浅底：指标行、阶段卡、甘特图底 */
+  --surface-subtle: #f7f9fb; /* 白卡内的次级浅底：指标行、训练方向和课次设置 */
   --secondary: #0e7490;
   --secondary-soft: #e0f2fe;
   --on-secondary-soft: #0c4a6e;

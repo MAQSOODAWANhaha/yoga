@@ -1,10 +1,10 @@
 # 瑜伽身体评估与训练计划
 
-老师录入身体数据，上传正面、背面和侧面照片，借助多模态模型识别可能存在的问题，生成针对性的训练建议、四阶段周期规划以及饮食、作息和恢复建议。老师可在报告内选定课程总节数并确认发布方案。学生通过专属链接与访问码打开自适应报告。需要复测时，老师上传同视角的新照片并确认分析授权，系统与上次已完成评估逐一对比，生成下一阶段建议。
+老师用身体数据、三视角照片和会员反馈制定瑜伽与普拉提训练方案。评估先说明训练依据、优先方向、建议课次和饮食睡眠配合。老师在报告中选定 12–120 节课，点击「生成规划方案」后，模型再安排四个渐进阶段和三个照片复测节点。每个阶段可切换查看一堂代表课，包含课堂顺序、每段用时、具体练习、简化方法和进阶条件。馆内按需使用器械普拉提，同时给出垫上替代。
 
-老师操作自己录入的学生档案，管理员可查看全馆记录并管理后端服务配置。模型接口采用 OpenAI Responses API，照片长期保存在本地容器部署的 RustFS。
+每位会员最多有一份生效方案和一份草案。老师可直接「重新生成方案」，沿用评估和可用的训练方向，规划请求只发送文字。新草案确认发布后替换原方案。同一轮保留已完成节数，上限为新总节数，复测后进入下一轮从零开始。已发布评估、照片和留言仍可回看，旧方案正文不再保留。
 
-工作台桌面使用顶部导航，手机从底部菜单进入档案和账户。老师从档案列表直接打开初评或复测录入，也可打开已保存的报告。分析完成后，在报告内完成草案编辑、周期节数规划、确认发布方案、打开分享抽屉设置访问授权或发起阶段复测；管理员保持严格只读预览。行动思维导图作为全宽融合详版卡片直接内嵌展示在报告中，学生可在已发布的计划或评估下留言并由老师回复。
+老师管理当前负责的会员档案，管理员可以查看全馆记录、管理员工和后端服务，报告预览只读。会员通过专属链接和访问码查看已开放的评估、当前训练方案和行动思维导图，可在评估或生效方案下留言。老师可在预览中回复、管理分享或发起复测。每次复测重新确认照片授权，仅与上次已完成评估的同视角照片比较。模型使用 OpenAI Responses API，私有照片保存在 RustFS。
 
 ## 本地启动
 
@@ -17,19 +17,19 @@ docker compose up -d --wait postgres rustfs
 pnpm db:setup
 ```
 
-本版本以全新的 PostgreSQL 数据库初始化，`pnpm db:setup` 需要连接空库。使用 Docker Compose 时，可为 PostgreSQL 准备独立的新数据卷。前端、后端与 Worker 应同期切换到使用 `snake_case` 业务字段的版本。
+首次安装使用空库。`pnpm db:setup` 按顺序执行尚未应用的迁移，也可在已应用 [0000_initial](drizzle/0000_initial.sql) 的数据库上升级。更早且迁移历史不同的数据库需先单独核对基线。
 
-在两个终端分别运行 `pnpm dev` 和 `pnpm worker`。打开 `http://localhost:3000`，用本地 `.env` 的 `ADMIN_EMAIL` 和 `ADMIN_PASSWORD` 登录。登录界面的馆名取自 `YOGA_STUDIO_NAME`，默认「禅逸瑜伽」。管理员可开通老师账号，并为其选填登录手机号或员工编号。在「服务配置」设置 OpenAI 模型和 API 密钥并测试可用性。已保存的管理员配置优先于环境变量。
+在两个终端分别运行 `pnpm dev` 和 `pnpm worker`。打开 `http://localhost:3000`，用本地 `.env` 的 `ADMIN_EMAIL` 和 `ADMIN_PASSWORD` 登录。登录界面使用「禅逸瑜伽」品牌。`YOGA_STUDIO_NAME` 设置登录服务返回的门店名称。管理员可开通老师账号，并为其选填登录手机号或员工编号。在「服务配置」设置 OpenAI 模型和 API 密钥并测试可用性。已保存的管理员配置优先于环境变量。
 
-环境变量示例按应用鉴权、PostgreSQL、初始管理员、RustFS 和 OpenAI Responses API 分组。Compose 只向每个容器注入所需变量：数据库连接由 `POSTGRES_PASSWORD` 拼出，RustFS 使用内网地址 `http://rustfs:9000`，管理员凭据只交给初始化任务。模板末尾的 `DATABASE_URL`、`RUSTFS_ENDPOINT` 和 `INIT_RUSTFS_BUCKET` 仅供主机直接运行 `pnpm dev`、`pnpm worker`、`pnpm db:setup` 使用，纯容器部署可删除。 [.env.example](.env.example)
+环境变量示例按应用鉴权、PostgreSQL、初始管理员、RustFS 和 OpenAI Responses API 分组。Compose 按服务注入环境变量。数据库连接由 `POSTGRES_PASSWORD` 拼出，RustFS 使用内网地址 `http://rustfs:9000`，管理员凭据只交给初始化任务。模板末尾的 `DATABASE_URL`、`RUSTFS_ENDPOINT` 和 `INIT_RUSTFS_BUCKET` 仅供主机直接运行 `pnpm dev`、`pnpm worker`、`pnpm db:setup` 使用，纯容器部署可删除。 [.env.example](.env.example)
 
-在仓库内也可以用 `docker compose up -d --build` 启动全部容器：同目录的 `compose.override.yaml` 会自动合并，改用当前代码构建镜像，并把 PostgreSQL、RustFS 开放到本机 `127.0.0.1`。部署时将 `APP_URL` 设成学生手机能访问的地址。馆内局域网使用时可以将 Web 的 `APP_BIND_ADDRESS` 设为 `0.0.0.0`，并把 `APP_URL` 指向主机的局域网地址。正式外部入口使用 HTTPS，数据库和 RustFS 继续在内网运行。
+在仓库内也可以用 `docker compose up -d --build` 启动全部容器。同目录的 `compose.override.yaml` 会自动合并，改用当前代码构建镜像，并把 PostgreSQL、RustFS 开放到本机 `127.0.0.1`。部署时将 `APP_URL` 设成学生手机能访问的地址。馆内局域网使用时可以将 Web 的 `APP_BIND_ADDRESS` 设为 `0.0.0.0`，并把 `APP_URL` 指向主机的局域网地址。正式外部入口使用 HTTPS，数据库和 RustFS 继续在内网运行。
 
 ## 镜像构建与单机部署
 
 提交到 `master` 的 PR 会执行 lint、类型检查、单测、端到端验收（临时 PostgreSQL 与 RustFS 服务容器、合成模型接口）、镜像构建和空库启动检查。`master` 已开启分支保护，须经 PR 且 `verify`、`e2e` 检查通过后合并。推送到 `master` 后，同样通过检查的 `linux/amd64` 镜像发布到 `ghcr.io/maqsoodawanhaha/yoga`，同时打 `latest` 和 `sha-<完整提交 SHA>` 两个标签。发布任务的 Actions 摘要会给出固定版本的 `YOGA_IMAGE`。 [构建流程](.github/workflows/container.yml)
 
-部署主机只需要 [compose.yaml](compose.yaml) 和由 [环境模板](.env.example) 另存的 `.env`，无需拉取代码或构建镜像。两个文件放在同一目录，`.env` 限制为当前用户可读写（`chmod 600 .env`），填写正式网址和凭据，模板末尾的本地开发项可删除。镜像默认拉取 `latest`，需要固定版本时设置 `YOGA_IMAGE`。在部署目录运行：
+部署主机只需要 [compose.yaml](compose.yaml) 和由 [环境模板](.env.example) 另存的 `.env`，无需拉取代码或构建镜像。两个文件放在同一目录，`.env` 限制为当前用户可读写（`chmod 600 .env`），填写正式网址和凭据，模板末尾的本地开发项可删除。镜像默认拉取 `latest`，需要固定版本时设置 `YOGA_IMAGE`。首次部署在该目录运行以下命令。
 
 ```bash
 docker compose config --quiet
@@ -37,7 +37,15 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库表、队列、私有照片桶和首位管理员。初始化容器正常退出后，Web 和 Worker 启动。更新时再执行 `pull` 和 `up`（固定版本时先修改 `YOGA_IMAGE`），保留原项目名、数据卷和密钥。应用镜像可指回上一个版本，涉及数据库迁移时应先确认旧版本与当前数据库结构兼容。
+Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库表、队列、私有照片桶和首位管理员。初始化容器正常退出后，Web 和 Worker 启动。
+
+### 已有部署升级
+
+**[0001_single_active_plan](drizzle/0001_single_active_plan.sql) 会永久删除多余的历史方案、失效草案和关联进度行。** 先核对迁移基线，停止旧 Web 和 Worker 写入，备份数据库、照片卷和部署密钥。保持项目名与数据卷不变，更新镜像后执行上述 `pull` 和 `up`，让初始化任务先完成迁移，Web 与 Worker 必须同步升级。若要恢复已删除的旧方案，需要恢复升级前备份及配套镜像。
+
+迁移会记录每次评估的首次发布时间，将被替换方案的留言转到原评估。当前方案若缺完整代表课，老师在原报告内重新生成并确认发布，会员在此之前看到更新提示。升级和打开报告均不会批量调用模型。验证步骤见 [AC-32](docs/acceptance.md#ac-32-单一生效方案与旧数据升级req-02req-03req-04req-05)。
+
+### 部署配置
 
 | 环境变量 | 部署时的值 |
 | --- | --- |
@@ -51,7 +59,7 @@ Compose 会先启动 PostgreSQL 与 RustFS，再用应用镜像创建数据库�
 | `TRUSTED_PROXY_IPS`、`TRUST_X_REAL_IP` | 通过反代提供工作台时，填写受信代理地址并由入口清洗客户端地址头。仅在 Web 只经受信入口访问且入口覆盖 `X-Real-IP` 时，可使用 `TRUST_X_REAL_IP=1`。 |
 | `ALLOW_PRIVATE_OPENAI_URL` | 使用经授权的内网模型网关时设为 `1`。 |
 
-Web 在容器内监听 `3000`，默认映射到宿主机 `127.0.0.1:3000`。已有的宿主机反向代理使用 `443` 提供 HTTPS，并转发到该地址。`APP_PORT` 可避开宿主机端口冲突。反代需放行 15 MiB 照片及表单开销，并为同步 AI 规划请求预留至少 90 秒响应时间（周期规划请求上限 90 秒且不重试，可在 Cloudflare 隧道 100 秒限制内完成；后台评估任务按 `OPENAI_TIMEOUT_MS`，默认 180 秒）。PostgreSQL `5432` 和 RustFS `9000` 通过 Compose 内网访问，RustFS 控制台关闭。Worker 和初始化任务无入站端口。
+Web 在容器内监听 `3000`，默认映射到宿主机 `127.0.0.1:3000`。已有的宿主机反向代理使用 `443` 提供 HTTPS，并转发到该地址。`APP_PORT` 可避开宿主机端口冲突。反代需放行 15 MiB 照片及表单开销。同步规划和后台评估均使用生效的模型超时配置，`OPENAI_TIMEOUT_MS` 默认 180000 毫秒，允许 1000–300000 毫秒。规划请求不自动重试，反向代理及隧道超时需覆盖模型处理时间和网络开销。PostgreSQL `5432` 和 RustFS `9000` 通过 Compose 内网访问，RustFS 控制台关闭。Worker 和初始化任务无入站端口。
 
 默认项目名为 `yoga`。`yoga_postgres_data` 保存 `/var/lib/postgresql/data` 下的账户、档案、报告及队列，`yoga_rustfs_data` 保存 `/data` 下的私有照片。Docker 管理这两个命名卷。备份时同时保留 PostgreSQL、RustFS 数据和原部署密钥。日常停机用 `docker compose down`，`docker compose down -v` 会删除数据卷。
 
@@ -66,7 +74,7 @@ pnpm test
 pnpm build
 ```
 
-浏览器验收使用独立的测试数据库和 RustFS 桶。将 `.env` 另存为 `.env.e2e`，把 `DATABASE_URL` 指向独立数据库、`RUSTFS_BUCKET` 设为独立测试桶，并将 `APP_URL` 设为可用的本机地址，例如 `http://127.0.0.1:32170`。先在测试数据库和桶上完成初始化，再在不同终端运行：
+浏览器验收使用独立的测试数据库和 RustFS 桶。将 `.env` 另存为 `.env.e2e`，把 `DATABASE_URL` 指向独立数据库、`RUSTFS_BUCKET` 设为独立测试桶，并将 `APP_URL` 设为可用的本机地址，例如 `http://127.0.0.1:32170`。确认测试库已创建，清空测试配置中的真实模型凭据。先初始化测试库和桶，在独立终端启动 Web 与 Worker，再安装浏览器并运行测试。
 
 ```bash
 pnpm exec tsx --env-file=.env.e2e src/server/setup.ts
@@ -76,9 +84,9 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-端到端用例在本机运行合成模型接口，提交合成照片，实际经过 RustFS、PostgreSQL 队列、Worker 和学生分享接口。报告验收从已保存的测试档案打开预览，在 1,440 px、768 px、390 px 和 320 px 核对版式与评估授权。使用已安装的 Edge 可将 `PLAYWRIGHT_CHANNEL` 设为 `msedge`。验证 WebKit 时先运行 `pnpm exec playwright install webkit`，再将 `PLAYWRIGHT_BROWSER` 设为 `webkit` 后运行验收。
+端到端用例在本机运行合成模型接口，提交合成照片，实际经过 RustFS、PostgreSQL 队列、Worker 和学生分享接口。迁移测试在独立的数据库 schema 中创建历史记录并在结束时回滚。报告验收从已保存的测试档案打开预览，在 1,440 px、1,280 px、768 px、390 px 和 320 px 核对版式与评估授权。使用已安装的 Edge 可将 `PLAYWRIGHT_CHANNEL` 设为 `msedge`。验证 WebKit 时先运行 `pnpm exec playwright install webkit`，再将 `PLAYWRIGHT_BROWSER` 设为 `webkit` 后运行验收。
 
-需要联调真实模型时，在 `.env` 填好 OpenAI 配置并启动隔离测试服务，再运行 `pnpm test:live`。该命令会发送合成图片，执行模型能力探针、初评和两次复测，结束后清理写入测试环境的临时模型配置。
+需要联调真实模型时，在 `.env` 填好 OpenAI 配置并启动隔离测试服务，再运行 `pnpm test:live`。该命令会进行实际付费请求，用合成图片执行能力探针、初评和两次复测，并用文字生成 60 节方案、同轮改为 36 节和下一轮 48 节方案，核对进度和评估来源。请使用独立测试环境，命令结束时会清除测试环境中写入的模型配置。测试 Web、Playwright 和联调脚本均可通过 `PLAYWRIGHT_ENV_FILE` 指定测试配置路径，Worker 和初始化命令的 `--env-file` 应指向同一文件。
 
 ## 文档入口
 
@@ -86,6 +94,6 @@ pnpm test:e2e
 | --- | --- |
 | [需求文档](docs/requirements.md) | 确认角色、评估报告、训练计划、发布授权和阶段复测的业务规则 |
 | [产品设计](docs/product-design.md) | 了解页面、操作路径和各状态下的交互 |
-| [技术方案](docs/technical-design.md) | 了解架构、数据与模型接口、照片权限、报告预览和思维导图导出 |
+| [技术方案](docs/technical-design.md) | 了解架构、数据与模型接口、照片权限、报告预览和内嵌行动思维导图 |
 | [验收场景](docs/acceptance.md) | 按需求编号核对交付行为和端到端流程 |
 | [项目工作约定](AGENTS.md) | 了解开发和验证时如何使用上述文档 |

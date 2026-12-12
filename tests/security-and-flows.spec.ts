@@ -21,7 +21,7 @@ async function makePhotoBlob(color: string) {
   }).png().toBuffer();
 }
 
-test("security boundaries, plan revision progress, profile phone preservation, and UI flows", async ({ playwright, browser, baseURL }) => {
+test("security boundaries, plan replacement progress, profile phone preservation, and UI flows", async ({ playwright, browser, baseURL }) => {
   const adminEmail = process.env.ADMIN_EMAIL;
   const adminPassword = process.env.ADMIN_PASSWORD;
   if (!adminEmail || !adminPassword || !baseURL) {
@@ -38,10 +38,10 @@ test("security boundaries, plan revision progress, profile phone preservation, a
     recommended_max: 36,
     weekly_lessons: 3,
     phases: [
-      { title: "适应期", guidance: "建立呼吸配合", target: "找到舒适区间", milestone: "适应", weekly_action: "每周 3 次", daily_action: "每天 3 分钟" },
-      { title: "强化期", guidance: "稳定核心控制", target: "巩固姿势", milestone: "强化", weekly_action: "每周 3 次", daily_action: "每天 3 分钟" },
-      { title: "整合期", guidance: "迁移日常活动", target: "站姿自然", milestone: "整合", weekly_action: "每周 3 次", daily_action: "每天 3 分钟" },
-      { title: "巩固期", guidance: "复拍对照巩固", target: "稳定保持", milestone: "巩固", weekly_action: "每周 3 次", daily_action: "每天 3 分钟" },
+      { title: "适应期", guidance: "建立呼吸配合", target: "找到舒适区间", milestone: "适应", weekly_action: "每周复核肩颈感受", daily_action: "每天坐姿自然呼吸三轮" },
+      { title: "强化期", guidance: "稳定核心控制", target: "巩固姿势", milestone: "强化", weekly_action: "每周试练轻支撑", daily_action: "每天练习小幅开合三次" },
+      { title: "整合期", guidance: "迁移日常活动", target: "站姿自然", milestone: "整合", weekly_action: "每周巩固抬臂控制", daily_action: "每天慢放手臂三次" },
+      { title: "巩固期", guidance: "复拍对照巩固", target: "稳定保持", milestone: "巩固", weekly_action: "每周自主选择动作组合", daily_action: "每天温习熟悉的短串联" },
     ],
   };
 
@@ -53,7 +53,7 @@ test("security boundaries, plan revision progress, profile phone preservation, a
     let value: unknown;
     if (formatName === "color_probe") {
       value = { color: "red" };
-    } else if (formatName === "yoga_cycle_plan_v1") {
+    } else if (formatName === "yoga_cycle_plan_v2") {
       const { total_sessions: total } = JSON.parse(body.input[0].content[0].text) as { total_sessions: number };
       const c1 = Math.max(1, Math.round(total * 0.1875));
       const c2 = Math.max(1, Math.round(total * 0.375));
@@ -65,11 +65,27 @@ test("security boundaries, plan revision progress, profile phone preservation, a
           ({ lesson, views: "正面 + 侧面", focus: "观察肩线对比" })),
         cycle: {
           weekly_lessons: cycle.weekly_lessons,
-          phases: cycle.phases.map((phase, idx) => ({ ...phase, lessons: counts[idx] })),
+          phases: cycle.phases.map((phase, idx) => ({
+            ...phase,
+            lessons: counts[idx],
+            sample_class: {
+              duration_minutes: 60,
+              blocks: [
+                { title: "准备", minutes: 5, instruction: "坐姿自然呼吸三轮。" },
+                { title: "瑜伽体式", minutes: 10, instruction: ["坐姿猫牛式四轮。", "扶墙山式开合双臂三次。", "山式接舒适上举三次。", "扶椅半拜日式两轮。"][idx] },
+                { title: "普拉提练习", minutes: 20, instruction: ["仰卧滑动脚跟每侧三次。", "垫上侧卧开书式每侧三次。", "仰卧双臂画圈三次。", "手臂抬落配合脚跟滑动每侧三次。"][idx] },
+                { title: "课堂复核", minutes: 15, instruction: phase.guidance },
+                { title: "休息", minutes: 10, instruction: "屈膝仰卧放松，分段休息。" },
+              ],
+              simplification: "缩小幅度，若仍不适就停止练习。",
+              progression: ["呼吸自然后增加支撑练习。", "可稳定支撑后再上举。", "上举舒适后练习串联。", "能独立完成后与老师复核。"][idx],
+            },
+          })),
         },
       };
     } else {
       value = {
+          mismatched_views: [],
           analysis_result: {
             summary: "合成评估结论。",
             observations: [{
@@ -106,13 +122,11 @@ test("security boundaries, plan revision progress, profile phone preservation, a
             expected_at: null,
             rationale: "渐进建立肩带与核心控制。",
             focus: "稳肩带 · 立核心",
-            retests: [{ lesson: 12, views: "正面 + 侧面", focus: "观察肩线对比" }],
             cycle_recommendation: {
               recommended_min: cycle.recommended_min,
               recommended_max: cycle.recommended_max,
               weekly_lessons: cycle.weekly_lessons,
             },
-            cycle: null,
             training_directions: [
               { title: "肩带放松", target: "减少耸肩", guidance: "呼气时沉肩下压。" },
               { title: "核心稳定", target: "减少骨盆代偿", guidance: "保持呼吸与腹壁收束。" },
@@ -200,8 +214,8 @@ test("security boundaries, plan revision progress, profile phone preservation, a
       await success(await api.patch(`/api/assessments/${assessment.id}`, {
         data: { ...blankAssessment, age: 30, gender: "female", height_cm: 165, weight_kg: 58, consent: true, goals: ["体态调整"] },
       }));
-      const png = await makePhotoBlob("#245238");
       for (const view of ["front", "back", "side"] as const) {
+        const png = await makePhotoBlob({ front: "#245238", back: "#623147", side: "#127d8a" }[view]);
         const photoRes = await api.post(`/api/assessments/${assessment.id}/photos`, { multipart: {
           view,
           ...(view === "side" ? { side: "left" } : {}),
@@ -235,21 +249,30 @@ test("security boundaries, plan revision progress, profile phone preservation, a
         data: { revision: cycledPlan.revision, total_sessions: 36 },
       })).status()).toBe(409);
 
-      await success(await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: cycledPlan.revision } }));
-      // Published plan cannot regenerate cycle directly without revising first
-      const publishedCycle = await api.post(`/api/plans/${plan.id}/cycle`, { data: { revision: cycledPlan.revision + 1, total_sessions: 36 } });
-      expect(publishedCycle.status()).toBe(409);
-      return { assessment_id: assessment.id, plan: cycledPlan, photoId: detail.assessments[0].photos[0].id };
+      const { plan: published } = await success<{ plan: Plan }>(
+        await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: cycledPlan.revision } }),
+      );
+      expect(published.status).toBe("published");
+      expect(published.revision).toBe(cycledPlan.revision + 1);
+      expect((await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: cycledPlan.revision } })).status()).toBe(200);
+      expect((await api.post(`/api/plans/${plan.id}/cycle`, {
+        data: { revision: cycledPlan.revision, total_sessions: 36 },
+      })).status()).toBe(409);
+      expect((await api.post(`/api/plans/${plan.id}/revise`)).status()).toBe(404);
+      return { plan: published, photoId: detail.assessments[0].photos[0].id };
     }
 
     const resA = await completeAndPublish(teacherA, studentA.id);
     const resB = await completeAndPublish(teacherB, studentB.id);
+    const regenerate = (api: APIRequestContext, plan: Plan, total = 24) => api.post(`/api/plans/${plan.id}/cycle`, {
+      data: { revision: plan.revision, total_sessions: total },
+    });
 
     const archivePath = `/api/students/${studentB.id}/archive`;
     await success(await teacherB.patch(archivePath, { data: { archived: true } }));
     expect((await teacherB.get(`/api/students/${studentB.id}/report-preview`)).status()).toBe(200);
     expect((await teacherB.post(`/api/students/${studentB.id}/assessments`, { data: { kind: "review" } })).status()).toBe(409);
-    expect((await teacherB.post(`/api/plans/${resB.plan.id}/revise`)).status()).toBe(409);
+    expect((await regenerate(teacherB, resB.plan)).status()).toBe(409);
     await success(await teacherB.patch(archivePath, { data: { archived: false } }));
 
     // 3. RBAC Matrix: Admin read-only 403, Teacher admin-API 403, Cross-teacher 404
@@ -259,28 +282,33 @@ test("security boundaries, plan revision progress, profile phone preservation, a
     expect((await admin.patch(`/api/students/${studentA.id}`, { data: { name: "y" } })).status()).toBe(403);
     const progressPath = `/api/students/${studentA.id}/progress`;
     expect((await admin.patch(progressPath, { data: { plan_id: resA.plan.id, completed_sessions: 1 } })).status()).toBe(403);
-    expect((await admin.post(`/api/plans/${resA.plan.id}/revise`)).status()).toBe(403);
+    expect((await regenerate(admin, resA.plan)).status()).toBe(403);
     expect((await admin.post(`/api/students/${studentA.id}/share`, { data: { code: "123456", expires_at: null } })).status()).toBe(403);
     expect((await teacherB.get(`/api/students/${studentA.id}`)).status()).toBe(404);
     expect((await teacherB.get(`/api/students/${studentA.id}/report-preview`)).status()).toBe(404);
-    expect((await teacherB.post(`/api/plans/${resA.plan.id}/revise`)).status()).toBe(404);
+    expect((await regenerate(teacherB, resA.plan)).status()).toBe(404);
 
-    // 4. Revision progress uses the currently published version at confirmation.
+    // 4. Same-stage regeneration carries forward progress as of publication.
     expect((await teacherA.patch(progressPath, {
       data: { plan_id: resA.plan.id, total_sessions: 36, completed_sessions: 10 },
     })).status()).toBe(400);
     await success(await teacherA.patch(progressPath, {
       data: { plan_id: resA.plan.id, completed_sessions: 10 },
     }));
-    const { plan: draftP2 } = await success<{ plan: Plan }>(
-      await teacherA.post(`/api/plans/${resA.plan.id}/revise`),
-    );
+    // Requests from two open tabs cannot create two replacement drafts.
+    const concurrent = await Promise.all([regenerate(teacherA, resA.plan), regenerate(teacherA, resA.plan)]);
+    expect(concurrent.map((response) => response.status()).sort()).toEqual([200, 409]);
+    const { plan: draftP2 } = await success<{ plan: Plan }>(concurrent.find((response) => response.ok())!);
     expect(draftP2.status).toBe("draft");
+    expect(draftP2.id).not.toBe(resA.plan.id);
+    expect(draftP2.assessment_id).toBe(resA.plan.assessment_id);
+    expect((await regenerate(teacherA, resA.plan)).status()).toBe(409);
     expect((await teacherA.patch(progressPath, {
       data: { plan_id: draftP2.id, completed_sessions: 10 },
     })).status()).toBe(409);
 
-    expect(draftP2.content.cycle).toBeDefined();
+    expect(draftP2.content.cycle?.phases[0].sample_class?.duration_minutes).toBe(60);
+    expect(draftP2.content.cycle).toEqual(resA.plan.content.cycle);
     const { goals, training_directions, expected_at, nutrition, recovery } = draftP2.content;
     const { plan: editedP2 } = await success<{ plan: Plan }>(
       await teacherA.patch(`/api/plans/${draftP2.id}`, {
@@ -316,10 +344,17 @@ test("security boundaries, plan revision progress, profile phone preservation, a
       status: "training",
       progress: { total_sessions: 36, completed_sessions: 12 },
     });
-    // Stale plan_id (superseded P1) -> 409 on progress update
+    // A retired plan cannot be regenerated or used to change current progress.
+    expect((await regenerate(teacherA, resA.plan)).status()).toBe(404);
     expect((await teacherA.patch(progressPath, {
       data: { plan_id: resA.plan.id, completed_sessions: 13 },
     })).status()).toBe(409);
+    const progressB = `/api/students/${studentB.id}/progress`;
+    await success(await teacherB.patch(progressB, { data: { plan_id: resB.plan.id, completed_sessions: 18 } }));
+    const { plan: shortened } = await success<{ plan: Plan }>(await regenerate(teacherB, resB.plan, 12));
+    await success(await teacherB.post(`/api/plans/${shortened.id}/publish`, { data: { revision: shortened.revision } }));
+    const dirB = await success<typeof dirA>(await teacherB.get("/api/students"));
+    expect(dirB.students.find(({ id }) => id === studentB.id)?.progress).toEqual({ total_sessions: 12, completed_sessions: 12 });
 
     // 5. Cross-student share isolation + 429 PIN rate limiting
     const { share: shareA } = await success<{ share: { token: string } }>(
@@ -335,7 +370,7 @@ test("security boundaries, plan revision progress, profile phone preservation, a
     expect((await studentACtx.get(`/api/share/${shareB.token}`)).status()).toBe(401);
     expect((await studentACtx.get(`/api/photos/${resB.photoId}`)).status()).toBe(404);
     expect((await studentACtx.post(`/api/share/${shareA.token}/comments`, {
-      data: { target_type: "plan", target_id: resB.plan.id, body: "cross-tenant" },
+      data: { target_type: "plan", target_id: shortened.id, body: "cross-tenant" },
     })).status()).toBe(404);
 
     // Each verified link keeps its own report and photo access on the same browser.

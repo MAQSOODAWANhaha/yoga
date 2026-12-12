@@ -20,8 +20,7 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
   const assessment = detail?.assessments.find((record) => record.id === assessmentId);
   const previous = detail?.assessments.find((record) => record.id === assessment?.comparison_id);
   const ownsRecord = account.role === "teacher" && detail?.student.owner_id === account.id;
-  const locked = Boolean(detail?.plans.some((plan) =>
-    plan.assessment_id === assessmentId && plan.status === "published"));
+  const locked = Boolean(assessment?.published || detail?.student.archived_at);
   const edit = query.get("edit") === "1";
   const fromReport = edit || query.get("from") === "report";
   const dossier = `/workspace/students/${id}`;
@@ -56,6 +55,7 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
 
   if (!detail || !assessment || shouldOpenReport || !ownsRecord || locked) {
     const reason = error || (detail && !assessment ? "评估记录不存在。" :
+      !shouldOpenReport && detail?.student.archived_at ? "请先恢复训练再操作评估或方案。" :
       !shouldOpenReport && assessment && (!ownsRecord || locked) ? "请由建档老师录入未发布的评估资料。" : "");
     return (
       <main className={styles.main}>
@@ -67,11 +67,14 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
     );
   }
 
-  const planStage = detail?.plans.find((plan) => plan.id === assessment?.source_plan_id)?.stage
-    ?? detail?.plans.find((plan) => plan.status === "published")?.stage;
+  const published = detail.plans.find((plan) => plan.status === "published");
+  const replacing = assessment.kind === "review" && published && detail.plans.some((plan) =>
+    plan.status === "draft" && plan.assessment_id === published.assessment_id);
+  const pendingPlanHref = replacing ? `${dossier}/preview?assessment=${published.assessment_id}#report-training` : undefined;
 
   return (
-    <AssessmentEditor assessment={assessment} previous={previous} planStage={planStage} student={detail.student} working={working}
+    <AssessmentEditor assessment={assessment} previous={previous} planStage={published?.stage} pendingPlanHref={pendingPlanHref}
+      student={detail.student} working={working}
       backToReport={fromReport} pollError={pollError} reload={reload} onQueued={(task) => setSubmittedTaskId(task.id)} />
   );
 }

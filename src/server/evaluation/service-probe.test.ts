@@ -81,6 +81,7 @@ test("OpenAI probe sends a synthetic image and rejects an incorrect structured r
 
 test("generateEvaluation preserves assessment details and leaves detailed planning for the cycle request", async () => {
   const samplePayload = {
+    mismatched_views: [] as string[],
     analysis_result: {
       summary: "站姿显示画面右侧肩位略低，体重偏轻，可先建立对称支撑与核心稳定。",
       observations: [
@@ -91,7 +92,7 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
           view: "front",
           evidence: "本次评估 · 正面",
           impact: "久坐或单侧背包后，一侧肩颈可能更容易感到紧绷。",
-          comparable: null,
+          comparable: null as boolean | null,
           severity: "mild",
           measure: null,
           reference: null,
@@ -115,7 +116,7 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
       ],
       review_notes: ["建议先在同等光线与对称站姿下核对两侧肩峰高度。"],
       details: {
-        grade: "B",
+        grade: "B" as string | null,
         status: "体态轻度不对称，体重与肌肉支撑偏低",
         priority: "先建立对称站姿感知与基础核心稳定",
         daily_impact: "久坐或练习后易疲劳，单侧肩颈容易发紧",
@@ -259,6 +260,16 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
     assert.equal(youth.plan.nutrition?.daily_kcal, null);
     assert.deepEqual(youth.plan.nutrition?.macros, []);
     assert.equal(youth.plan.nutrition?.meals.length, 3);
+
+    samplePayload.mismatched_views = ["back", "side"];
+    await assert.rejects(generateEvaluation(config, snapshot), /背面.*侧面.*视角/);
+    samplePayload.mismatched_views = [];
+    samplePayload.analysis_result.details.grade = null;
+    samplePayload.analysis_result.observations[0].comparable = false;
+    const tentative = await generateEvaluation(config, snapshot);
+    assert.equal(tentative.analysis_result.details?.grade, undefined);
+    assert.equal(tentative.analysis_result.details?.causes.length, 1);
+    assert.equal(tentative.analysis_result.observations[0].severity, null);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
@@ -284,6 +295,7 @@ test("assessment results saved before v8 (no grade or severity) still parse", as
 
 test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 highlights", async () => {
   const richPayload = {
+    mismatched_views: [] as string[],
     analysis_result: {
       summary: "本次初评整体为 B 级轻度失衡，存在骨盆后倾、高低肩与头前伸倾向，系统训练可明显改善。建议先建立骨盆中立与核心稳定，再同步纠正肩颈与下肢力线并配合均衡营养。",
       observations: [
@@ -448,6 +460,9 @@ test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 
     assert.match(capturedInstructions, /正面观（front）/);
     assert.match(capturedInstructions, /侧面观（side）/);
     assert.match(capturedInstructions, /背面观（back）/);
+    assert.match(capturedInstructions, /瑜伽体式与普拉提/);
+    assert.match(capturedInstructions, /垫上或器械/);
+    assert.match(capturedInstructions, /复测时.*延续或调整/);
     assert.equal(generated.analysis_result.observations.length, 5);
     assert.equal(generated.analysis_result.highlights.length, 4);
     assert.equal(generated.analysis_result.posture_metrics?.length, 4);
@@ -460,7 +475,21 @@ test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 
   }
 });
 
-test("generateCyclePlan produces 4 customized phases summing to total_sessions and stage retests", async () => {
+test("generateCyclePlan validates four progressive sample classes, total sessions and retests", async () => {
+  function sampleClass(main: string) {
+    return {
+      duration_minutes: 60,
+      blocks: [
+        { title: "准备", minutes: 5, instruction: "坐姿自然呼吸。" },
+        { title: "热身", minutes: 10, instruction: "坐姿侧伸展配合呼吸。" },
+        { title: "组合练习", minutes: 20, instruction: main },
+        { title: "串联", minutes: 15, instruction: "山式起始，连接侧伸展和回正。" },
+        { title: "放松", minutes: 10, instruction: "仰卧放松，复看练后体感。" },
+      ],
+      simplification: "吃力时缩小幅度或改坐姿。",
+      progression: "保持自然呼吸且能平稳回正后再增加难度。",
+    };
+  }
   const cyclePayload = {
     focus: "稳肩带 · 立核心 · 顺呼吸",
     retests: [
@@ -471,23 +500,28 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
     cycle: {
       weekly_lessons: 3,
       phases: [
-        { title: "适应与呼吸唤醒", lessons: 6, guidance: "以腹式呼吸和仰卧骨盆时钟为主，确认无痛边界。", target: "建立轻松对称站姿与呼吸控制。", milestone: "舒适范围确认", weekly_action: "每周：3 次腹式呼吸与肩带释放", daily_action: "每日：睡前 5 分钟仰卧减压" },
-        { title: "力线修正与肩带", lessons: 12, guidance: "加入靠墙天使与猫牛胸椎伸展，稳定肩胛下沉。", target: "减轻高低肩代偿与颈前引。", milestone: "第 12 节中段复拍", weekly_action: "每周：3 次胸椎伸展与靠墙对齐", daily_action: "每日：久坐 45 分钟起身伸展" },
-        { title: "核心耐力强化", lessons: 12, guidance: "在死虫与低幅臀桥中保持核心稳定与顺畅呼吸。", target: "巩固腰骶核心耐力与下肢支撑。", milestone: "第 24 节三视图复测", weekly_action: "每周：3 次核心耐力整合练习", daily_action: "每日：保持足底三点接地意识" },
-        { title: "巩固与日常迁移", lessons: 6, guidance: "将正位站姿与核心激活串联入日常站坐行走。", target: "形成稳定可维持的体态控制。", milestone: "第 36 节期末验收", weekly_action: "每周：2–3 次整合串联与复盘", daily_action: "每日：居家 10 分钟呼吸巩固" },
+        { sample_class: sampleClass("仰卧交替滑腿，呼气滑出。"), title: "适应与呼吸唤醒", lessons: 6, guidance: "以腹式呼吸和仰卧骨盆时钟为主，确认无痛边界。", target: "建立轻松对称站姿与呼吸控制。", milestone: "舒适范围确认", weekly_action: "每周：3 次腹式呼吸与肩带释放", daily_action: "每日：睡前 5 分钟仰卧减压" },
+        { sample_class: sampleClass("扶墙半下犬式配合普拉提站姿控制。"), title: "力线修正与肩带", lessons: 12, guidance: "加入靠墙天使与猫牛胸椎伸展，稳定肩胛下沉。", target: "减轻高低肩代偿与颈前引。", milestone: "第 12 节中段复拍", weekly_action: "每周：3 次胸椎伸展与靠墙对齐", daily_action: "每日：久坐 45 分钟起身伸展" },
+        { sample_class: sampleClass("桥式结合垫上普拉提交替踏步。"), title: "核心耐力强化", lessons: 12, guidance: "在死虫与低幅臀桥中保持核心稳定与顺畅呼吸。", target: "巩固腰骶核心耐力与下肢支撑。", milestone: "第 24 节三视图复测", weekly_action: "每周：3 次核心耐力整合练习", daily_action: "每日：保持足底三点接地意识" },
+        { sample_class: sampleClass("山式串联战士二式，自主放慢节奏。"), title: "巩固与日常迁移", lessons: 6, guidance: "将正位站姿与核心激活串联入日常站坐行走。", target: "形成稳定可维持的体态控制。", milestone: "第 36 节期末验收", weekly_action: "每周：2–3 次整合串联与复盘", daily_action: "每日：居家 10 分钟呼吸巩固" },
       ],
     },
   };
   let capturedFormat = "";
   let capturedInput = "";
+  let instructions = "";
+  let outputLimits: { minItems: number; maxItems: number; items: { properties: { views: { maxLength: number }; focus: { maxLength: number } } } } | undefined;
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString()) as {
-      text?: { format?: { name?: string } };
+      text?: { format?: { name?: string; schema: { properties: { retests: typeof outputLimits } } } };
+      instructions?: string;
       input?: Array<{ content?: Array<{ text?: string }> }>;
     };
     capturedFormat = body.text?.format?.name ?? "";
+    instructions = body.instructions ?? "";
+    outputLimits = body.text?.format?.schema.properties.retests;
     capturedInput = body.input?.[0]?.content?.[0]?.text ?? "";
     response.writeHead(200, { "content-type": "application/json", "x-request-id": "resp_cycle_36" }).end(JSON.stringify({
       id: "resp_cycle_36",
@@ -511,7 +545,10 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
     };
     const input: CycleGenerationInput = {
       assessment_summary: "站姿显示画面右侧肩位略低。",
-      observations: [{ title: "高低肩", text: "右肩略低", severity: "mild" }],
+      experience: "初次接触普拉提",
+      feedback: "希望抬手晾衣时更轻松",
+      history: "既往腕部受伤",
+      observations: [{ title: "高低肩", text: "画面右肩略低", severity: "mild", source: "photo", view: "front", evidence: "正面站姿肩线", impact: null, comparable: null }],
       plan: {
         goals: ["体态调整"],
         rationale: "先建立呼吸与对称支撑，再逐步加强核心耐力。",
@@ -525,7 +562,45 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
       weekly_lessons: 3,
     };
     const generated = await generateCyclePlan(config, input);
-    assert.equal(capturedFormat, "yoga_cycle_plan_v1");
+    assert.equal(capturedFormat, "yoga_cycle_plan_v2");
+    assert.deepEqual(generated.cycle.phases[1].sample_class, cyclePayload.cycle.phases[1].sample_class);
+    const [first, second] = cyclePayload.cycle.phases;
+    const valid = first.sample_class;
+    second.sample_class.blocks[2].instruction += "四次";
+    const changedWarmup = structuredClone(second.sample_class);
+    changedWarmup.blocks[1].instruction = "坐姿轻轻转肩。";
+    const changedReps = structuredClone(second.sample_class);
+    changedReps.blocks[2].instruction = changedReps.blocks[2].instruction.replace("四次", "6次");
+    for (const invalid of [
+      { ...valid, duration_minutes: 59 },
+      { ...valid, simplification: " " },
+      { ...valid, progression: "" },
+      { ...valid, duration_minutes: 35, blocks: valid.blocks.slice(0, 3) },
+      { ...valid, duration_minutes: 70, blocks: [...valid.blocks, valid.blocks[0], valid.blocks[0]] },
+      { ...valid, blocks: valid.blocks.map((block, i) => ({ ...block, minutes: [0, 15, 20, 15, 10][i] })) },
+      { ...valid, blocks: valid.blocks.map((block, i) => ({ ...block, minutes: [5.5, 9.5, 20, 15, 10][i] })) },
+      second.sample_class,
+      changedWarmup,
+      changedReps,
+    ]) {
+      first.sample_class = invalid;
+      await assert.rejects(generateCyclePlan(config, input), ModelError);
+    }
+    Reflect.deleteProperty(first, "sample_class");
+    await assert.rejects(generateCyclePlan(config, input), ModelError);
+    first.sample_class = valid;
+    assert.match(instructions, /瑜伽体式与普拉提/);
+    assert.match(instructions, /垫上或器械/);
+    assert.match(instructions, /居家.*无需器械/);
+    assert.deepEqual(JSON.parse(capturedInput).background, {
+      experience: input.experience, feedback: input.feedback, history: input.history,
+    });
+    assert.match(instructions, /紧邻的上次已完成评估/);
+    assert.match(instructions, /不要求另拍动作/);
+    assert.equal(outputLimits?.minItems, 3);
+    assert.equal(outputLimits?.maxItems, 3);
+    assert.equal(outputLimits?.items.properties.views.maxLength, 20);
+    assert.equal(outputLimits?.items.properties.focus.maxLength, 200);
     assert.match(capturedInput, /"total_sessions":36/);
     assert.equal(generated.request_id, "resp_cycle_36");
     assert.equal(generated.cycle.recommended_min, 24);
@@ -542,5 +617,35 @@ test("generateCyclePlan produces 4 customized phases summing to total_sessions a
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });
+  }
+});
+
+test("the planner and storage require all four classes", async (t) => {
+  if (process.env.NODE_ENV === "production") return t.skip("Development model disabled");
+  const original = process.env.YOGA_MODEL_MODE;
+  process.env.YOGA_MODEL_MODE = "mock";
+  try {
+    const plan = {
+      goals: ["练习呼吸与动作配合"],
+      training_directions: [{ title: "站姿控制", guidance: "感受双脚支撑。" }],
+      expected_at: null,
+    };
+    const result = await generateCyclePlan({ api_key: "", model_id: "", base_url: "", timeout_ms: 1000 }, {
+      assessment_summary: "合成初评", observations: [], plan, total_sessions: 12, weekly_lessons: 2,
+    });
+    const { planSchema } = await import("@/lib/contracts");
+    const { completeCycleTotal } = await import("@/lib/training-cycle");
+    const saved = planSchema.parse({ ...plan, ...result });
+    const classes = saved.cycle!.phases.map((phase) => phase.sample_class);
+    assert.ok(classes.every((sample) => sample?.blocks.length && sample.blocks.length >= 4));
+    assert.equal(completeCycleTotal(saved.cycle, saved.retests), 12);
+    Reflect.deleteProperty(saved.cycle!.phases[0], "sample_class");
+    assert.equal(completeCycleTotal(saved.cycle, saved.retests), null);
+    for (const phase of saved.cycle!.phases) Reflect.deleteProperty(phase, "sample_class");
+    assert.equal(completeCycleTotal(saved.cycle, saved.retests), null);
+    assert.equal(planSchema.safeParse(saved).success, false);
+  } finally {
+    if (original === undefined) delete process.env.YOGA_MODEL_MODE;
+    else process.env.YOGA_MODEL_MODE = original;
   }
 });

@@ -186,10 +186,9 @@ function deltaSummary(previous: number, current: number, unit: string, range?: {
 }
 
 function HighlightsSection({ assessment, showPending }: { assessment: ReportAssessment; showPending: boolean }) {
-  const { highlights, analysis, summary } = assessment;
+  const { highlights, analysis } = assessment;
   const risks = analysis?.risks ?? [];
   const riskAdvice = analysis?.risk_advice?.trim();
-  const longOutlook = summary.outlook && summary.outlook.length > 16 ? summary.outlook : undefined;
   const showRisks = risks.length > 0 || showPending;
   const showHighlights = highlights.length > 0 || showPending;
   if (!showRisks && !showHighlights) return null;
@@ -206,7 +205,7 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
               <div className={L.cardTop}>
                 <h3>不改善的风险</h3>
                 <span className={L.chip} data-tone={risks.length ? "error" : "neutral"}>
-                  {risks.length ? "需优先介入" : "待补充"}
+                  {risks.length ? "练习提醒" : "待补充"}
                 </span>
               </div>
               {risks.length > 0 ? (
@@ -240,7 +239,6 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
                 </ul>
               ) : <p className={styles.pending}>当前评估尚未列出明确的身体亮点。</p>}
             </div>
-            {longOutlook && <p className={L.cardFoot}>{longOutlook}</p>}
           </article>
         )}
       </div>
@@ -275,7 +273,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
         : heightCm !== null
           ? `身高 ${f(heightCm)}cm · ${kind === "initial" ? "初评基准" : "本次实测"}`
           : "当前测算指数",
-      rightFoot: delta ? delta.text : excess === 0 ? "处于正常区间" : bmi.value > 23.9 ? "注意减负控制" : "建议温和增肌",
+      rightFoot: delta ? delta.text : excess === 0 ? "处于正常区间" : bmi.value > 23.9 ? "高于参考区间" : "低于参考区间",
       rightTone: delta ? delta.tone : tone === "success" ? "success" : "primary",
     });
   }
@@ -285,7 +283,6 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
     const scale = ref
       ? { min: Math.max(30, Math.round(ref.min * 0.78)), max: Math.max(Math.round(ref.max * 1.25), Math.ceil(weightKg * 1.1)) }
       : undefined;
-    const excess = ref ? rangeExcess(weightKg, ref) : 0;
     const tone = !ref ? "primary" : weightKg >= ref.min && weightKg <= ref.max ? "success" : "attention";
     const delta = comparison?.weight_kg != null ? deltaSummary(comparison.weight_kg, weightKg, "kg", ref) : undefined;
     items.push({
@@ -302,7 +299,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
         : ref
           ? `健康参考 ${f(ref.min)}–${f(ref.max)} kg`
           : "本次实测体重记录",
-      rightFoot: delta ? delta.text : ref && weightKg > ref.max ? `减重目标 -${f(excess)}kg` : ref && weightKg < ref.min ? `温和增重 +${f(excess)}kg` : "健康体重范围",
+      rightFoot: delta ? delta.text : !ref ? "实测记录" : weightKg > ref.max ? "高于参考区间" : weightKg < ref.min ? "低于参考区间" : "处于参考区间",
       rightTone: delta ? delta.tone : tone === "success" ? "success" : "primary",
     });
   }
@@ -415,9 +412,8 @@ function IssuesSection({ assessment, showPending, onZoom }: {
             const photo = source === "photo" ? photos.find((item) => item.view === observation.view) : undefined;
             const title = observationTitle(observation);
             const hasDistinctText = Boolean(observation.text && observation.text.trim() !== title);
-            const impactText = observation.impact?.trim() || (hasDistinctText ? observation.text : label);
-            const basis = [observation.impact && hasDistinctText ? observation.text : "", observation.evidence !== observation.text ? observation.evidence : ""]
-              .map((text) => text?.trim()).filter(Boolean).join(" ");
+            const impact = observation.impact?.trim();
+            const basis = observation.evidence !== observation.text ? observation.evidence.trim() : "";
             return (
               <article key={index} className={`${L.card} ${L.issueCard}`} data-reveal="">
                 <div className={L.issueHead}>
@@ -439,7 +435,9 @@ function IssuesSection({ assessment, showPending, onZoom }: {
                     {observation.reference && <span>（{observation.reference}）</span>}
                   </div>
                 )}
-                <p className={L.issueImpact}>{impactText}</p>
+                {hasDistinctText && <p className={L.issueImpact}>{observation.text}</p>}
+                {impact && impact !== observation.text && <p className={L.issueImpact}>{impact}</p>}
+                {!hasDistinctText && !impact && <p className={L.issueImpact}>{label}</p>}
                 {(basis || photo) && (
                   <details className={`${L.issueDrawer} ui-disclosure`}>
                     <summary>
@@ -487,8 +485,8 @@ function PhotosSection({ assessment, onZoom }: {
         right={
           <div className={L.photoTools}>
             <span className={L.guideLegend} aria-hidden="true">
-              <span className={L.legendLine} />垂直中线
-              <span className={L.legendDot} />偏移标注点
+              <span className={L.legendLine} />取景中线
+              {photoMarks.some((mark) => mark.points.length > 0) && <><span className={L.legendDot} />观察标注点</>}
             </span>
             <button
               type="button"
@@ -597,14 +595,14 @@ function AnalysisSection({ assessment, directions, showPending }: {
   if (!showChain && !showPriorities) return null;
 
   return (
-    <section id="report-analysis" tabIndex={-1} aria-label="体态链路与根因分析" className={`${L.section} ${L.orderAnalysis}`}>
+    <section id="report-analysis" tabIndex={-1} aria-label="体态关联与可能影响因素" className={`${L.section} ${L.orderAnalysis}`}>
       <SectionHead
-        title="体态链路与根因分析"
+        title="体态关联与可能影响因素"
       />
       {showChain && (
         <div className={L.analysisGrid}>
           <article className={L.card} data-reveal="">
-            <h3>体态链路分析</h3>
+            <h3>体态关联</h3>
             {chain.length > 0 ? (
               <ol className={L.stepList}>
                 {chain.map(({ text }, index) => (
@@ -614,12 +612,12 @@ function AnalysisSection({ assessment, directions, showPending }: {
                   </li>
                 ))}
               </ol>
-            ) : <p className={styles.pending}>当前评估尚未生成体态链路拆解。</p>}
+            ) : <p className={styles.pending}>当前资料不足以判断不同部位之间的关联。</p>}
             <EvidenceDetails items={chain} />
           </article>
 
           <article className={L.card} data-reveal="">
-            <h3>根因归纳</h3>
+            <h3>可能影响因素</h3>
             {causes.length > 0 ? (
               <ul className={L.bulletList}>
                 {causes.map(({ text }, index) => (
@@ -729,7 +727,7 @@ export function PhotoZoomDialog({ assessment, zoom, onSelectPhoto, onClose }: {
                   ))}
                 </div>
               )}
-              <span>垂直蓝线为重力参考中线</span>
+              {zoomMark?.points.length ? <span>标注仅供核对当次站姿</span> : null}
             </footer>
           )}
         </>

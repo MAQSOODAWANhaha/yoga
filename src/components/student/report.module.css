@@ -202,8 +202,7 @@
 .cardHead { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .cardHead h2 { min-width: 0; }
 .pending { color: var(--report-quiet); font-size: 0.875rem; }
-.report :is(.trainingHead, .comments) h2 { display: flex; align-items: center; gap: 0.5rem; }
-.trainingHead h2 svg { flex: none; color: var(--report-pine); }
+.report .comments h2 { display: flex; align-items: center; gap: 0.5rem; }
 
 .photoFrame {
   position: relative;
@@ -224,30 +223,6 @@
   pointer-events: none;
 }
 
-.photoFrame[data-guides][data-view="front"]::before,
-.photoFrame[data-guides][data-view="back"]::before {
-  position: absolute;
-  inset-inline: 0.75rem;
-  height: 1px;
-  opacity: 0.8;
-  content: "";
-  pointer-events: none;
-  z-index: 1;
-}
-
-.photoFrame[data-guides][data-marked]::before { display: none; }
-.photoFrame[data-guides][data-view="front"]::before {
-  top: 28%;
-  background: var(--warning);
-  transform: rotate(-2deg);
-}
-
-.photoFrame[data-guides][data-view="back"]::before {
-  top: 52%;
-  background: var(--error);
-  transform: rotate(2deg);
-}
-
 .photoFrame img { display: block; width: 100%; aspect-ratio: 3 / 4; height: 100%; object-fit: contain; object-position: center; }
 
 .comparison { border: 1px solid var(--report-line); border-radius: var(--radius-sm); }
@@ -266,10 +241,9 @@
 .comparison[open] summary svg { transform: rotate(180deg); }
 .comparison > div { padding: 0 0.5625rem 0.5rem; }
 
-.trainingMobile { display: grid; gap: 0.75rem; }
 .companionCard { display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; }
 .companionTop { display: grid; gap: 0.875rem; }
-.companionHead { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.companionHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .companionTitle { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .companionBasis {
   border: 1px solid var(--report-line);
@@ -399,42 +373,6 @@
   background: var(--secondary-faint);
 }
 
-.trainingHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--report-line); }
-.trainingHead h2 { margin-bottom: 0.125rem; }
-.goals { display: flex; flex-wrap: wrap; gap: 0.375rem; }
-.goals li {
-  border-radius: var(--radius-pill);
-  padding: 0.1875rem 0.65rem;
-  background: var(--report-mint);
-  color: var(--report-mint-ink);
-  font-size: 0.75rem;
-  font-weight: var(--weight-medium);
-}
-
-.planSource, .rationale { color: var(--report-quiet); }
-.planSource { font-size: 0.75rem; }
-.planSource:empty { display: none; }
-.directions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-.direction {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4375rem;
-  min-width: 0;
-  padding: 0.75rem;
-  border: 1px solid var(--report-line);
-  border-radius: var(--radius-md);
-}
-.direction p { color: var(--report-quiet); }
-.direction .directionTarget {
-  margin-top: auto;
-  border-radius: var(--radius-sm);
-  padding: 0.4375rem 0.625rem;
-  background: var(--report-low);
-  color: var(--report-ink);
-  font-size: 0.875rem;
-}
-.directionTarget strong { margin-right: 0.25rem; font-size: 0.75rem; }
-
 .chapter { --chapter-tint: var(--report-low); background: var(--report-surface); }
 .chapter[data-tone="blue"] { --chapter-tint: var(--report-low); }
 .chapter > h2 { margin: 0; }
@@ -461,8 +399,7 @@
 .report [id^="report-"] { scroll-margin-top: var(--report-scroll-offset, 7rem); }
 
 @media (min-width: 40rem) {
-  .historyBar:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .directions:has(> :nth-child(2)), .recoveryGrid {
+  .recoveryGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -485,12 +422,7 @@
   .reportBody { padding-block-start: 2rem; }
   .report[data-preview] .reportBody { padding-block-start: 1.25rem; }
   .card { gap: 1rem; }
-  .trainingHead h2 { font-size: 1.25rem; }
-  .direction { padding: 1rem; }
-  .directions:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .directions:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .consultation { display: none; }
-  .trainingMobile { display: none; }
 }
 
 @media (max-width: 39.99rem) {

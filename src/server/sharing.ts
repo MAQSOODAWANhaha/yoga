@@ -6,7 +6,7 @@ import { db, type Transaction } from "./db";
 import { fail } from "./http";
 import { getStudent, shareSummary } from "./records";
 import { loadReportView } from "./report-view";
-import { assessments, comments, photos, plans, shareAttempts, shares, shareSessions } from "./schema";
+import { assessments, comments, photos, plans, shareAttempts, shares, shareSessions, students } from "./schema";
 import { lockOwnedStudent } from "./student-access";
 
 const derive = promisify(scrypt);
@@ -158,13 +158,6 @@ export async function reportPreview(actor: StaffUser, studentId: string) {
   return loadReportView(studentId, { type: "preview", name: student.name });
 }
 
-async function isPublishedAssessment(studentId: string, assessmentId: string, conn: Transaction | typeof db = db) {
-  const [publishedPlan] = await conn.select({ id: plans.id }).from(plans).where(and(
-    eq(plans.assessment_id, assessmentId), eq(plans.student_id, studentId), eq(plans.status, "published"),
-  )).limit(1);
-  return Boolean(publishedPlan);
-}
-
 export async function addComment(
   studentId: string,
   author: "student" | StaffUser,
@@ -172,15 +165,19 @@ export async function addComment(
   targetId: string,
   body: string,
 ) {
-  if (author === "student") return insertComment(db, studentId, "student", targetType, targetId, body);
   return db.transaction(async (tx) => {
+    if (author === "student") {
+      // A replacement moves all existing feedback before deleting the old plan.
+      await tx.select({ id: students.id }).from(students).where(eq(students.id, studentId)).for("share");
+      return insertComment(tx, studentId, "student", targetType, targetId, body);
+    }
     await lockOwnedStudent(tx, author, studentId);
     return insertComment(tx, studentId, "teacher", targetType, targetId, body);
   });
 }
 
 async function insertComment(
-  conn: Transaction | typeof db,
+  conn: Transaction,
   studentId: string,
   author: Comment["author_role"],
   targetType: Comment["target_type"],
@@ -193,10 +190,10 @@ async function insertComment(
     ));
     if (plan?.status !== "published") fail(404, "已发布计划不存在");
   } else {
-    const [record] = await conn.select({ id: assessments.id, analysis_result: assessments.analysis_result }).from(assessments).where(and(
+    const [record] = await conn.select({ published_at: assessments.published_at, analysis_result: assessments.analysis_result }).from(assessments).where(and(
       eq(assessments.id, targetId), eq(assessments.student_id, studentId),
     ));
-    if (!record?.analysis_result || !(await isPublishedAssessment(studentId, record.id, conn))) {
+    if (!record?.analysis_result || !record.published_at) {
       fail(404, "已发布评估不存在");
     }
   }
@@ -206,7 +203,7 @@ async function insertComment(
 
 export async function sharedPhotoAllowed(grant: Grant, record: typeof assessments.$inferSelect, photo: typeof photos.$inferSelect) {
   if (grant.student_id !== record.student_id || !record.analysis_result) return false;
-  if (!(await isPublishedAssessment(grant.student_id, record.id))) return false;
+  if (!record.published_at) return false;
   const [active] = await db.select({ id: photos.id }).from(photos)
     .where(and(eq(photos.assessment_id, record.id), eq(photos.view, photo.view)))
     .orderBy(desc(photos.created_at), desc(photos.id)).limit(1);

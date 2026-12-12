@@ -84,6 +84,7 @@ export type ReportPlanContent = Pick<
 
 export type ReportPlan = Pick<Plan, "id" | "assessment_id" | "stage" | "status" | "revision" | "created_at" | "published_at"> & {
   content: ReportPlanContent;
+  needs_regeneration: boolean;
   timeline?: CycleTimeline;
   total_sessions?: number | null;
   retest_nodes: ReportRetestNode[];

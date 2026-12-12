@@ -6,44 +6,19 @@ import type {
   ReportPlanContent,
   ReportRetestNode,
 } from "./report-contracts";
-import { plannedCycleTotal, type CycleTimeline } from "./training-cycle";
-
 const RETEST_TONES = ["primary", "secondary", "success"] as const;
 
 export function buildReportRetestNodes(
   content: Pick<ReportPlanContent, "cycle" | "retests">,
-  timeline?: CycleTimeline,
 ): ReportRetestNode[] {
   const { cycle, retests } = content;
-  const segments = timeline?.segments ?? [];
-  if (retests?.length && cycle) {
-    const sourceTotal = plannedCycleTotal(cycle) ?? cycle.recommended_max;
-    const total = timeline?.total_sessions ?? sourceTotal;
-    const weekly = timeline?.weekly_lessons ?? cycle.weekly_lessons;
-    return retests.slice(0, 3).map(({ lesson, views, focus }, index, list) => {
-      const lessonNumber = Math.max(1, Math.min(total, Math.round((lesson * total) / sourceTotal)));
-      return {
-        title: `第 ${lessonNumber} 节 · 第 ${Math.max(1, Math.ceil(lessonNumber / weekly))} 周`,
-        detail: focus,
-        badge: views,
-        tone: index === list.length - 1 ? "success" : RETEST_TONES[index % 2],
-      };
-    });
-  }
-  const milestoneNodes = cycle?.phases.map((phase, index) => {
-    const seg = segments[index];
-    const lessonText = seg ? `第 ${seg.last_lesson} 节` : `阶段 ${index + 1}`;
-    const viewBadge = index === 0 ? "正/侧" : index === cycle.phases.length - 1 ? "全套对比" : "三视角";
-    const tone: "primary" | "secondary" | "success" =
-      index === 0 ? "primary" : index === cycle.phases.length - 1 ? "success" : "secondary";
-    return {
-      title: `${lessonText} · ${phase.milestone || phase.title}`,
-      detail: phase.target || "同机位复拍三视角照片并核对体态与习惯改善",
-      badge: viewBadge,
-      tone,
-    };
-  }) ?? [];
-  return milestoneNodes.slice(0, 3);
+  if (!cycle || !retests) return [];
+  return retests.map(({ lesson, views, focus }, index) => ({
+    title: `第 ${lesson} 节 · 第 ${Math.ceil(lesson / cycle.weekly_lessons)} 周`,
+    detail: focus,
+    badge: views,
+    tone: RETEST_TONES[index],
+  }));
 }
 
 export function buildReportActionMap(

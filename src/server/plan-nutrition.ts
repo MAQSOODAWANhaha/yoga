@@ -92,14 +92,28 @@ function omitNumericTargets(text: string) {
   }).join("").trim();
 }
 
-/** Retain general meal guidance even when the recorded inputs cannot support numerical targets. */
-export function nutritionForAssessment(nutrition: PlanContent["nutrition"], input: AssessmentInput): PlanContent["nutrition"] {
-  if (!nutrition) return undefined;
+export function nutritionReference(input: AssessmentInput) {
   const { age, gender, height_cm: height, weight_kg: weight, bmi } = bodyReportMetrics({
     ...input,
     weight_kg: input.review_weight_kg ?? input.weight_kg,
   });
-  if (age === null || gender === null || height === null || weight === null || !bmi || hasRecordedNutritionLimit(input)) {
+  if (age === null || gender === null || height === null || weight === null || !bmi || hasRecordedNutritionLimit(input)) return null;
+  const restingEnergy = 10 * weight + 6.25 * height - 5 * age + (gender === "female" ? -161 : 5);
+  const maintenance = Math.round(restingEnergy * 1.375 / 50) * 50;
+  const aboveRange = bmi.category === "overweight" || bmi.category === "obesity";
+  const floor = gender === "female" ? 1200 : 1500;
+  return {
+    maintenance_kcal: Math.max(floor, maintenance),
+    minimum_kcal: Math.max(floor, maintenance - (aboveRange ? 500 : 0)),
+    max_weight_loss_kg: aboveRange ? weight * 0.05 : 0,
+  };
+}
+
+/** Retain general meal guidance even when the recorded inputs cannot support numerical targets. */
+export function nutritionForAssessment(nutrition: PlanContent["nutrition"], input: AssessmentInput): PlanContent["nutrition"] {
+  if (!nutrition) return undefined;
+  const reference = nutritionReference(input);
+  if (!reference) {
     return {
       ...nutrition,
       daily_kcal: null,
@@ -116,18 +130,14 @@ export function nutritionForAssessment(nutrition: PlanContent["nutrition"], inpu
     };
   }
 
-  const restingEnergy = 10 * weight + 6.25 * height - 5 * age + (gender === "female" ? -161 : 5);
-  const maintenanceEnergy = Math.round(restingEnergy * 1.375 / 50) * 50;
-  const minimumEnergy = Math.max(gender === "female" ? 1200 : 1500, maintenanceEnergy - (bmi.category === "underweight" ? 0 : 500));
   const kcal = nutrition.daily_kcal;
   const macros = nutrition.macros;
   const validMacros = macros?.length === 3
     && macroNames.every((name) => macros.some(({ label }) => name.test(label.normalize("NFKC").trim())))
     && macros.reduce((sum, { percent }) => sum + percent, 0) === 100;
-  const dailyKcal = typeof kcal === "number" && kcal >= minimumEnergy && validMacros ? kcal : null;
+  const dailyKcal = typeof kcal === "number" && kcal >= reference.minimum_kcal && validMacros ? kcal : null;
   const goalKg = weightGoalKg(nutrition.weight_goal);
-  const validWeightGoal = (bmi.category === "overweight" || bmi.category === "obesity")
-    && goalKg !== null && goalKg > 0 && goalKg <= weight * 0.05;
+  const validWeightGoal = goalKg !== null && goalKg > 0 && goalKg <= reference.max_weight_loss_kg;
   return {
     ...nutrition,
     daily_kcal: dailyKcal,

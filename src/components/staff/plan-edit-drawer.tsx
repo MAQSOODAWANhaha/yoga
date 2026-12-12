@@ -66,7 +66,7 @@ export function PlanEditDrawer({
       open={open && Boolean(plan)}
       onOpenChange={(next) => { if (!next) onClose(); }}
       title={plan ? `编辑第 ${plan.stage} 阶段方案草案` : "编辑训练方案草案"}
-      subtitle={plan ? `当前修订版本号 r${plan.revision} · 修改训练方向、目标、饮食恢复与预计复测日期` : undefined}
+      subtitle="修改训练方向、目标、饮食恢复与预计复测日期"
       icon={<FilePenLine size={18} aria-hidden="true" />}
       maxWidthClass="sm:max-w-[42rem]"
     >

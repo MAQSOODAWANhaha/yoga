@@ -48,6 +48,8 @@ const intakePath = (id: string, assessmentId: string) => `${dossierPath(id)}/int
 const reportPath = ({ id, recent_assessment: recentAssessment }: StudentDirectoryEntry) =>
   `${dossierPath(id)}/preview${recentAssessment ? `?assessment=${recentAssessment.id}` : ""}`;
 
+const feedbackPath = (id: string) => `${dossierPath(id)}/preview?feedback=latest#report-comments`;
+
 type PendingPhase = "analyzing" | "failed" | "ready" | "capturing";
 
 function pendingPhase(student: StudentDirectoryEntry): PendingPhase | null {
@@ -755,7 +757,7 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
                       <>
                         <td>
                           {student.comment_count > 0 ? (
-                            <Link className={styles.feedbackLink} href={`${reportPath(student)}#report-comments`}>
+                            <Link className={styles.feedbackLink} href={feedbackPath(student.id)}>
                               <MessageCircle size={12} aria-hidden="true" />{student.comment_count} 条反馈
                             </Link>
                           ) : <span className={styles.muted}>0 条</span>}
@@ -787,7 +789,7 @@ function StudentsDirectory({ initialFilter, initialTeacher }: { initialFilter: F
                   <RowAction
                     action={rowAction(student)}
                     disabled={Boolean(busyId)}
-                    feedbackHref={admin ? `${reportPath(student)}#report-comments` : undefined}
+                    feedbackHref={admin ? feedbackPath(student.id) : undefined}
                     commentCount={admin ? student.comment_count : undefined}
                   />
                 </div>
