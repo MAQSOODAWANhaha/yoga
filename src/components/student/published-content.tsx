@@ -26,16 +26,18 @@ import styles from "./report.module.css";
 
 const REPORT_CHAPTERS: ReportChapter[] = [
   { id: "report-overview", label: "评估结论", only: "mobile", mobileOrder: 0 },
-  { id: "report-highlights", label: "亮点与风险", mobileLabel: "亮点与提醒", mobileOrder: 4 },
-  { id: "report-metrics", label: "指标与数值对比", mobileLabel: "指标对比", mobileOrder: 2 },
+  { id: "report-highlights", label: "亮点与风险", mobileLabel: "亮点与提醒", mobileOrder: 5 },
+  { id: "report-metrics", label: "指标与数值对比", mobileLabel: "指标对比", mobileOrder: 3 },
   { id: "report-issues", label: "核心体态问题", mobileLabel: "体态问题", mobileOrder: 1 },
-  { id: "report-photos", label: "三视角照片对比", mobileLabel: "三视角原图", mobileOrder: 3 },
+  { id: "report-regions", label: "逐区体态检查", mobileLabel: "逐区检查", mobileOrder: 2 },
+  { id: "report-photos", label: "三视角照片对比", mobileLabel: "三视角原图", mobileOrder: 4 },
   { id: "report-analysis", label: "体态关联与可能因素", only: "desktop" },
-  { id: "report-lifestyle", label: "饮食与睡眠恢复", mobileLabel: "饮食与恢复", mobileOrder: 6 },
-  { id: "report-retest", label: "照片复测计划", mobileLabel: "复测与导图", mobileOrder: 7 },
+  { id: "report-patterns", label: "肌肉平衡与首课测试", mobileLabel: "肌肉与测试", mobileOrder: 6 },
+  { id: "report-lifestyle", label: "饮食与睡眠恢复", mobileLabel: "饮食与恢复", mobileOrder: 7 },
+  { id: "report-retest", label: "照片复测计划", mobileLabel: "复测与导图", mobileOrder: 8 },
   { id: "report-mindmap", label: "行动思维导图", only: "desktop" },
-  { id: "report-training", label: "训练方案与课表", mobileLabel: "训练规划", mobileOrder: 8 },
-  { id: "report-comments", label: "教练评估留言", mobileLabel: "留言", mobileOrder: 9 },
+  { id: "report-training", label: "训练方案与课表", mobileLabel: "训练规划", mobileOrder: 9 },
+  { id: "report-comments", label: "教练评估留言", mobileLabel: "留言", mobileOrder: 10 },
 ];
 
 function Section({ id, title, note, badge, hideHeaderOnMobile = false, className = "", children }: {

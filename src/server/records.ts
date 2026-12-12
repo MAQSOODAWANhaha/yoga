@@ -427,6 +427,9 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       if (previous?.analysis_result) {
         snapshot.previous_observations = previous.analysis_result.observations;
         snapshot.previous_metrics = previous.analysis_result.posture_metrics;
+        snapshot.previous_region_checks = previous.analysis_result.region_checks;
+        snapshot.previous_muscle_patterns = previous.analysis_result.muscle_patterns;
+        snapshot.previous_screening_tests = previous.analysis_result.screening_tests;
       }
     }
     const [task] = await tx.insert(assessmentTasks).values({ assessment_id: id, request_id: requestId, input_snapshot: snapshot }).returning();
@@ -525,6 +528,10 @@ export async function generatePlanCycle(
   const generated = await generateCyclePlan(configuration.openai, {
     assessment_summary: assessment.analysis_result.summary,
     observations: assessment.analysis_result.observations.filter(({ comparable }) => comparable !== false),
+    region_findings: (assessment.analysis_result.region_checks ?? []).filter(({ status }) => status === "mild" || status === "marked"),
+    muscle_patterns: assessment.analysis_result.muscle_patterns ?? [],
+    screening_tests: assessment.analysis_result.screening_tests ?? [],
+    goal_advice: assessment.analysis_result.goal_advice ?? [],
     experience: assessment.input_data.experience,
     feedback: assessment.input_data.feedback,
     history: assessment.input_data.history,

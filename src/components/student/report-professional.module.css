@@ -1,0 +1,102 @@
+/* v17 专业章节：逐区检查、肌肉平衡推测、首课测试、目标专项建议 */
+.title { display: inline-flex; align-items: center; gap: 0.5rem; }
+.title svg { color: var(--primary); flex: none; }
+.inlineIcon { display: inline; margin-inline-end: 0.375rem; vertical-align: -0.1875rem; color: var(--primary); }
+.meta { font-size: 0.8125rem; line-height: 1.55; color: var(--report-quiet); }
+
+.regionGrid { display: grid; gap: 1rem; }
+
+.scoreList { display: grid; gap: 0.875rem; }
+.scoreList li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) 2.25rem;
+  grid-template-areas: "name track value" "note note note";
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+.scoreList strong { grid-area: name; font-size: 0.9375rem; color: var(--report-ink); font-weight: var(--weight-semibold); }
+.scoreTrack { grid-area: track; height: 0.5rem; border-radius: 999px; background: var(--primary-faint, var(--report-low)); overflow: hidden; }
+.scoreFill { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.scoreFill[data-level="mild"] { background: var(--severity-mild); }
+.scoreFill[data-level="marked"] { background: var(--severity-marked); }
+.scoreValue { grid-area: value; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); color: var(--report-ink); text-align: end; }
+.scoreNote { grid-area: note; font-size: 0.8125rem; color: var(--report-quiet); line-height: 1.5; }
+
+.viewGrid { display: grid; gap: 1rem; }
+.viewCard { gap: 0.5rem; padding-block: 1rem; }
+.viewCard h3 { font-size: 0.9375rem; }
+.checkRows { display: grid; }
+.checkRows li {
+  display: grid;
+  grid-template-columns: 4.5rem 0.75rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--report-line);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--report-ink);
+}
+.checkRows li:first-child { border-top: 0; }
+.regionName { color: var(--report-quiet); }
+
+.statusDot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--success); }
+[data-status="mild"] > .statusDot { background: var(--severity-mild); }
+[data-status="marked"] > .statusDot { background: var(--severity-marked); }
+[data-status="hidden"] > .statusDot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--report-quiet); }
+.checkRows li[data-status="hidden"] { color: var(--report-quiet); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 0.75rem; color: var(--report-quiet); }
+.legend li { display: inline-flex; align-items: center; gap: 0.375rem; }
+
+.pairGrid { display: grid; gap: 1rem; }
+.patternList { display: grid; gap: 0.875rem; }
+.pattern { display: grid; gap: 0.5rem; padding: 0.875rem; border-radius: var(--radius-sm, 0.75rem); box-shadow: inset 0 0 0 1px var(--report-line); }
+.pattern > strong { font-size: 0.9375rem; color: var(--report-ink); }
+.muscles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.muscles p { border-radius: 0.625rem; padding: 0.625rem; font-size: 0.875rem; line-height: 1.5; color: var(--report-ink); }
+.muscles span { display: block; font-size: 0.75rem; font-weight: var(--weight-semibold); margin-bottom: 0.125rem; }
+.muscles [data-kind="tight"] { background: var(--severity-mild-soft); }
+.muscles [data-kind="tight"] span { color: var(--severity-mild); }
+.muscles [data-kind="weak"] { background: var(--primary-soft); }
+.muscles [data-kind="weak"] span { color: var(--primary); }
+
+.testList { display: grid; }
+.testList li {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--report-line);
+}
+.testList li:first-child { border-top: 0; padding-top: 0; }
+.testList strong { font-size: 0.9375rem; color: var(--report-ink); }
+.testList li p:not(.meta) { font-size: 0.875rem; color: var(--report-ink); line-height: 1.55; }
+.testNo {
+  display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 0.5rem;
+  background: var(--primary-soft); color: var(--primary); font-size: 0.8125rem; font-weight: var(--weight-semibold);
+}
+.record { max-width: 7.5rem; font-size: 0.75rem; color: var(--report-quiet); text-align: end; line-height: 1.45; }
+
+.goalGrid { display: grid; gap: 0.75rem; }
+.goalGrid li { display: grid; gap: 0.375rem; padding: 0.875rem; border-radius: 0.75rem; background: var(--report-low); }
+.goalGrid strong { font-size: 0.9375rem; color: var(--report-ink); }
+.goalGrid p { font-size: 0.875rem; line-height: 1.6; color: var(--report-ink); }
+.goalTag { font-size: 0.75rem; font-weight: var(--weight-semibold); color: var(--primary); }
+
+@media (min-width: 40rem) {
+  .goalGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .goalGrid[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 64rem) {
+  .scoreList li { grid-template-columns: 5rem minmax(0, 1fr) 2.5rem minmax(0, 1.4fr); grid-template-areas: "name track value note"; gap: 1rem; }
+  .viewGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .viewGrid[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .viewGrid[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+  .pairGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .pairGrid[data-single] { grid-template-columns: minmax(0, 1fr); }
+  .goalGrid[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .goalGrid[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
