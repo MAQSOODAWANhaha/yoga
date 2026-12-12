@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
 import {
   blankAssessment, photoLabels, photoViews, planSchema,
@@ -16,7 +16,7 @@ import { getRuntimeSettings } from "./settings";
 import {
   assessments, assessmentTasks, comments, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
 } from "./schema";
-import { StorageError, storePhoto } from "./storage";
+import { deletePhotoObjects, StorageError, storePhoto } from "./storage";
 import { planningContext, storedPlan } from "./stored-plan";
 import { lockActiveTeacher, lockOwnedStudent } from "./student-access";
 
@@ -625,7 +625,9 @@ export async function publishPlan(
   totalSessions?: number,
 ) {
   const known = await getPlan(actor, id);
-  return db.transaction(async (tx) => {
+  let orphanedPhotos: { storage_location_id: string; object_key: string }[] = [];
+  let replacedInitialId: string | null = null;
+  const result = await db.transaction(async (tx) => {
     await lockTrainingStudent(tx, actor, known.student_id);
     const assessment = await lockAssessment(tx, known.assessment_id);
     const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
@@ -655,14 +657,19 @@ export async function publishPlan(
       updated_at: new Date(),
     }).where(eq(trainingProgress.plan_id, id));
     if (latest) {
-      if (assessment.kind === "initial" && latest.assessment_id !== assessment.id) {
-        await updateReviewBaseline(tx, latest.assessment_id, assessment, plan);
-      }
-      await tx.update(comments).set({ target_type: "assessment", target_id: latest.assessment_id }).where(and(
+      const replacesInitial = assessment.kind === "initial" && latest.assessment_id !== assessment.id;
+      if (replacesInitial) await updateReviewBaseline(tx, latest.assessment_id, assessment, plan);
+      // 重新初评发布后，旧初评整体删除，留言改挂到新初评
+      const commentTarget = replacesInitial ? assessment.id : latest.assessment_id;
+      await tx.update(comments).set({ target_type: "assessment", target_id: commentTarget }).where(and(
         eq(comments.student_id, latest.student_id), eq(comments.target_type, "plan"), eq(comments.target_id, latest.id),
       ));
       await tx.delete(trainingProgress).where(eq(trainingProgress.plan_id, latest.id));
       await tx.delete(plans).where(eq(plans.id, latest.id));
+      if (replacesInitial) {
+        orphanedPhotos = await deleteReplacedInitial(tx, latest.assessment_id, assessment.id);
+        replacedInitialId = latest.assessment_id;
+      }
     }
     const publishedAt = new Date();
     if (!assessment.published_at) {
@@ -676,4 +683,37 @@ export async function publishPlan(
     }).where(eq(plans.id, id)).returning();
     return published;
   });
+  if (replacedInitialId) {
+    const cleanup = await deletePhotoObjects(orphanedPhotos);
+    console.info("Deleted replaced initial assessment", {
+      student_id: result.student_id, assessment_id: replacedInitialId, replacement_id: result.assessment_id, photo_objects: cleanup,
+    });
+  }
+  return result;
+}
+
+/** 删除被重新初评替换的旧初评及其任务、照片记录，返回已无引用、可删除的照片对象 */
+async function deleteReplacedInitial(tx: Transaction, priorId: string, replacementId: string) {
+  const prior = await lockAssessment(tx, priorId);
+  if (prior.kind !== "initial") return [];
+  await tx.update(comments).set({ target_id: replacementId }).where(and(
+    eq(comments.student_id, prior.student_id), eq(comments.target_type, "assessment"), eq(comments.target_id, prior.id),
+  ));
+  const removed = await tx.delete(photos).where(eq(photos.assessment_id, prior.id))
+    .returning({ storage_location_id: photos.storage_location_id, object_key: photos.object_key });
+  await tx.delete(assessmentTasks).where(eq(assessmentTasks.assessment_id, prior.id));
+  await tx.delete(assessments).where(eq(assessments.id, prior.id));
+  const keys = [...new Set(removed.map((photo) => photo.object_key))];
+  if (!keys.length) return [];
+  // 新初评复制的原照片若已被老师换掉，副本记录不再展示，一并删除
+  const copies = latestPhotos(await tx.select().from(photos).where(eq(photos.assessment_id, replacementId))
+    .orderBy(desc(photos.created_at), desc(photos.id)));
+  const shown = copies.map((photo) => photo.id);
+  await tx.delete(photos).where(and(eq(photos.assessment_id, replacementId), inArray(photos.object_key, keys),
+    ...(shown.length ? [notInArray(photos.id, shown)] : [])));
+  // 沿用的原照片仍被新初评引用，对应对象保留
+  const kept = new Set((await tx.select({ object_key: photos.object_key }).from(photos)
+    .where(inArray(photos.object_key, keys))).map((photo) => photo.object_key));
+  return removed.filter((photo, index) => !kept.has(photo.object_key)
+    && removed.findIndex((other) => other.object_key === photo.object_key) === index);
 }
