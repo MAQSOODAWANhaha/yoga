@@ -189,6 +189,16 @@
 .sectionHead h2 { font-size: 1.25rem; font-weight: var(--weight-semibold); color: var(--report-ink); }
 .sectionHead p { color: var(--report-quiet); font-size: 0.875rem; }
 .deskSectionHead { display: none; }
+/* 会员手机端折叠章节：每章一张卡片，收起时只留标题行 */
+.section[data-fold] { gap: 0.75rem; padding: 0.5rem 1rem; border-radius: var(--radius-md); background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.section[data-fold="open"] { padding-block-end: 1rem; }
+.section[data-fold="closed"] > :not(header) { display: none; }
+.section[data-fold] .sectionHead { align-items: center; }
+.section[data-fold] .sectionHead h2 { font-size: 1.0625rem; }
+.section[data-fold="closed"] .sectionHead > :not(div:first-child) { display: none; }
+.section[data-fold] .sectionHead > div:first-child { flex: 1; }
+.section[data-fold] .sectionHead h2 { display: block; width: 100%; }
+.section[data-fold="closed"] .sectionHead p { display: none; }
 .sectionAsideText { color: var(--report-quiet); font-size: 0.75rem; }
 .sectionPill {
   border-radius: var(--radius-pill);
@@ -409,7 +419,7 @@
 }
 .photoCaption { display: grid; justify-items: center; gap: 0.0625rem; text-align: center; }
 .photoCaption strong { font-size: 0.875rem; font-weight: var(--weight-medium); color: var(--report-ink); }
-.photoCaption span { font-size: 0.6875rem; color: var(--report-quiet); }
+.photoCaption span { font-size: 0.75rem; color: var(--report-quiet); }
 
 .markLayer { position: absolute; pointer-events: none; }
 .markLine { position: absolute; height: 2px; background: rgb(239 68 68 / 0.85); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.75); }
@@ -500,7 +510,7 @@
 .macroGrid strong { font-size: 0.875rem; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; color: var(--report-pine); }
 .macroGrid strong[data-tone="secondary"] { color: var(--report-secondary); }
 .macroGrid strong[data-tone="tertiary"] { color: var(--tertiary); }
-.macroGrid span { font-size: 0.6875rem; color: var(--report-quiet); }
+.macroGrid span { font-size: 0.75rem; color: var(--report-quiet); }
 .companionFoot {
   display: flex;
   flex-wrap: nowrap;

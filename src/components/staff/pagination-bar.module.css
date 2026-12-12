@@ -1,0 +1,45 @@
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.875rem 1.5rem;
+  border-block-start: 1px solid var(--divider);
+  background: #fff;
+  font-size: 0.875rem;
+}
+.info { color: var(--muted); font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.buttons { display: inline-flex; align-items: center; gap: 0.25rem; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 2.375rem;
+  height: 2.375rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--duration-fast) ease-out, border-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out;
+}
+.button[aria-label^="第"] { padding: 0; }
+.button:hover:not(:disabled) { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.button[aria-current="page"] { border-color: var(--primary); background: var(--primary); color: #fff; }
+.button:disabled { opacity: 0.45; cursor: default; }
+.ellipsis { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; color: var(--muted); font-size: 0.875rem; }
+
+@media (max-width: 63.9375rem) {
+  .pagination { justify-content: center; padding: 0.75rem 1rem; }
+  .info { width: 100%; text-align: center; font-size: 0.75rem; }
+  .controls { width: 100%; justify-content: space-between; }
+  .buttons { flex-wrap: wrap; justify-content: center; min-width: 0; max-width: 100%; }
+  .button { padding-inline: 0.5rem; }
+  .label { display: none; }
+}

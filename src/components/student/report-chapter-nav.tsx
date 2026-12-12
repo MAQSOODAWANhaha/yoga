@@ -17,7 +17,7 @@ export type ReportChapter = {
 
 const DESKTOP = "(min-width: 64rem)";
 
-function useDesktop() {
+export function useDesktop() {
   const [desktop, setDesktop] = useState<boolean>();
   useEffect(() => {
     const query = matchMedia(DESKTOP);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { modelTextOutput, sendModelStream } from "./model-sse-fixture";
 import { test } from "node:test";
 import sharp from "sharp";
 import { blankAssessment } from "@/lib/contracts";
@@ -44,15 +45,7 @@ test("OpenAI probe sends a synthetic image and rejects an incorrect structured r
       const pixels = await sharp(Buffer.from(item.image_url.split(",")[1], "base64")).raw().toBuffer();
       const actual = pixels[0] === 255 ? "red" : pixels[1] === 255 ? "green" : "blue";
       const color = incorrect ? (actual === "red" ? "blue" : "red") : actual;
-      response.writeHead(200, { "content-type": "application/json", "x-request-id": "resp_cycle_36" }).end(JSON.stringify({
-        id: "resp_local",
-        status: "completed",
-        output: [{
-          type: "message",
-          role: "assistant",
-          content: [{ type: "output_text", text: JSON.stringify({ color }) }],
-        }],
-      }));
+      sendModelStream(response, { id: "resp_local", output: modelTextOutput({ color }) });
     } catch (error) {
       requestError = error;
       response.writeHead(500).end();
@@ -200,15 +193,7 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
     },
   };
   const server = createServer((_request, response) => {
-    response.writeHead(200, { "content-type": "application/json", "x-request-id": "resp_cycle_36" }).end(JSON.stringify({
-      id: "resp_eval_local",
-      status: "completed",
-      output: [{
-        type: "message",
-        role: "assistant",
-        content: [{ type: "output_text", text: JSON.stringify(samplePayload) }],
-      }],
-    }));
+    sendModelStream(response, { id: "resp_eval_local", output: modelTextOutput(samplePayload) });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
@@ -455,15 +440,7 @@ test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString()) as { instructions?: string };
     capturedInstructions = body.instructions ?? "";
-    response.writeHead(200, { "content-type": "application/json", "x-request-id": "resp_cycle_36" }).end(JSON.stringify({
-      id: "resp_eval_v10",
-      status: "completed",
-      output: [{
-        type: "message",
-        role: "assistant",
-        content: [{ type: "output_text", text: JSON.stringify(richPayload) }],
-      }],
-    }));
+    sendModelStream(response, { id: "resp_eval_v10", output: modelTextOutput(richPayload) });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
@@ -572,15 +549,7 @@ test("generateCyclePlan validates four progressive sample classes, total session
     instructions = body.instructions ?? "";
     outputLimits = body.text?.format?.schema.properties.retests;
     capturedInput = body.input?.[0]?.content?.[0]?.text ?? "";
-    response.writeHead(200, { "content-type": "application/json", "x-request-id": "resp_cycle_36" }).end(JSON.stringify({
-      id: "resp_cycle_36",
-      status: "completed",
-      output: [{
-        type: "message",
-        role: "assistant",
-        content: [{ type: "output_text", text: JSON.stringify(cyclePayload) }],
-      }],
-    }));
+    sendModelStream(response, { id: "resp_cycle_36", output: modelTextOutput(cyclePayload) });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {

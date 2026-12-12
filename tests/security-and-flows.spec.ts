@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { modelTextOutput, sendModelStream } from "../src/server/evaluation/model-sse-fixture";
 import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
 import sharp from "sharp";
@@ -160,11 +161,7 @@ test("security boundaries, plan replacement progress, profile phone preservation
           },
         };
     }
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      id: `resp_${randomUUID()}`,
-      status: "completed",
-      output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(value) }] }],
-    }));
+    sendModelStream(res, { id: `resp_${randomUUID()}`, output: modelTextOutput(value) });
   });
   await new Promise<void>((resolve) => mockOpenAI.listen(0, "127.0.0.1", resolve));
   const gateway = `http://127.0.0.1:${(mockOpenAI.address() as AddressInfo).port}/v1`;

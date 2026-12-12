@@ -98,7 +98,7 @@ function pairPhotos(currentAssessment: ReportAssessment, previousAssessment: Rep
   });
 }
 
-function projectPlan(plan: typeof plans.$inferSelect, total: number | null, input: AssessmentInput): ReportPlan {
+function projectPlan(plan: typeof plans.$inferSelect, total: number | null, completed: number | null, input: AssessmentInput): ReportPlan {
   const { id, assessment_id: assessmentId, stage, status, revision, created_at: createdAt, published_at: publishedAt } = plan;
   const { content, needs_regeneration: needsRegeneration } = storedPlan(plan, input, total);
   const timeline = content.cycle ? trainingCycleTimeline(content.cycle) : undefined;
@@ -115,6 +115,7 @@ function projectPlan(plan: typeof plans.$inferSelect, total: number | null, inpu
     needs_regeneration: needsRegeneration,
     timeline,
     total_sessions: total && total >= cycleLessonBounds.min && total <= cycleLessonBounds.max ? total : null,
+    completed_sessions: status === "published" ? completed : null,
     retest_nodes: retestNodes,
     action_map: buildReportActionMap(content, retestNodes),
   };
@@ -126,7 +127,7 @@ export async function loadReportView(studentId: string, access: { type: "share" 
   const [student, savedPlans, assessmentRows, commentRows] = await Promise.all([
     preview ? { name: access.name } : db.select({ name: students.name }).from(students)
       .where(eq(students.id, studentId)).then(([record]) => record),
-    db.select({ plan: plans, total: trainingProgress.total_sessions }).from(plans)
+    db.select({ plan: plans, total: trainingProgress.total_sessions, completed: trainingProgress.completed_sessions }).from(plans)
       .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
       .where(and(eq(plans.student_id, studentId), preview ? undefined : eq(plans.status, "published")))
       .orderBy(desc(plans.stage), plans.status),
@@ -136,9 +137,9 @@ export async function loadReportView(studentId: string, access: { type: "share" 
   ]);
   const visibleAssessments = assessmentRows.filter((record) => record.analysis_result && (preview || record.published_at));
   const assessmentInputs = new Map(visibleAssessments.map(({ id, input_data: input }) => [id, input]));
-  const planRows = savedPlans.flatMap(({ plan, total }) => {
+  const planRows = savedPlans.flatMap(({ plan, total, completed }) => {
     const input = assessmentInputs.get(plan.assessment_id);
-    return input ? [projectPlan(plan, total, input)] : [];
+    return input ? [projectPlan(plan, total, completed, input)] : [];
   });
   const photoIds = visibleAssessments.map((record) => record.id);
   const photoRows = photoIds.length ? await db.select().from(photos).where(inArray(photos.assessment_id, photoIds))

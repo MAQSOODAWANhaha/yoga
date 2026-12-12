@@ -11,52 +11,34 @@ import { AppCheckbox, AppDatePicker, AppInput, AppRadioGroup, AppSelect, AppText
 import styles from "./assessment-intake.module.css";
 import { enterDelay } from "@/lib/motion";
 
+/** 没有快捷选项的文字记录，放在「补充资料与注意事项」里 */
 const noteFields = [
-  ["experience", "训练经验"], ["discomfort", "当前不适"], ["history", "既往伤病或手术"],
   ["professional_advice", "专业评估建议"], ["restrictions", "训练限制"], ["precautions", "注意事项"],
 ] as const;
 
 type ChoiceField = "experience" | "discomfort" | "history" | "diet_notes" | "sleep_notes";
 
-/** 快捷选项写入对应的文字记录，老师可在「训练背景」中继续补充；选得越全，评估可用的上下文越多 */
-const choiceGroups: { title: string; choices: { field: ChoiceField; label: string }[] }[] = [
-  { title: "伤病史与不适", choices: [
-    { field: "history", label: "无关节损伤史" },
-    { field: "history", label: "腰椎间盘问题史" },
-    { field: "history", label: "膝关节手术史" },
-    { field: "history", label: "产后一年内" },
-    { field: "discomfort", label: "久站腰酸" },
-    { field: "discomfort", label: "久坐腰背僵硬" },
-    { field: "discomfort", label: "肩颈紧绷" },
-    { field: "discomfort", label: "膝盖内侧易累" },
-    { field: "discomfort", label: "手腕撑地不适" },
-  ] },
-  { title: "运动经验与日常姿势", choices: [
-    { field: "experience", label: "零基础" },
-    { field: "experience", label: "练过瑜伽" },
-    { field: "experience", label: "练过普拉提" },
-    { field: "experience", label: "每周运动 2 次以上" },
-    { field: "experience", label: "久坐办公" },
-    { field: "experience", label: "久站工作" },
-    { field: "experience", label: "常低头看手机" },
-    { field: "experience", label: "常背单肩包" },
-  ] },
-  { title: "饮食习惯", choices: [
-    { field: "diet_notes", label: "三餐规律" },
-    { field: "diet_notes", label: "常不吃早餐" },
-    { field: "diet_notes", label: "外卖为主" },
-    { field: "diet_notes", label: "爱吃甜食" },
-    { field: "diet_notes", label: "晚餐较晚" },
-    { field: "diet_notes", label: "素食" },
-  ] },
-  { title: "睡眠与恢复", choices: [
-    { field: "sleep_notes", label: "睡 7 小时以上" },
-    { field: "sleep_notes", label: "睡不足 6 小时" },
-    { field: "sleep_notes", label: "入睡困难" },
-    { field: "sleep_notes", label: "常熬夜" },
-    { field: "sleep_notes", label: "晨起肩颈僵" },
-  ] },
+/**
+ * 每组快捷选项写入一项文字记录，组内「其他补充」写选项没有覆盖的细节（如手术时间、具体部位），
+ * 与选中的选项用「；」合并保存。选得越全，评估可用的上下文越多。
+ */
+const choiceGroups: { field: ChoiceField; title: string; mobileTitle?: string; noteLabel: string; placeholder: string; choices: string[] }[] = [
+  { field: "history", title: "伤病史与手术", noteLabel: "既往伤病或手术", placeholder: "例如：2019 年左膝半月板手术，已恢复",
+    choices: ["无关节损伤史", "腰椎间盘问题史", "膝关节手术史", "产后一年内"] },
+  { field: "discomfort", title: "近期身体不适", noteLabel: "当前不适", placeholder: "例如：右肩抬手过头时紧",
+    choices: ["久站腰酸", "久坐腰背僵硬", "肩颈紧绷", "膝盖内侧易累", "手腕撑地不适"] },
+  { field: "experience", title: "运动经验与日常姿势", noteLabel: "训练经验", placeholder: "例如：练过 1 年流瑜伽，已停 3 个月",
+    choices: ["零基础", "练过瑜伽", "练过普拉提", "每周运动 2 次以上", "久坐办公", "久站工作", "常低头看手机", "常背单肩包"] },
+  { field: "diet_notes", title: "饮食习惯", noteLabel: "饮食记录", placeholder: "例如：不吃辣，乳糖不耐",
+    choices: ["三餐规律", "常不吃早餐", "外卖为主", "爱吃甜食", "晚餐较晚", "素食"] },
+  { field: "sleep_notes", title: "睡眠与恢复", noteLabel: "睡眠与作息记录", placeholder: "例如：23:30 睡，7:00 起",
+    choices: ["睡 7 小时以上", "睡不足 6 小时", "入睡困难", "常熬夜", "晨起肩颈僵"] },
 ];
+
+function splitNotes(value: string | undefined) {
+  // 不去掉首尾空格，老师在「其他补充」中输入词间空格时不会被吞掉
+  return (value ?? "").split("；").filter((note) => note.trim());
+}
 
 const photoGuide = { front: "肩线 · 骨盆 · 膝力线", back: "脊柱 · 肩胛 · 足跟", side: "头前伸 · 骨盆倾角" };
 const genderOptions = [{ value: "female", label: "女性" }, { value: "male", label: "男性" }] as const;
@@ -108,10 +90,8 @@ function BodyFields({
   phone?: string;
   onPhoneChange?: (phone: string) => void;
 }) {
-  function toggleNote(field: ChoiceField, label: string) {
-    const notes = (data[field] ?? "").split("；").filter((note) => note.trim().length > 0);
-    const next = notes.includes(label) ? notes.filter((note) => note !== label) : [...notes, label];
-    const value = next.join("；");
+  function saveNotes(field: ChoiceField, chosen: string[], extra: string) {
+    const value = [...chosen, extra].filter((note) => note.trim()).join("；");
     if (value.length <= 1600) update(field, value);
   }
 
@@ -178,39 +158,45 @@ function BodyFields({
         </Field>
       </div>
       <BmiPreview age={data.age} height_cm={data.height_cm} weight_kg={data.weight_kg} />
-      {choiceGroups.map((group, groupIndex) => (
-        <fieldset key={group.title} className={styles.symptoms}>
-          <legend>
-            {groupIndex === 0 ? (
-              <>
-                <span className={styles.desktopOnly}>近期身体不适或伤病史（可多选）</span>
-                <span className={styles.mobileOnly}>伤病史与日常不适</span>
-              </>
-            ) : `${group.title}（可多选）`}
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {group.choices.map(({ field, label }) => {
-              const active = (data[field] ?? "").split("；").includes(label);
-              return (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleNote(field, label)}
-                  className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                    active
-                      ? "border-primary bg-secondary-soft/70 text-on-secondary-soft"
-                      : "border-[var(--field-border)] bg-white text-muted hover:bg-surface-muted"
-                  }`}
-                >
-                  {active && <Check size={13} aria-hidden="true" />}
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-      ))}
+      {choiceGroups.map((group) => {
+        const notes = splitNotes(data[group.field]);
+        const chosen = group.choices.filter((choice) => notes.some((note) => note.trim() === choice));
+        const extra = notes.filter((note) => !group.choices.includes(note.trim())).join("；");
+        return (
+          <fieldset key={group.field} className={styles.symptoms}>
+            <legend>{group.title}（可多选）</legend>
+            <div className="flex flex-wrap gap-2">
+              {group.choices.map((label) => {
+                const active = chosen.includes(label);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => saveNotes(group.field, active ? chosen.filter((item) => item !== label) : [...chosen, label], extra)}
+                    className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? "border-primary bg-secondary-soft/70 text-on-secondary-soft"
+                        : "border-[var(--field-border)] bg-white text-muted hover:bg-surface-muted"
+                    }`}
+                  >
+                    {active && <Check size={13} aria-hidden="true" />}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <AppInput
+              className="mt-2"
+              aria-label={group.noteLabel}
+              value={extra}
+              maxLength={600}
+              placeholder={`其他补充，${group.placeholder}`}
+              onChange={(event) => saveNotes(group.field, chosen, event.target.value)}
+            />
+          </fieldset>
+        );
+      })}
       <Field label="评估备注与训练诉求">
         <AppTextarea rows={2} maxLength={1600} value={data.feedback} placeholder="例如希望改善的体态、练习安排或学生反馈" onChange={(event) => update("feedback", event.target.value)} />
       </Field>
@@ -221,7 +207,7 @@ function BodyFields({
 function MoreBodyDetails({ data, update, dateField }: { data: AssessmentInput; update: UpdateInput; dateField: ReactNode }) {
   return (
     <details className={`${styles.disclosure} ui-disclosure`} open={data.goals.includes("康复理疗") || undefined}>
-      <summary>训练背景、身体数据与作息</summary>
+      <summary>补充资料与注意事项</summary>
       <div className={styles.additional}>
         <Field label="腰围（cm，推荐填写，用于腰高比）">
           <AppInput type="number" {...bounds.waist_cm} step="any" inputMode="decimal" value={data.waist_cm ?? ""} onChange={(event) => update("waist_cm", event.target.value ? Number(event.target.value) : null)} />
@@ -232,8 +218,6 @@ function MoreBodyDetails({ data, update, dateField }: { data: AssessmentInput; u
             <AppTextarea value={data[key]} onChange={(event) => update(key, event.target.value)} rows={2} maxLength={1600} placeholder="无" />
           </Field>
         ))}
-        <Field label="饮食记录"><AppTextarea value={data.diet_notes ?? ""} onChange={(event) => update("diet_notes", event.target.value)} rows={2} maxLength={1600} placeholder="常见三餐、饮食偏好或限制" /></Field>
-        <Field label="睡眠与作息记录"><AppTextarea value={data.sleep_notes ?? ""} onChange={(event) => update("sleep_notes", event.target.value)} rows={2} maxLength={1600} placeholder="起床时间、睡眠时长或课后恢复" /></Field>
       </div>
     </details>
   );

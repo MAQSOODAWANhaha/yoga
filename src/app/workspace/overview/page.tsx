@@ -23,6 +23,14 @@ const dateFormatter = new Intl.DateTimeFormat("sv-SE", {
 
 const sourceLabel = { manual: "后台配置", env: "环境变量", unset: "未配置" } as const;
 
+/** 概览只列待跟进最多的老师，完整名单在老师列表分页查看 */
+const OVERVIEW_TEACHER_LIMIT = 8;
+function topTeachers<T extends { follow_up_count: number; student_count: number }>(teachers: T[]) {
+  return [...teachers]
+    .sort((a, b) => b.follow_up_count - a.follow_up_count || b.student_count - a.student_count)
+    .slice(0, OVERVIEW_TEACHER_LIMIT);
+}
+
 export default function AdminOverviewPage() {
   const account = useStaffAccount();
   const router = useRouter();
@@ -145,7 +153,9 @@ export default function AdminOverviewPage() {
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider)] px-6 py-4">
               <div>
                 <h2 className="font-[family-name:var(--display-font)] text-base font-semibold text-ink">老师带教分布表</h2>
-                <p className="text-xs text-muted">点击行筛选对应老师档案</p>
+                <p className="text-xs text-muted">
+                  {data && data.teachers.length > OVERVIEW_TEACHER_LIMIT ? `按待跟进人数显示前 ${OVERVIEW_TEACHER_LIMIT} 位 · ` : ""}点击行筛选对应老师档案
+                </p>
               </div>
               <Link href="/workspace/teachers" className="text-xs font-medium text-primary hover:underline">
                 管理老师 →
@@ -171,7 +181,7 @@ export default function AdminOverviewPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--divider)]">
-                    {data.teachers.map((teacher) => {
+                    {topTeachers(data.teachers).map((teacher) => {
                       const targetHref = `/workspace/students?teacher=${encodeURIComponent(teacher.id)}`;
                       return (
                         <tr
@@ -198,6 +208,11 @@ export default function AdminOverviewPage() {
                     })}
                   </tbody>
                 </table>
+                {data.teachers.length > OVERVIEW_TEACHER_LIMIT && (
+                  <Link href="/workspace/teachers" className="flex min-h-11 items-center justify-center border-t border-[var(--divider)] text-sm font-medium text-primary hover:bg-surface-muted/55">
+                    查看全部 {data.teachers.length} 位老师 →
+                  </Link>
+                )}
               </div>
             )}
           </section>

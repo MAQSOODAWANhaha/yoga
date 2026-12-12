@@ -197,7 +197,7 @@
 .symptoms label svg { display: none; }
 .symptoms label:has(input:checked) svg { display: block; }
 .symptoms label:focus-within { outline: 2px solid var(--intake-primary); outline-offset: 2px; }
-.symptoms input {
+.symptoms label input {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;

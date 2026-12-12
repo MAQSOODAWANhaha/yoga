@@ -1,0 +1,17 @@
+.toggle {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.75rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.label { display: inline-flex; flex: 1; min-width: 0; align-items: center; gap: 0.5rem; }
+.chevron { flex: none; color: var(--muted); transition: transform var(--duration-fast) ease-out; }
+.toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+.toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--radius-sm); }

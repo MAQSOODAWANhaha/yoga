@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { modelTextOutput, sendModelStream } from "../src/server/evaluation/model-sse-fixture";
 import type { AddressInfo } from "node:net";
 import { expect, test, type APIResponse } from "@playwright/test";
 import sharp from "sharp";
@@ -67,10 +68,7 @@ test("opening a review leaves training active and the teacher can redo the initi
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     const result = body.text.format.name === "yoga_cycle_plan_v2" ? cyclePlan : evaluation;
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      id: `resp_${randomUUID()}`, status: "completed",
-      output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(result) }] }],
-    }));
+    sendModelStream(res, { id: `resp_${randomUUID()}`, output: modelTextOutput(result) });
   });
   await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
   try {

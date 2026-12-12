@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { modelTextOutput, sendModelStream } from "../src/server/evaluation/model-sse-fixture";
 import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type APIResponse, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { Pool } from "pg";
@@ -21,6 +22,25 @@ async function signIn(api: APIRequestContext, email: string, password: string) {
 async function chooseSelectOption(page: Page, trigger: Locator, optionText: string | RegExp) {
   await trigger.click();
   await page.getByRole("option", { name: optionText }).first().click();
+}
+
+/** 报告顶部「历史记录」抽屉里切换评估 */
+async function chooseHistory(page: Page, name: RegExp) {
+  await page.getByRole("button", { name: /^历史记录/ }).click();
+  await page.getByRole("dialog", { name: "历史记录" }).getByRole("button", { name }).click();
+}
+
+/** 会员手机端章节折叠成一行，一次只展开一个；桌面不折叠时不做任何事 */
+async function openChapter(page: Page, id: string) {
+  const section = page.locator(`#${id}`);
+  if (await section.getAttribute("data-fold") !== "closed") return;
+  await section.locator("header button[aria-expanded]").first().click();
+  await expect(section).toHaveAttribute("data-fold", "open");
+  // 展开后页面会平滑滚到该章节，等滚动停下再量位置
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const start = scrollY;
+    setTimeout(() => resolve(scrollY === start), 120);
+  }))).toBe(true);
 }
 
 function sampleClass(yoga: string, pilates: string, transfer: string, simplification: string, progression: string) {
@@ -332,10 +352,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
           },
         };
       }
-      response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({ status: "completed", output: [{
-        type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(value) }],
-      }] }));
+      sendModelStream(response, { output: modelTextOutput(value) });
     } catch {
       response.writeHead(400).end();
     }
@@ -477,7 +494,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await measurements.getByRole("button", { name: "体态调整", exact: true }).click();
       await measurements.getByLabel("自定义训练目标").fill(body.goals[1]);
       await measurements.getByRole("button", { name: "添加目标", exact: true }).click();
-      await measurements.getByText("训练背景、身体数据与作息", { exact: true }).click();
+      await measurements.getByText("补充资料与注意事项", { exact: true }).click();
       await measurements.getByLabel(/^腰围/).fill(String(body.waist_cm));
       await measurements.getByLabel("训练经验", { exact: true }).fill(body.experience);
       await measurements.getByLabel("既往伤病或手术", { exact: true }).fill(body.history);
@@ -1058,7 +1075,9 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect(latestRequest.fingerprints.slice(3)).not.toEqual(latestRequest.fingerprints.slice(0, 3));
     expect((await detail()).assessments.find((entry) => entry.id === latestReviewId))
       .toMatchObject({ source_plan_id: secondPlan.id, comparison_id: reviewId });
-    expect((await shared()).plans).toEqual(sharedAfterReview.plans);
+    // 复测草稿不改变已开放方案；期间记过课，只有累计节数不同
+    const withoutProgress = (plans: ShareView["plans"]) => plans.map((plan) => ({ ...plan, completed_sessions: undefined }));
+    expect(withoutProgress((await shared()).plans)).toEqual(withoutProgress(sharedAfterReview.plans));
     expect((await shared()).assessments).toHaveLength(2);
 
     for (const width of [320, 390, 768, 1280, 1440]) {
@@ -1070,23 +1089,27 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await page.getByLabel("访问码").fill(code);
         await page.getByRole("button", { name: /查看训练档案|查看身体评估报告/ }).click();
         const desktop = width >= 1024;
-        const assessmentPicker = page.getByLabel("评估记录", { exact: true });
+        const assessmentPicker = page.getByRole("button", { name: /^历史记录/ });
         const reportHeading = page.getByRole("heading", { name: reportName });
         const mast = reportHeading.locator("xpath=ancestor::header[1]");
         const overview = page.getByRole("region", { name: "核心结论总览", exact: true });
-        const checkpoint = overview.locator(`time[datetime="${retestDate}"]`);
+        // 有训练进度时，预计复测日期显示在进度卡里
+        const checkpoint = page.getByRole("region", { name: "训练进度" }).locator(`time[datetime="${retestDate}"]`);
         const evidence = page.locator("#report-photos");
         const comparison = evidence.locator("summary").filter({ hasText: /^正面照片$/ });
         const training = page.locator("#report-training");
         const noOverflow = () => page.evaluate((pixels) => document.documentElement.scrollWidth <= pixels, width);
-        await expect(page.getByRole("navigation", { name: "报告章节" })).toBeVisible();
+        // 手机端由折叠章节代替章节标签栏
+        await expect(page.getByRole("navigation", { name: "报告章节" })).toHaveCount(desktop ? 1 : 0);
         await expect(page.getByRole("link", { name: "详细排课", exact: true })).toHaveCount(0);
         await expect(reportHeading).toBeVisible();
         await expect(page.getByLabel("计划版本", { exact: true })).toHaveCount(0);
-        await expect(assessmentPicker).toContainText(/^第 1 阶段复测/);
+        await expect(assessmentPicker).toContainText(/第 1 阶段复测/);
         await expect(page.getByRole("note", { name: "待老师复核提醒" })).toHaveCount(0);
         expect((await shared()).assessments.every((entry) => !("review_notes" in entry))).toBe(true);
         await expect(checkpoint).toBeVisible();
+        if (!desktop) await expect(page.getByRole("region", { name: "训练进度" })).toContainText("8/ 48 节");
+        await openChapter(page, "report-photos");
         await comparison.click();
         await expect(page.getByRole("button", { name: "放大初评正面照片" })).toBeVisible();
         await page.getByRole("button", { name: "放大本次正面照片" }).click();
@@ -1095,8 +1118,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect.poll(() => photoDialog.getByRole("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
         expect(await noOverflow()).toBe(true);
         await page.getByRole("button", { name: "关闭照片" }).click();
-        await chooseSelectOption(page, assessmentPicker, /^初次评估/);
-        await expect(assessmentPicker).toContainText(/^初次评估/);
+        await chooseHistory(page, /^初次评估/);
+        await expect(assessmentPicker).toContainText(/初次评估/);
+        await expect(page.getByRole("status").filter({ hasText: "正在查看" })).toContainText("初次评估");
+        await expect(page.getByRole("region", { name: "训练进度" })).toHaveCount(0);
         await expect(checkpoint).toHaveCount(0);
         await expect(training).toHaveCount(0);
         await expect(page.locator("#report-lifestyle, #report-retest, #report-mindmap")).toHaveCount(0);
@@ -1112,30 +1137,36 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect(overview.getByText("改善空间")).toHaveCount(0);
         await expect(findings.getByText("待核对", { exact: true })).toBeVisible();
         await expect(findings.getByText("练习中转向时需要扶椅。", { exact: true })).toBeVisible();
+        await expect(findings.getByRole("heading", { name: "未公开的合成观察" })).toBeVisible();
         const measurements = page.locator("#report-metrics");
+        await openChapter(page, "report-metrics");
         await expect(measurements.getByText(desktop ? "BMI 体质指数" : "BMI 指数", { exact: true })).toBeVisible();
         await expect(measurements.getByText(/62\s*kg/).first()).toBeVisible();
+        // 照片角度由系统按标志点计算，低可信度的点不参与。
+        await expect(measurements.getByText("头部前移角", { exact: true })).toBeVisible();
+        await expect(measurements.getByText("骨盆侧倾角", { exact: true })).toHaveCount(0);
+        await openChapter(page, "report-highlights");
         await expect(page.getByRole("heading", { name: "身体亮点", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "不改善的风险", exact: true })).toBeVisible();
+        await openChapter(page, "report-analysis");
         await expect(page.getByRole("heading", { name: "优先改善方向", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "体态关联", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "可能影响因素", exact: true })).toBeVisible();
-        await expect(page.getByRole("heading", { name: "不改善的风险", exact: true })).toBeVisible();
         await expect(page.getByText(assessmentDetails.chain[0].text, { exact: true })).toBeVisible();
         const regions = page.locator("#report-regions");
+        await openChapter(page, "report-regions");
         await expect(regions.getByRole("heading", { name: "三视角逐区体态检查" })).toBeVisible();
         await expect(regions.getByText("合成耳屏略在肩峰前方").first()).toBeVisible();
         // 未检查和全部遮挡的部位不计分：躯干、骨盆、下肢均为「待测」，骨盆提示首课现场确认。
         await expect(regions.getByText("待测", { exact: true })).toHaveCount(3);
         await expect(regions.getByText("照片遮挡，首课现场确认", { exact: true })).toBeVisible();
         const patterns = page.locator("#report-patterns");
+        await openChapter(page, "report-patterns");
         await expect(patterns.getByText("合成头前引倾向", { exact: true })).toBeVisible();
         await expect(patterns.getByText("常见关联 · 待现场测试", { exact: true })).toBeVisible();
         await expect(patterns.getByText("合成徒手深蹲", { exact: true })).toBeVisible();
         await expect(patterns.getByText("合成日常姿势", { exact: true })).toBeVisible();
-        // 照片角度由系统按标志点计算，低可信度的点不参与。
-        await expect(measurements.getByText("头部前移角", { exact: true })).toBeVisible();
-        await expect(measurements.getByText("骨盆侧倾角", { exact: true })).toHaveCount(0);
-        await expect(findings.getByRole("heading", { name: "未公开的合成观察" })).toBeVisible();
+        await openChapter(page, "report-photos");
         await expect(evidence.getByRole("img", { name: /背面照片/ })).toBeVisible();
         await expect(evidence.getByRole("button", { name: "放大正面照片", exact: true })).toBeVisible();
         const sidePhoto = evidence.getByRole("img", { name: /侧面照片/ });
@@ -1146,9 +1177,12 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect(page.getByRole("dialog", { name: /侧面照片/ })).toBeVisible();
         await page.getByRole("button", { name: "关闭照片" }).click();
         expect(await noOverflow()).toBe(true);
-        await chooseSelectOption(page, assessmentPicker, /^第 1 阶段复测/);
+        await page.getByRole("status").filter({ hasText: "正在查看" }).getByRole("button", { name: "返回当前" }).click();
+        await expect(assessmentPicker).toContainText(/第 1 阶段复测/);
         await expect(checkpoint).toBeVisible();
+        await openChapter(page, "report-training");
         await expectClassPlan(page, 48);
+        await openChapter(page, "report-highlights");
         const reportBox = (await mast.boundingBox())!;
         expect(reportBox.width).toBeLessThanOrEqual(width);
         const findingsBox = (await findings.boundingBox())!;
@@ -1178,6 +1212,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
             expect(section.y).toBeGreaterThanOrEqual(mobileOrder[index].y + mobileOrder[index].height - 1);
           });
         }
+        await openChapter(page, "report-training");
         await training.scrollIntoViewIfNeeded();
         const expectedTrainingHeading = desktop ? "训练建议与周期规划" : "训练方向与周期规划";
         await expect(training.getByRole("heading", { name: expectedTrainingHeading, exact: true })).toBeVisible();
@@ -1197,6 +1232,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect(page.getByRole("button", { name: "重新生成方案", exact: true })).toHaveCount(0);
         const diet = page.locator("#report-food");
         const rest = page.locator("#report-rest");
+        await openChapter(page, "report-lifestyle");
         await expect(diet.getByRole("heading", { name: "饮食计划" })).toBeVisible();
         await expect(rest.getByRole("heading", { name: "睡眠与恢复" })).toBeVisible();
         await expect(diet.getByText("结合记录中常吃豆制品的习惯，优先用熟悉的食材搭配正餐。")).toBeVisible();
@@ -1221,6 +1257,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
           await expect(training.getByRole("heading", { name: "2. 改善转身稳定性", exact: true })).toBeVisible();
           await expect(training.getByRole("paragraph").filter({ hasText: "提高小幅转向时的稳定感和安全感。" })).toBeVisible();
         }
+        await openChapter(page, "report-training");
         await expectSampleClass(training, 0);
         if (width === 320 || width === 1280) {
           for (const index of [1, 2, 3]) {
@@ -1236,6 +1273,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
           expect(directions.y).toBeGreaterThan(retest.y + retest.height - 2);
         }
         const mindmap = page.getByRole("figure", { name: /行动思维导图/ });
+        await openChapter(page, "report-mindmap");
         await expect(mindmap).toBeVisible();
         await expect(page.getByRole("button", { name: "下载 PNG" })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "查看大图" })).toHaveCount(0);
@@ -1301,11 +1339,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       const shareReport = staffPage.getByRole("button", { name: "分享报告给会员", exact: true });
       await expect(shareReport).toBeVisible();
       await expect(staffPage.getByLabel("计划版本", { exact: true })).toHaveCount(0);
-      const staffAssessment = staffPage.getByLabel("评估记录", { exact: true });
-      await chooseSelectOption(staffPage, staffAssessment, /^初次评估/);
+      await chooseHistory(staffPage, /^初次评估/);
       await expect(staffPage.locator("#report-training, #report-mindmap")).toHaveCount(0);
       await expect(staffPage.getByRole("heading", { name: "转身支撑", exact: true })).toBeVisible();
-      await chooseSelectOption(staffPage, staffAssessment, /^第 1 阶段复测/);
+      await chooseHistory(staffPage, /^第 1 阶段复测/);
       await expectClassPlan(staffPage, 48);
       await expect(staffPage.getByRole("button", { name: "重新生成方案", exact: true })).toHaveCount(0);
       await expect(staffPage.getByText("手机端合成学生留言", { exact: true })).toBeVisible();
@@ -1473,12 +1510,13 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await page.goto(`/s/${share.token}`);
       await page.getByLabel("访问码").fill(code);
       await page.getByRole("button", { name: /查看训练档案|查看身体评估报告/ }).click();
-      const assessmentPicker = page.getByLabel("评估记录", { exact: true });
-      await expect(assessmentPicker).toContainText(/^第 2 阶段复测/);
+      const assessmentPicker = page.getByRole("button", { name: /^历史记录/ });
+      await expect(assessmentPicker).toContainText(/第 2 阶段复测/);
       await page.setViewportSize({ width: 320, height: 760 });
+      await openChapter(page, "report-training");
       await expectClassPlan(page, 48);
       await expectSampleClass(page.locator("#report-training"), 3);
-      await chooseSelectOption(page, assessmentPicker, /^第 1 阶段复测/);
+      await chooseHistory(page, /^第 1 阶段复测/);
       await expect(page.locator("#report-training, #report-mindmap")).toHaveCount(0);
       await expect(page.getByText("手机端合成学生留言", { exact: true })).toBeVisible();
       await expect(page.getByText("合成学生留言", { exact: true })).toBeVisible();
