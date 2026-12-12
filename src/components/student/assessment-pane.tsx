@@ -13,6 +13,7 @@ import { observationSeverityLabels, photoLabels } from "@/lib/contracts";
 import type { AssessmentResult, Photo, PhotoMark } from "@/lib/contracts";
 import type { ReportAssessment, ReportPlan } from "@/lib/report-contracts";
 import { dateText, metricFormatter } from "./report-format";
+import { FoldSection, FoldTitle } from "./report-fold";
 import L from "./report-layout.module.css";
 import styles from "./report.module.css";
 import { CountUp } from "@/components/ui/motion";
@@ -103,11 +104,11 @@ function PhotoMarkLayer({ mark }: { mark?: PhotoMark }) {
   );
 }
 
-function SectionHead({ title, note, right }: { title: ReactNode; note?: string; right?: ReactNode }) {
+function SectionHead({ title, note, right, fold }: { title: ReactNode; note?: string; right?: ReactNode; fold?: string }) {
   return (
     <header className={L.sectionHead}>
       <div>
-        <h2>{title}</h2>
+        <h2>{fold ? <FoldTitle id={fold}>{title}</FoldTitle> : title}</h2>
         {note && <p>{note}</p>}
       </div>
       {right}
@@ -195,8 +196,8 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
   if (!showRisks && !showHighlights) return null;
 
   return (
-    <section id="report-highlights" tabIndex={-1} aria-label="身体亮点与潜在风险" className={`${L.section} ${L.orderHighlights}`}>
-      <SectionHead
+    <FoldSection id="report-highlights" tabIndex={-1} aria-label="身体亮点与潜在风险" className={`${L.section} ${L.orderHighlights}`}>
+      <SectionHead fold="report-highlights"
         title="身体亮点与潜在风险"
       />
       <div className={L.highlightsGrid} data-single={!(showRisks && showHighlights) || undefined}>
@@ -243,7 +244,7 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
           </article>
         )}
       </div>
-    </section>
+    </FoldSection>
   );
 }
 
@@ -365,8 +366,8 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
   if (!items.length) return null;
 
   return (
-    <section id="report-metrics" tabIndex={-1} aria-label="关键指标" className={`${L.section} ${L.orderMetrics}`}>
-      <SectionHead
+    <FoldSection id="report-metrics" tabIndex={-1} aria-label="关键指标" className={`${L.section} ${L.orderMetrics}`}>
+      <SectionHead fold="report-metrics"
         title={<><span className={L.deskInline}>关键指标与数值对比</span><span className={L.mobInline}>核心指标与正常范围对比</span></>}
         right={<span className={L.sectionAsideText}>绿色区间为正常参考范围</span>}
       />
@@ -406,7 +407,7 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
           ))}
         </div>
       </div>
-    </section>
+    </FoldSection>
   );
 }
 
@@ -419,8 +420,8 @@ function IssuesSection({ assessment, showPending, onZoom }: {
   if (!observations.length && !showPending) return null;
 
   return (
-    <section id="report-issues" tabIndex={-1} aria-label="身体主要问题" className={`${L.section} ${L.orderIssues}`}>
-      <SectionHead
+    <FoldSection id="report-issues" tabIndex={-1} aria-label="身体主要问题" className={`${L.section} ${L.orderIssues}`}>
+      <SectionHead fold="report-issues"
         title={<><span className={L.deskInline}>核心体态问题</span><span className={L.mobInline}>身体主要问题</span></>}
         right={<span className={L.chip} data-tone="primary">共 {observations.length} 项</span>}
       />
@@ -486,7 +487,7 @@ function IssuesSection({ assessment, showPending, onZoom }: {
       ) : (
         <div className={L.card}><p className={styles.pending}>本次暂无已确认的身体问题。</p></div>
       )}
-    </section>
+    </FoldSection>
   );
 }
 
@@ -499,8 +500,8 @@ function PhotosSection({ assessment, onZoom }: {
   if (!photos.length) return null;
 
   return (
-    <section id="report-photos" tabIndex={-1} aria-label="三视角照片对比" className={`${L.section} ${L.orderPhotos}`}>
-      <SectionHead
+    <FoldSection id="report-photos" tabIndex={-1} aria-label="三视角照片对比" className={`${L.section} ${L.orderPhotos}`}>
+      <SectionHead fold="report-photos"
         title={<><span className={L.deskInline}>三视角照片对比</span><span className={L.mobInline}>三视角采集原图</span></>}
         right={
           <div className={L.photoTools}>
@@ -594,7 +595,7 @@ function PhotosSection({ assessment, onZoom }: {
           </div>
         )}
       </div>
-    </section>
+    </FoldSection>
   );
 }
 
@@ -622,8 +623,8 @@ function AnalysisSection({ assessment, directions, showPending }: {
   if (!showObservations && !showFactors && !showPriorities) return null;
 
   return (
-    <section id="report-analysis" tabIndex={-1} aria-label="体态关联与可能影响因素" className={`${L.section} ${L.orderAnalysis}`}>
-      <SectionHead
+    <FoldSection id="report-analysis" tabIndex={-1} aria-label="体态关联与可能影响因素" className={`${L.section} ${L.orderAnalysis}`}>
+      <SectionHead fold="report-analysis"
         title="体态关联与可能影响因素"
       />
       {(showObservations || showFactors) && (
@@ -698,7 +699,7 @@ function AnalysisSection({ assessment, directions, showPending }: {
           ) : <p className={styles.pending}>当前评估还没有已保存的训练方向。</p>}
         </article>
       )}
-    </section>
+    </FoldSection>
   );
 }
 

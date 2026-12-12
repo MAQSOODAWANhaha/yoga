@@ -92,6 +92,8 @@ export type ReportPlan = Pick<Plan, "id" | "assessment_id" | "stage" | "status" 
   needs_regeneration: boolean;
   timeline?: CycleTimeline;
   total_sessions?: number | null;
+  /** 生效方案的累计已完成节数，草案为 null */
+  completed_sessions?: number | null;
   retest_nodes: ReportRetestNode[];
   action_map: ReportActionMap;
 };

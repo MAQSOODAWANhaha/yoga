@@ -5,7 +5,6 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { LotusMark } from "@/components/ui/lotus-mark";
 import { PlanDiagram } from "@/components/plan-diagram";
-import { AppSelect } from "@/components/ui/select";
 import { postureGradeLabels } from "@/lib/contracts";
 import type { Comment } from "@/lib/contracts";
 import type { ReportAssessment, ReportPlan, ShareView } from "@/lib/report-contracts";
@@ -16,11 +15,13 @@ import {
   type ReportPhoto,
   SeverityBadge,
 } from "./assessment-pane";
-import { type ReportChapter, ReportChapterNav } from "./report-chapter-nav";
+import { type ReportChapter, ReportChapterNav, useDesktop } from "./report-chapter-nav";
+import { FoldSection, FoldTitle, ReportFoldProvider, useFoldEnabled } from "./report-fold";
+import { HistoryPicker, ProgressHero } from "./report-member";
 import { type SendComment, UnifiedComments } from "./report-comments";
 import { NutritionCard, RecoveryCard, retestBadge, RetestPlanCard } from "./report-companions";
 import { ReportCycle } from "./report-cycle";
-import { assessmentName, Chapter, dateText, isoDateText, metricFormatter } from "./report-format";
+import { assessmentName, Chapter, isoDateText, metricFormatter } from "./report-format";
 import L from "./report-layout.module.css";
 import styles from "./report.module.css";
 
@@ -49,17 +50,18 @@ function Section({ id, title, note, badge, hideHeaderOnMobile = false, className
   className?: string;
   children: ReactNode;
 }) {
+  const folding = useFoldEnabled();
   return (
-    <section id={id} tabIndex={-1} aria-label={title} className={`${L.section} ${className}`}>
-      <header className={`${L.sectionHead} ${hideHeaderOnMobile ? L.deskSectionHead : ""}`}>
+    <FoldSection id={id} tabIndex={-1} aria-label={title} className={`${L.section} ${className}`}>
+      <header className={`${L.sectionHead} ${hideHeaderOnMobile && !folding ? L.deskSectionHead : ""}`}>
         <div>
-          <h2>{title}</h2>
+          <h2><FoldTitle id={id}>{title}</FoldTitle></h2>
           {note && <p>{note}</p>}
         </div>
         {badge}
       </header>
       {children}
-    </section>
+    </FoldSection>
   );
 }
 
@@ -79,7 +81,7 @@ function overviewCopy({ summary, analysis }: ReportAssessment, findings: ReportA
   return { headline, subcopy, fullText };
 }
 
-function ReportOverview({ assessment, plan }: { assessment: ReportAssessment; plan?: ReportPlan }) {
+function ReportOverview({ assessment, plan, showGoal = true }: { assessment: ReportAssessment; plan?: ReportPlan; showGoal?: boolean }) {
   const { summary, findings } = assessment;
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
@@ -148,7 +150,7 @@ function ReportOverview({ assessment, plan }: { assessment: ReportAssessment; pl
         </div>
       )}
 
-      {(timeline || recommendation || focus || expectedAt) && (
+      {showGoal && (timeline || recommendation || focus || expectedAt) && (
         <div className={L.overviewGoalBox}>
           <span className={L.goalEyebrow}>本阶段训练目标与周期</span>
           {timeline ? (
@@ -209,13 +211,20 @@ export function PublishedContent({
   const assessments = view.assessments;
   const draft = view.plans.find((candidate) => candidate.status === "draft");
   const published = view.plans.find((candidate) => candidate.status === "published");
-  const selectedId = assessmentId ?? draft?.assessment_id ?? published?.assessment_id;
+  const latestId = [draft?.assessment_id, published?.assessment_id]
+    .find((id) => id && assessments.some((candidate) => candidate.id === id)) ?? assessments[0]?.id;
+  const selectedId = assessmentId ?? latestId;
   const assessment = assessments.find((candidate) => candidate.id === selectedId) ?? assessments[0];
   const livePlan = published?.assessment_id === assessment?.id ? published : undefined;
   const plan = draft && draft.assessment_id === assessment?.id ? draft : livePlan;
   const canManagePlan = canPlan && (!draft || draft.assessment_id === assessment?.id);
   const preview = Boolean(isPreview);
   const Report = preview ? "article" : "main";
+  // 会员在手机上看报告时，次要章节折叠成一行，一次展开一个
+  const desktop = useDesktop();
+  const folding = !preview && desktop === false;
+  const heroPlan = !preview && published && assessment?.id === published.assessment_id
+    && published.completed_sessions != null ? published : undefined;
   const commentMode: "student" | "teacher" | "readonly" = onComment
     ? "student"
     : onReplyComment && !readOnly
@@ -246,7 +255,8 @@ export function PublishedContent({
   const studentRetestPending = Boolean(plan && !preview && !plan.retest_nodes.length && !plan.content.expected_at);
 
   return (
-    <Report className={styles.report} data-preview={preview || undefined} data-report-root="">
+    <ReportFoldProvider key={assessment?.id ?? "none"} enabled={folding} initialOpen="report-issues">
+    <Report className={styles.report} data-preview={preview || undefined} data-member-fold={folding || undefined} data-report-root="">
       <header className={styles.mast} data-report-mast="">
         <div className={styles.mastInner}>
           {preview && <div className={styles.mastClose}>{previewCloseLink}</div>}
@@ -284,26 +294,14 @@ export function PublishedContent({
       </header>
 
       <div className={styles.reportBody}>
-        {assessment && assessments.length > 1 && (
-          <div className={styles.historyBar}>
-            <div className={styles.history}>
-              <span>评估记录</span>
-              <AppSelect
-                ariaLabel="评估记录"
-                variant="compact"
-                value={assessment.id}
-                onValueChange={setAssessmentId}
-                options={assessments.map((record) => ({
-                  value: record.id,
-                  label: `${assessmentName(record)} · ${dateText(record.created_at, true)}`,
-                }))}
-              />
-            </div>
-          </div>
+        {assessment && assessments.length > 1 && latestId && (
+          <HistoryPicker assessments={assessments} selectedId={assessment.id} latestId={latestId} onSelect={setAssessmentId} />
         )}
 
-        {assessment && <ReportOverview key={assessment.id} assessment={assessment} plan={plan} />}
-        <ReportChapterNav key={`${assessment?.id}:${Boolean(plan)}:${Boolean(plan?.needs_regeneration)}`} chapters={REPORT_CHAPTERS} />
+        {heroPlan && <ProgressHero plan={heroPlan} />}
+        {/* 进度卡已给出周期与目标时，总览不再重复 */}
+        {assessment && <ReportOverview key={assessment.id} assessment={assessment} plan={plan} showGoal={!heroPlan} />}
+        {!folding && <ReportChapterNav key={`${assessment?.id}:${Boolean(plan)}:${Boolean(plan?.needs_regeneration)}`} chapters={REPORT_CHAPTERS} />}
 
         <div className={L.flow}>
           {assessment ? (
@@ -429,5 +427,6 @@ export function PublishedContent({
         onClose={() => setZoom(undefined)}
       />
     </Report>
+    </ReportFoldProvider>
   );
 }

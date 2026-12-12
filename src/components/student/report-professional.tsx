@@ -4,14 +4,15 @@ import { bodyRegionLabels, bodyRegions, photoLabels, photoViews, regionStatusLab
 import type { BodyRegion } from "@/lib/contracts";
 import { regionScores } from "@/lib/region-scores";
 import type { ReportAssessment } from "@/lib/report-contracts";
+import { FoldSection, FoldTitle } from "./report-fold";
 import L from "./report-layout.module.css";
 import P from "./report-professional.module.css";
 
-function Head({ id, icon, title, note, right }: { id: string; icon: ReactNode; title: string; note?: string; right?: ReactNode }) {
+function Head({ id, fold, icon, title, note, right }: { id: string; fold: string; icon: ReactNode; title: string; note?: string; right?: ReactNode }) {
   return (
     <header className={L.sectionHead}>
       <div>
-        <h2 id={id} className={P.title}>{icon}{title}</h2>
+        <h2 id={id} className={P.title}><FoldTitle id={fold}>{icon}{title}</FoldTitle></h2>
         {note && <p>{note}</p>}
       </div>
       {right}
@@ -29,9 +30,10 @@ export function RegionSection({ assessment }: { assessment: ReportAssessment }) 
     return side === "left" ? "（左）" : side === "right" ? "（右）" : "";
   };
   return (
-    <section id="report-regions" tabIndex={-1} aria-labelledby="report-regions-title" className={`${L.section} ${L.orderRegions}`}>
+    <FoldSection id="report-regions" tabIndex={-1} aria-labelledby="report-regions-title" className={`${L.section} ${L.orderRegions}`}>
       <Head
         id="report-regions-title"
+        fold="report-regions"
         icon={<ScanLine size={19} aria-hidden="true" />}
         title="三视角逐区体态检查"
         note="按头颈、肩带、脊柱躯干、骨盆、下肢逐区查看，遮挡部位由老师首课现场确认。"
@@ -75,7 +77,7 @@ export function RegionSection({ assessment }: { assessment: ReportAssessment }) 
       <ul className={P.legend} aria-label="状态图例">
         {regionStatuses.map((status) => <li key={status} data-status={status}><span className={P.statusDot} aria-hidden="true" />{regionStatusLabels[status]}</li>)}
       </ul>
-    </section>
+    </FoldSection>
   );
 }
 
@@ -85,9 +87,10 @@ export function PatternsSection({ assessment }: { assessment: ReportAssessment }
   const goals = assessment.goal_advice ?? [];
   if (!patterns.length && !tests.length && !goals.length) return null;
   return (
-    <section id="report-patterns" tabIndex={-1} aria-labelledby="report-patterns-title" className={`${L.section} ${L.orderPatterns}`}>
+    <FoldSection id="report-patterns" tabIndex={-1} aria-labelledby="report-patterns-title" className={`${L.section} ${L.orderPatterns}`}>
       <Head
         id="report-patterns-title"
+        fold="report-patterns"
         icon={<Dumbbell size={19} aria-hidden="true" />}
         title="肌肉平衡与首课测试"
         note="肌肉推测来自体态与反馈的常见关联，需要首课测试确认，测试结果作为复测基线。"
@@ -154,6 +157,6 @@ export function PatternsSection({ assessment }: { assessment: ReportAssessment }
           </ul>
         </article>
       )}
-    </section>
+    </FoldSection>
   );
 }

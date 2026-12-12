@@ -1,7 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
-import type { Response, ResponseInputContent } from "openai/resources/responses/responses";
+import type { Response, ResponseCreateParamsStreaming, ResponseInputContent } from "openai/resources/responses/responses";
 import sharp from "sharp";
 import { z } from "zod";
 import { bodyReportMetrics } from "@/lib/assessment-metrics";
@@ -322,8 +322,57 @@ export function modelFailure(error: unknown): ModelError {
   return new ModelError("OpenAI 连接或请求超时，无法确认本次结果，请检查服务后重试。", false);
 }
 
+/** 流式调用整体上限：留在队列任务过期（600 秒）之内 */
+const STREAM_TOTAL_MS = 540_000;
+
+/**
+ * 通过 Responses API 的 SSE 流式接口调用模型。配置的超时作为「空闲超时」：
+ * 只要模型持续返回事件就不中断，连续超过该时长没有新事件才判定超时。
+ */
+export async function streamResponse(
+  client: OpenAI,
+  params: Omit<ResponseCreateParamsStreaming, "stream">,
+  idleMs: number,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const controller = new AbortController();
+  const forward = () => controller.abort(signal?.reason);
+  if (signal?.aborted) forward();
+  signal?.addEventListener("abort", forward, { once: true });
+  let stalled: "idle" | "total" | null = null;
+  const stall = (kind: "idle" | "total") => () => { stalled = kind; controller.abort(); };
+  let idleTimer = setTimeout(stall("idle"), idleMs);
+  const totalTimer = setTimeout(stall("total"), STREAM_TOTAL_MS);
+  try {
+    // 只取原始事件，结果由 completedOutput 与业务校验统一检查，不让 SDK 预先解析
+    const stream = await client.responses.create({ ...params, stream: true }, { signal: controller.signal });
+    let final: Response | undefined;
+    for await (const event of stream) {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(stall("idle"), idleMs);
+      if (event.type === "error") throw new ModelError("OpenAI 在生成过程中返回错误，请稍后重试。", true, true);
+      if (event.type === "response.completed" || event.type === "response.failed" || event.type === "response.incomplete") {
+        final = event.response;
+      }
+    }
+    if (!final) throw new ModelError("模型连接中断，未返回完整结果，请重试。", true, true);
+    return final;
+  } catch (error) {
+    if (stalled === "idle") {
+      throw new ModelError(`模型连续 ${Math.round(idleMs / 1000)} 秒没有返回新内容，请稍后重试。`, true, true);
+    }
+    if (stalled === "total") throw new ModelError("模型生成时间过长，请稍后重试。", true, true);
+    throw error;
+  } finally {
+    clearTimeout(idleTimer);
+    clearTimeout(totalTimer);
+    signal?.removeEventListener("abort", forward);
+  }
+}
+
 export function completedOutput(response: Response) {
-  const requestId = (response as Response & { _request_id?: string | null })._request_id ?? undefined;
+  // 流式响应没有 x-request-id 头，用响应编号追踪
+  const requestId = (response as Response & { _request_id?: string | null })._request_id ?? (response.id || undefined);
   const messages = response.output.flatMap((entry) => entry.type === "message" ? entry.content : []);
   const refusal = messages.some((part) => part.type === "refusal");
   const outputText = response.output_text || messages.flatMap((part) => part.type === "output_text" ? [part.text] : []).join("");
@@ -572,14 +621,14 @@ export async function generateEvaluation(config: OpenAIConfig, snapshot: Evaluat
   }
   const client = openAIClient(config);
   try {
-    const response = await client.responses.create({
+    const response = await streamResponse(client, {
       model: config.model_id,
       instructions: assessmentInstructions,
       input: [{ role: "user", content }],
       text: { format: zodTextFormat(outputShape, "yoga_evaluation_v17") },
       store: false,
       max_output_tokens: 16000,
-    }, { signal });
+    }, config.timeout_ms, signal);
     const { value, request_id: requestId } = completedOutput(response);
     const checked = validation.safeParse(value);
     if (checked.success && checked.data.mismatched_views.length) {
@@ -743,14 +792,14 @@ export async function generateCyclePlan(config: OpenAIConfig, input: CycleGenera
     },
   };
   try {
-    const response = await client.responses.create({
+    const response = await streamResponse(client, {
       model: config.model_id,
       instructions: cycleInstructions,
       input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify(payload) }] }],
       text: { format: zodTextFormat(cyclePlanOutputShape, "yoga_cycle_plan_v2") },
       store: false,
       max_output_tokens: 10000,
-    }, { signal });
+    }, config.timeout_ms, signal);
     const { value, request_id: requestId } = completedOutput(response);
     const checked = cyclePlanOutputShape.safeParse(value);
     if (!checked.success) {
@@ -798,7 +847,7 @@ export async function probeOpenAI(config: OpenAIConfig) {
   }).png().toBuffer();
   const schema = z.strictObject({ color: z.enum(colors) });
   try {
-    const response = await client.responses.create({
+    const response = await streamResponse(client, {
       model: config.model_id,
       instructions: "识别合成图片的主色。根据图片返回 red、green 或 blue。",
       input: [{ role: "user", content: [
@@ -808,7 +857,7 @@ export async function probeOpenAI(config: OpenAIConfig) {
       text: { format: zodTextFormat(schema, "color_probe") },
       store: false,
       max_output_tokens: 512,
-    });
+    }, Math.min(config.timeout_ms, 15000));
     const { value, request_id: requestId } = completedOutput(response);
     const verified = schema.safeParse(value);
     if (!verified.success || verified.data.color !== expected) {

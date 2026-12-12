@@ -8,6 +8,7 @@ import { useStaffAccount } from "@/components/staff/account";
 import { errorMessage, request, send } from "@/lib/request";
 import { AppDialog, AppInput, AppSelect, Button, Feedback, Field, Input, PageHeading, Status } from "@/components/staff/ui";
 import { useSlidingIndicator } from "@/components/ui/motion";
+import { PaginationBar, pageSlice } from "@/components/staff/pagination-bar";
 
 type TeacherAccount = StaffUser & {
   login_alias: string | null;
@@ -27,6 +28,8 @@ export default function TeachersPage() {
   const admin = useStaffAccount().role === "admin";
   const [teachers, setTeachers] = useState<TeacherAccount[]>();
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "banned">("all");
   const filterRef = useRef<HTMLDivElement>(null);
   useSlidingIndicator(filterRef, statusFilter);
@@ -192,6 +195,7 @@ export default function TeachersPage() {
     return [teacher.name, teacher.email, teacher.login_alias].filter(Boolean).join(" ").toLowerCase().includes(keyword);
   });
 
+  const { current: currentPage, rows: paged } = pageSlice(filtered, page, pageSize);
   const activeCount = teachers?.filter((t) => !t.banned).length ?? 0;
   const bannedCount = teachers ? teachers.length - activeCount : 0;
 
@@ -222,7 +226,7 @@ export default function TeachersPage() {
                 key={id}
                 type="button"
                 aria-pressed={statusFilter === id}
-                onClick={() => setStatusFilter(id)}
+                onClick={() => { setStatusFilter(id); setPage(1); }}
                 className={"rounded-full px-3 py-1 text-xs font-medium transition-colors " +
                   (statusFilter === id ? "text-primary" : "text-muted hover:bg-surface-muted hover:text-ink")}
               >
@@ -237,7 +241,7 @@ export default function TeachersPage() {
               variant="pill"
               leadingIcon={<Search size={15} aria-hidden="true" />}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => { setQuery(event.target.value); setPage(1); }}
               placeholder="搜索姓名、邮箱或手机号/工号"
               aria-label="搜索老师"
             />
@@ -266,7 +270,7 @@ export default function TeachersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--divider)]">
-                  {filtered.map((teacher) => (
+                  {paged.map((teacher) => (
                     <tr key={teacher.id} className="transition-colors hover:bg-surface-muted/45">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
@@ -343,7 +347,7 @@ export default function TeachersPage() {
             </div>
 
             <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 md:hidden" role="region" aria-label="老师账号卡片列表">
-              {filtered.map((teacher) => (
+              {paged.map((teacher) => (
                 <article key={teacher.id} data-reveal="" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -410,6 +414,13 @@ export default function TeachersPage() {
                 </article>
               ))}
             </div>
+            <PaginationBar
+              total={filtered.length}
+              page={currentPage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
+            />
           </>
         )}
       </section>
