@@ -206,9 +206,18 @@ test("opening a review leaves training active and the teacher can redo the initi
     expect(await directoryEntry()).toMatchObject({ status: "training", progress: { completed_sessions: 5, total_sessions: 24 } });
     const current = await shared();
     expect(current.plans).toMatchObject([{ id: replacementPlan.id, assessment_id: replacementId }]);
-    expect(current.comments).toMatchObject([{ target_type: "assessment", target_id: initialId, body: "上课反馈样例" }]);
-    expect(current.assessments.find((item) => item.id === initialId)).toEqual(original.assessments[0]);
+    // 发布新初评后旧初评整体删除，留言改挂到新初评，沿用的照片仍可读取
+    expect(current.comments).toMatchObject([{ target_type: "assessment", target_id: replacementId, body: "上课反馈样例" }]);
+    expect(current.assessments.find((item) => item.id === initialId)).toBeUndefined();
     expect(current.assessments.find((item) => item.id === replacementId)?.metrics?.weight_kg).toBe(61);
+    expect((await detail()).assessments.filter((item) => item.kind === "initial").map((item) => item.id)).toEqual([replacementId]);
+    for (const prior of original.assessments[0].photos) {
+      expect((await teacher.get(`/api/photos/${prior.id}`)).status()).toBe(404);
+    }
+    const kept = (await detail()).assessments.find((item) => item.id === replacementId)!.photos;
+    expect(kept.map((photo) => photo.view).sort()).toEqual(["back", "front", "side"]);
+    expect(kept.find((photo) => photo.view === "front")?.id).toBe(newFront);
+    for (const photo of kept) expect((await student.get(`/api/photos/${photo.id}`)).status()).toBe(200);
     expect((await teacher.post(`${path}/assessments`, { data: restart })).status()).toBe(409);
 
     const reviewId = await create({ kind: "review" });

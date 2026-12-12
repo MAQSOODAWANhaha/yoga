@@ -203,6 +203,21 @@ export async function readPhoto(storageId: string, key: string) {
   return readObject(storage, storage.bucket, key);
 }
 
+/** 删除已无任何记录引用的照片对象；单个失败只记录日志，不影响业务结果 */
+export async function deletePhotoObjects(objects: { storage_location_id: string; object_key: string }[]) {
+  let failed = 0;
+  for (const object of objects) {
+    try {
+      const storage = await getStorageLocation(object.storage_location_id);
+      await clientFor(storage).send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: object.object_key }),
+        { abortSignal: AbortSignal.timeout(storageTimeout) });
+    } catch {
+      failed += 1;
+    }
+  }
+  return { deleted: objects.length - failed, failed };
+}
+
 export async function probeStorage(config: ObjectStorageConfig) {
   const client = clientFor(config, false);
   const key = "_system/connection-check.txt";
