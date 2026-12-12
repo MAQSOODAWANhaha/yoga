@@ -200,17 +200,19 @@
   white-space: nowrap;
 }
 
-/* 手机章节顺序：问题 -> 指标 -> 照片 -> 亮点与风险 -> 链路根因 -> 饮食恢复 -> 复测导图 -> 训练 -> 留言 */
+/* 手机章节顺序：问题 -> 逐区检查 -> 指标 -> 照片 -> 亮点与风险 -> 链路根因 -> 肌肉与测试 -> 饮食恢复 -> 复测导图 -> 训练 -> 留言 */
 .orderIssues { order: 1; }
-.orderMetrics { order: 2; }
-.orderPhotos { order: 3; }
-.orderHighlights { order: 4; }
-.orderAnalysis { order: 5; }
-.orderLifestyle { order: 6; }
-.orderPair { order: 7; display: grid; gap: 1.5rem; }
-.orderTraining { order: 8; }
-.orderReviewNotes { order: 9; }
-.orderComments { order: 10; }
+.orderRegions { order: 2; }
+.orderMetrics { order: 3; }
+.orderPhotos { order: 4; }
+.orderHighlights { order: 5; }
+.orderAnalysis { order: 6; }
+.orderPatterns { order: 7; }
+.orderLifestyle { order: 8; }
+.orderPair { order: 9; display: grid; gap: 1.5rem; }
+.orderTraining { order: 10; }
+.orderReviewNotes { order: 11; }
+.orderComments { order: 12; }
 
 /* 身体亮点与风险 */
 .highlightsGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -553,7 +555,7 @@
   .topIssueName { font-size: 1rem; }
 
   .flow { gap: 2.5rem; margin-top: 1rem; }
-  .orderIssues, .orderMetrics, .orderPhotos, .orderHighlights, .orderAnalysis, .orderLifestyle, .orderPair, .orderTraining, .orderReviewNotes, .orderComments { order: 0; }
+  .orderIssues, .orderRegions, .orderMetrics, .orderPhotos, .orderHighlights, .orderAnalysis, .orderPatterns, .orderLifestyle, .orderPair, .orderTraining, .orderReviewNotes, .orderComments { order: 0; }
 
   /* 风险与亮点平均分割，内容量接近时不再一侧拥挤一侧留白 */
   .highlightsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; align-items: stretch; }

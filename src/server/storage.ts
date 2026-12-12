@@ -230,9 +230,10 @@ export async function probeStorage(config: ObjectStorageConfig) {
 }
 
 export async function prepareModelImage(bytes: Buffer) {
-  const image = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS })
+  const { data, info } = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS })
     .resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 85 })
-    .toBuffer();
-  return `data:image/jpeg;base64,${image.toString("base64")}`;
+    .toBuffer({ resolveWithObject: true });
+  // 模型看到的就是这张图，标志点百分比坐标按它的宽高比换算角度。
+  return { url: `data:image/jpeg;base64,${data.toString("base64")}`, aspect: info.width / info.height };
 }

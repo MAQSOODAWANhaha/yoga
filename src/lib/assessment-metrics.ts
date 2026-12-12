@@ -15,6 +15,10 @@ export type BodyReportMetrics = {
     position: number;
     reference_weight_kg: { min: number; max: number };
   } | null;
+  /** Mifflin-St Jeor 公式估算的成人基础代谢（千卡/天），缺年龄、性别、身高或体重时为空 */
+  bmr_kcal?: number | null;
+  /** 腰围除以身高，成人常用参考 < 0.5 */
+  waist_height_ratio?: number | null;
 };
 
 const normalMin = 18.5;
@@ -62,8 +66,17 @@ export function bodyReportMetrics(input: Partial<BodyInput>): BodyReportMetrics 
   const heightCm = validMeasurement("height_cm", input.height_cm);
   const weightKg = validMeasurement("weight_kg", input.weight_kg);
   const waistCm = validMeasurement("waist_cm", input.waist_cm);
-  const bmi = age !== null && age >= 18 && heightCm !== null && weightKg !== null ? adultBmi(heightCm, weightKg) : null;
-  return { age, gender, height_cm: heightCm, weight_kg: weightKg, waist_cm: waistCm, bmi };
+  const adult = age !== null && age >= 18;
+  const bmi = adult && heightCm !== null && weightKg !== null ? adultBmi(heightCm, weightKg) : null;
+  const bmrKcal = adult && gender && heightCm !== null && weightKg !== null
+    ? Math.round(10 * weightKg + 6.25 * heightCm - 5 * age + (gender === "male" ? 5 : -161))
+    : null;
+  const waistHeightRatio = adult && waistCm !== null && heightCm !== null ? Math.round(waistCm / heightCm * 100) / 100 : null;
+  return {
+    age, gender, height_cm: heightCm, weight_kg: weightKg, waist_cm: waistCm, bmi,
+    bmr_kcal: bmrKcal && bmrKcal > 0 ? bmrKcal : null,
+    waist_height_ratio: waistHeightRatio,
+  };
 }
 
 type AssessmentMetricInput = Partial<BodyInput> & Pick<Partial<AssessmentInput>, "review_weight_kg" | "review_waist_cm">;

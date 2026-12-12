@@ -369,6 +369,23 @@ test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 
         { view: "side", caption: "骨盆后倾 13.5° · 头前伸 2.6cm", line: false, points: [{ x: 48, y: 18 }, { x: 52, y: 27 }, { x: 54, y: 52 }] },
         { view: "back", caption: "脊柱中线基本直立", line: true, points: [{ x: 34, y: 26 }, { x: 66, y: 27 }] },
       ],
+      region_checks: [
+        { view: "side", region: "head_neck", status: "mild", text: "耳屏在肩峰前方" },
+        { view: "front", region: "pelvis", status: "hidden", text: "裤腰遮挡髂前上棘" },
+      ],
+      landmarks: [
+        { view: "side", name: "ear", x: 48, y: 18, confidence: "high" },
+        { view: "side", name: "shoulder", x: 52, y: 27, confidence: "high" },
+      ],
+      muscle_patterns: [
+        { title: "头前引倾向", likely_tight: "胸小肌、上斜方肌", likely_weak: "深层颈屈肌", basis: "侧面耳屏在肩峰前方", confirm_test: "颈屈肌耐力测试" },
+      ],
+      screening_tests: [
+        { name: "靠墙站立", purpose: "确认头颈位置", observe: "后脑能否轻松贴墙", record: "掌 / 拳" },
+        { name: "单腿站立 30 秒", purpose: "比较左右支撑", observe: "骨盆是否下沉", record: "左 / 右秒数" },
+        { name: "徒手深蹲", purpose: "观察下肢力线", observe: "膝盖方向", record: "正常 / 代偿点" },
+      ],
+      goal_advice: [{ goal: "体态调整", title: "日常姿势", text: "办公每 45 分钟起身做 3 次收下颌和扩胸。" }],
     },
     plan: {
       goals: ["体态调整"],
@@ -481,13 +498,24 @@ test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 
     assert.match(capturedInstructions, /summary.*两句.*首句.*次句/);
     assert.match(capturedInstructions, /outlook.*16字内.*无依据留空/);
     assert.match(capturedInstructions, /details\.grade.*站姿证据不足填 null/);
-    assert.match(capturedInstructions, /chain 写.*共现.*因果/);
+    assert.match(capturedInstructions, /chain 写.*常见关联.*待现场确认/);
+    assert.match(capturedInstructions, /region_checks.*15项.*hidden/);
+    assert.match(capturedInstructions, /landmarks.*百分比.*系统按这些点计算/);
+    assert.match(capturedInstructions, /muscle_patterns.*现场确认方法/);
+    assert.match(capturedInstructions, /screening_tests.*3–6项/);
+    assert.match(capturedInstructions, /goal_advice.*量化/);
     assert.match(capturedInstructions, /causes 核对.*background\.discomfort.*feedback.*触发或缓解条件/);
     assert.match(capturedInstructions, /training_directions.*title.*4–8字.*target.*12字.*guidance.*停止条件/);
     assert.equal(generated.analysis_result.observations.length, 5);
     assert.equal(generated.analysis_result.highlights.length, 4);
     assert.equal(generated.analysis_result.posture_metrics?.length, 4);
     assert.equal(generated.analysis_result.photo_marks?.length, 3);
+    assert.equal(generated.analysis_result.region_checks?.length, 2);
+    assert.equal(generated.analysis_result.muscle_patterns?.[0].confirm_test, "颈屈肌耐力测试");
+    assert.equal(generated.analysis_result.screening_tests?.length, 3);
+    assert.equal(generated.analysis_result.goal_advice?.[0].goal, "体态调整");
+    // 没有照片宽高比时不计算照片角度，保留模型的 4 项读数。
+    assert.equal(generated.analysis_result.landmarks?.length, 2);
     assert.equal(generated.plan.training_directions.length, 3);
   } finally {
     await new Promise<void>((resolve, reject) => {

@@ -265,6 +265,25 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
             photo_marks: [
               { view: "front", caption: "肩线轻度倾斜", points: [{ x: 35, y: 28 }, { x: 65, y: 30 }], line: true },
             ],
+            region_checks: [
+              { view: "front", region: "shoulder", status: "mild", text: "合成肩线略有倾斜" },
+              { view: "side", region: "head_neck", status: "mild", text: "合成耳屏略在肩峰前方" },
+              { view: "back", region: "pelvis", status: "hidden", text: "合成衣物遮挡腰髋" },
+            ],
+            landmarks: [
+              { view: "side", name: "ear", x: 52, y: 16, confidence: "high" },
+              { view: "side", name: "shoulder", x: 50, y: 26, confidence: "high" },
+              { view: "front", name: "image_left_hip", x: 40, y: 50, confidence: "low" },
+            ],
+            muscle_patterns: [
+              { title: "合成头前引倾向", likely_tight: "胸小肌、上斜方肌", likely_weak: "深层颈屈肌", basis: "合成侧面所见", confirm_test: "合成颈屈肌耐力测试" },
+            ],
+            screening_tests: [
+              { name: "合成靠墙站立", purpose: "确认头颈位置", observe: "后脑能否轻松贴墙", record: "掌 / 拳" },
+              { name: "合成单腿站立", purpose: "比较左右支撑", observe: "骨盆是否下沉", record: "左 / 右秒数" },
+              { name: "合成徒手深蹲", purpose: "观察下肢力线", observe: "膝盖方向", record: "正常 / 代偿点" },
+            ],
+            goal_advice: [{ goal: "体态调整", title: "合成日常姿势", text: "合成专项建议：办公每 45 分钟起身活动。" }],
           },
           plan: {
             goals: ["体态调整"],
@@ -582,10 +601,11 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       status: "pending-plan", pending_assessment: null,
     });
     const initialRequest = seen.evaluations.at(-1)!;
-    expect(initialRequest).toMatchObject({ images: 3, format: "yoga_evaluation_v14", strict: true });
+    expect(initialRequest).toMatchObject({ images: 3, format: "yoga_evaluation_v17", strict: true });
     expect(seen.evaluations.at(-1)?.text).toContain("合成专业备注");
     const initialContext = JSON.parse(initialRequest.text.split("\n", 1)[0]);
     expect(initialContext.body_metrics).toMatchObject({ waist_cm: 76, adult_bmi: { value: 22 } });
+    expect(initialContext.body_metrics.healthy_weight_kg).toEqual(expect.objectContaining({ min: expect.any(Number), max: expect.any(Number) }));
     expect(seen.evaluations.at(-1)?.text).toContain(body.diet_notes);
     expect(seen.evaluations.at(-1)?.text).toContain(body.sleep_notes);
     expect(initialContext.photo_evidence.previous).toBeNull();
@@ -1101,6 +1121,20 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect(page.getByRole("heading", { name: "可能影响因素", exact: true })).toBeVisible();
         await expect(page.getByRole("heading", { name: "不改善的风险", exact: true })).toBeVisible();
         await expect(page.getByText(assessmentDetails.chain[0].text, { exact: true })).toBeVisible();
+        const regions = page.locator("#report-regions");
+        await expect(regions.getByRole("heading", { name: "三视角逐区体态检查" })).toBeVisible();
+        await expect(regions.getByText("合成耳屏略在肩峰前方").first()).toBeVisible();
+        // 未检查和全部遮挡的部位不计分：躯干、骨盆、下肢均为「待测」，骨盆提示首课现场确认。
+        await expect(regions.getByText("待测", { exact: true })).toHaveCount(3);
+        await expect(regions.getByText("照片遮挡，首课现场确认", { exact: true })).toBeVisible();
+        const patterns = page.locator("#report-patterns");
+        await expect(patterns.getByText("合成头前引倾向", { exact: true })).toBeVisible();
+        await expect(patterns.getByText("常见关联 · 待现场测试", { exact: true })).toBeVisible();
+        await expect(patterns.getByText("合成徒手深蹲", { exact: true })).toBeVisible();
+        await expect(patterns.getByText("合成日常姿势", { exact: true })).toBeVisible();
+        // 照片角度由系统按标志点计算，低可信度的点不参与。
+        await expect(measurements.getByText("头部前移角", { exact: true })).toBeVisible();
+        await expect(measurements.getByText("骨盆侧倾角", { exact: true })).toHaveCount(0);
         await expect(findings.getByRole("heading", { name: "未公开的合成观察" })).toBeVisible();
         await expect(evidence.getByRole("img", { name: /背面照片/ })).toBeVisible();
         await expect(evidence.getByRole("button", { name: "放大正面照片", exact: true })).toBeVisible();
@@ -1354,7 +1388,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         data: { target_type: "plan", target_id: secondPlan.id, body: "已替换的方案不能再留言" },
       })).status()).toBe(404);
       expect(publishedShare.assessments.find(({ id }) => id === latestReviewId)?.posture_comparison)
-        .toEqual({ 骨盆后倾角: 14 });
+        // 系统按标志点算出的照片角度同样按同名读数与上次对比。
+        .toEqual({ 骨盆后倾角: 14, 头部前移角: expect.any(Number) });
       const publishedPlan = publishedShare.plans.find(({ id }) => id === reviewDraft.id);
       expect(publishedPlan?.content).not.toHaveProperty("schedule");
       expect(publishedPlan?.content.nutrition).toMatchObject({ daily_kcal: null, macros: [], weight_goal: null });

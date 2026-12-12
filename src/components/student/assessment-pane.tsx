@@ -16,6 +16,7 @@ import { dateText, metricFormatter } from "./report-format";
 import L from "./report-layout.module.css";
 import styles from "./report.module.css";
 import { CountUp } from "@/components/ui/motion";
+import { PatternsSection, RegionSection } from "./report-professional";
 
 type Observation = AssessmentResult["observations"][number];
 export type ReportPhoto = { photo: Photo; date: string; prefix?: string };
@@ -248,7 +249,7 @@ function HighlightsSection({ assessment, showPending }: { assessment: ReportAsse
 
 function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
   const { metrics, metrics_comparison: comparison, kind, posture_metrics: posture = [], posture_comparison: postureComparison } = assessment;
-  const { height_cm: heightCm = null, weight_kg: weightKg = null, waist_cm: waistCm = null, bmi = null } = metrics ?? {};
+  const { height_cm: heightCm = null, weight_kg: weightKg = null, waist_cm: waistCm = null, bmi = null, bmr_kcal: bmrKcal = null, waist_height_ratio: waistRatio = null } = metrics ?? {};
   const previousLabel = comparison ? (comparison.previous_kind === "initial" ? "初评" : "上次") : "";
   const items: MetricCardEntry[] = [];
   const f = metricFormatter.format;
@@ -316,7 +317,10 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
       key: `posture-${index}`,
       label: metric.label,
       valueText: `${f(metric.value)}${unit}`,
-      referenceText: range ? rangeText(metric.value, range, unit) : undefined,
+      // 系统按照片标志点估算的角度标明来源，参考范围不称「正常」。
+      referenceText: metric.note.startsWith("照片估测")
+        ? `${range ? rangeText(metric.value, range, unit).replace("正常", "参考") : ""} · 照片估测`.replace(/^ · /, "")
+        : range ? rangeText(metric.value, range, unit) : undefined,
       zoneStart: range && scale ? percentOf(range.min, scale) : undefined,
       zoneEnd: range && scale ? percentOf(range.max, scale) : undefined,
       fill: scale ? percentOf(metric.value, scale) : undefined,
@@ -331,14 +335,30 @@ function MetricsSection({ assessment }: { assessment: ReportAssessment }) {
 
   if (waistCm !== null) {
     const delta = comparison?.waist_cm != null ? deltaSummary(comparison.waist_cm, waistCm, "cm") : undefined;
+    const tone = waistRatio === null ? "primary" : waistRatio < 0.5 ? "success" : "attention";
     items.push({
       key: "waist",
       label: "腰围",
       valueText: `${f(waistCm)} cm`,
+      referenceText: waistRatio !== null ? `腰高比 ${waistRatio.toFixed(2)}` : undefined,
+      tone,
+      leftFoot: comparison?.waist_cm != null
+        ? `${previousLabel} ${f(comparison.waist_cm)}cm → 本次 ${f(waistCm)}cm`
+        : waistRatio !== null ? "腰高比参考 < 0.50" : "核心围度基线记录",
+      rightFoot: delta ? delta.text : waistRatio === null ? "阶段对比基准" : waistRatio < 0.5 ? "处于参考范围" : "高于参考范围",
+      rightTone: delta ? delta.tone : tone === "success" ? "success" : tone === "attention" ? "attention" : "primary",
+    });
+  }
+
+  if (bmrKcal !== null) {
+    items.push({
+      key: "bmr",
+      label: "基础代谢估算",
+      valueText: `${bmrKcal} kcal`,
       tone: "primary",
-      leftFoot: comparison?.waist_cm != null ? `${previousLabel} ${f(comparison.waist_cm)}cm → 本次 ${f(waistCm)}cm` : "核心围度基线记录",
-      rightFoot: delta ? delta.text : "阶段对比基准",
-      rightTone: delta ? delta.tone : "primary",
+      leftFoot: "Mifflin-St Jeor 公式 · 静息每日消耗",
+      rightFoot: "饮食热量参考的起点",
+      rightTone: "primary",
     });
   }
 
@@ -693,8 +713,10 @@ export function AssessmentSections({ assessment, directions, showPending, onZoom
       <HighlightsSection key={`${assessment.id}:highlights`} assessment={assessment} showPending={showPending} />
       <MetricsSection key={`${assessment.id}:metrics`} assessment={assessment} />
       <IssuesSection key={`${assessment.id}:issues`} assessment={assessment} showPending={showPending} onZoom={onZoom} />
+      <RegionSection key={`${assessment.id}:regions`} assessment={assessment} />
       <PhotosSection key={`${assessment.id}:photos`} assessment={assessment} onZoom={onZoom} />
       <AnalysisSection key={`${assessment.id}:analysis`} assessment={assessment} directions={directions} showPending={showPending} />
+      <PatternsSection key={`${assessment.id}:patterns`} assessment={assessment} />
     </>
   );
 }

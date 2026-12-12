@@ -46,6 +46,10 @@ function projectAssessment(
     } : undefined,
     posture_metrics: result?.posture_metrics,
     photo_marks: result?.photo_marks,
+    region_checks: result?.region_checks,
+    muscle_patterns: result?.muscle_patterns,
+    screening_tests: result?.screening_tests,
+    goal_advice: result?.goal_advice,
     ...(preview && result?.review_notes?.length ? { review_notes: result.review_notes } : {}),
   };
 }

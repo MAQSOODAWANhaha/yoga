@@ -119,6 +119,10 @@ export type EvaluationSnapshot = {
   previous_observations?: AssessmentResult["observations"];
   /** v9：上次已完成评估的体态量化指标，复测沿用相同指标名对比 */
   previous_metrics?: PostureMetric[];
+  /** v17：上次已完成评估的逐区检查、肌肉平衡推测与首课测试，复测对照 */
+  previous_region_checks?: AssessmentResult["region_checks"];
+  previous_muscle_patterns?: AssessmentResult["muscle_patterns"];
+  previous_screening_tests?: AssessmentResult["screening_tests"];
 };
 
 export const assessmentTasks = pgTable("assessment_task", {

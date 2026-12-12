@@ -43,6 +43,11 @@ export type ReportAssessment = {
   /** v9：随分析详情发布的体态量化指标与照片标注 */
   posture_metrics?: PostureMetric[];
   photo_marks?: PhotoMark[];
+  /** v17：逐区检查、肌肉平衡推测、首课测试与目标专项建议 */
+  region_checks?: AssessmentResult["region_checks"];
+  muscle_patterns?: AssessmentResult["muscle_patterns"];
+  screening_tests?: AssessmentResult["screening_tests"];
+  goal_advice?: AssessmentResult["goal_advice"];
   /** 仅工作台报告预览投影的待老师复核提醒，不对学生返回 */
   review_notes?: string[];
   comparison_id?: string;

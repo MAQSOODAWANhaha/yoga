@@ -202,6 +202,65 @@ export const photoMarkSchema = z.object({
 });
 export type PhotoMark = z.infer<typeof photoMarkSchema>;
 
+/** v17：逐区体态检查的部位与状态 */
+export const bodyRegions = ["head_neck", "shoulder", "trunk", "pelvis", "lower_limb"] as const;
+export const bodyRegionLabels = { head_neck: "头颈", shoulder: "肩带", trunk: "脊柱躯干", pelvis: "骨盆", lower_limb: "下肢足部" } as const;
+export const regionStatuses = ["aligned", "mild", "marked", "hidden"] as const;
+export const regionStatusLabels = { aligned: "排列良好", mild: "轻度偏离", marked: "明显偏离", hidden: "遮挡待现场看" } as const;
+export type BodyRegion = typeof bodyRegions[number];
+export type RegionStatus = typeof regionStatuses[number];
+
+export const regionCheckSchema = z.object({
+  view: z.enum(photoViews),
+  region: z.enum(bodyRegions),
+  status: z.enum(regionStatuses),
+  text: z.string().trim().min(1).max(160),
+});
+export type RegionCheck = z.infer<typeof regionCheckSchema>;
+
+/**
+ * v17：模型在照片上定位的解剖标志，坐标为相对原图左上角的百分比。
+ * 正背面的左右按画面左右记录，不代表本人左右。
+ */
+export const landmarkNames = [
+  "ear", "shoulder", "hip", "knee", "ankle",
+  "image_left_shoulder", "image_right_shoulder", "image_left_hip", "image_right_hip",
+  "neck_base", "gluteal_cleft",
+] as const;
+export const landmarkConfidences = ["high", "medium", "low"] as const;
+export const landmarkSchema = z.object({
+  view: z.enum(photoViews),
+  name: z.enum(landmarkNames),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  confidence: z.enum(landmarkConfidences),
+});
+export type Landmark = z.infer<typeof landmarkSchema>;
+
+/** v17：常见肌肉平衡模式的推测，须经现场测试确认 */
+export const musclePatternSchema = z.object({
+  title: z.string().trim().min(1).max(60),
+  likely_tight: z.string().trim().min(1).max(160),
+  likely_weak: z.string().trim().min(1).max(160),
+  basis: z.string().trim().min(1).max(240),
+  confirm_test: z.string().trim().min(1).max(240),
+});
+
+/** v17：首课现场功能测试，结果作为复测基线 */
+export const screeningTestSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  purpose: z.string().trim().min(1).max(160),
+  observe: z.string().trim().min(1).max(300),
+  record: z.string().trim().min(1).max(160),
+});
+
+/** v17：按会员目标给出的专项建议 */
+export const goalAdviceSchema = z.object({
+  goal: z.string().trim().min(1).max(100),
+  title: z.string().trim().min(1).max(40),
+  text: z.string().trim().min(1).max(400),
+});
+
 export const assessmentResultSchema = z.object({
   summary: z.string().trim().min(1).max(4000),
   observations: z.array(z.object({
@@ -221,8 +280,13 @@ export const assessmentResultSchema = z.object({
   review_notes: z.array(z.string().trim().max(600)).max(20),
   highlights: z.array(z.string().trim().min(1).max(600)).max(6),
   details: assessmentDetailsSchema.optional(),
-  posture_metrics: z.array(postureMetricSchema).max(6).optional(),
+  posture_metrics: z.array(postureMetricSchema).max(10).optional(),
   photo_marks: z.array(photoMarkSchema).max(3).optional(),
+  region_checks: z.array(regionCheckSchema).max(15).optional(),
+  landmarks: z.array(landmarkSchema).max(24).optional(),
+  muscle_patterns: z.array(musclePatternSchema).max(3).optional(),
+  screening_tests: z.array(screeningTestSchema).max(6).optional(),
+  goal_advice: z.array(goalAdviceSchema).max(4).optional(),
 });
 
 export type PlanContent = z.infer<typeof planSchema>;
