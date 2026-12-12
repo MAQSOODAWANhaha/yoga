@@ -583,26 +583,36 @@ function AnalysisSection({ assessment, directions, showPending }: {
   directions: ReportPlan["content"]["training_directions"];
   showPending: boolean;
 }) {
-  const { analysis } = assessment;
+  const { analysis, findings, summary } = assessment;
   const chain = analysis?.chain ?? [];
   const causes = analysis?.causes ?? [];
+  // Reuse only the visible evidence from this assessment. A photo or feedback
+  // can suggest something to check, but cannot establish a causal relationship.
+  const reliable = findings.filter((item) => item.comparable !== false && item.evidence.trim());
+  const observations = reliable.filter((item) => item.source === "photo" || item.source === "record");
+  const feedback = reliable.filter((item) => item.source === "reported");
+  const context = summary.daily_impact?.trim();
+  const showObservations = chain.length > 0 || observations.length > 0 || showPending;
+  const showFactors = causes.length > 0 || feedback.length > 0 || Boolean(context) || showPending;
   const priorities = analysis?.priorities?.length
     ? analysis.priorities.map(({ title, note }) => ({ title, note }))
-    : directions.map(({ title, target, guidance }) => ({ title, note: target || guidance }));
+    : directions.map(({ title, target }) => ({ title, note: target }));
 
-  const showChain = chain.length > 0 || causes.length > 0 || showPending;
   const showPriorities = priorities.length > 0 || showPending;
-  if (!showChain && !showPriorities) return null;
+  if (!showObservations && !showFactors && !showPriorities) return null;
 
   return (
     <section id="report-analysis" tabIndex={-1} aria-label="体态关联与可能影响因素" className={`${L.section} ${L.orderAnalysis}`}>
       <SectionHead
         title="体态关联与可能影响因素"
       />
-      {showChain && (
-        <div className={L.analysisGrid}>
-          <article className={L.card} data-reveal="">
-            <h3>体态关联</h3>
+      {(showObservations || showFactors) && (
+        <div className={L.analysisGrid} data-single={showObservations !== showFactors}>
+          {showObservations && <article className={L.card} data-reveal="">
+            <div className={L.cardTop}>
+              <h3>体态关联</h3>
+              {!chain.length && <span className={L.chip} data-tone="outline">关联待核对</span>}
+            </div>
             {chain.length > 0 ? (
               <ol className={L.stepList}>
                 {chain.map(({ text }, index) => (
@@ -612,21 +622,44 @@ function AnalysisSection({ assessment, directions, showPending }: {
                   </li>
                 ))}
               </ol>
-            ) : <p className={styles.pending}>当前资料不足以判断不同部位之间的关联。</p>}
-            <EvidenceDetails items={chain} />
-          </article>
+            ) : observations.length ? (
+              <ul className={L.checkList}>
+                {observations.map((item, index) => (
+                  <li key={index}>
+                    <strong>{observationTitle(item)}</strong>
+                    {item.text !== item.title && <p>{item.text}</p>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className={styles.pending}>本次缺少可核对的体态观察，需结合清晰的站姿照片或现场动作记录。</p>}
+            <EvidenceDetails items={chain.length ? chain : observations} />
+          </article>}
 
-          <article className={L.card} data-reveal="">
-            <h3>可能影响因素</h3>
+          {showFactors && <article className={L.card} data-reveal="">
+            <div className={L.cardTop}>
+              <h3>可能影响因素</h3>
+              {!causes.length && <span className={L.chip} data-tone="outline">情境待核对</span>}
+            </div>
             {causes.length > 0 ? (
               <ul className={L.bulletList}>
                 {causes.map(({ text }, index) => (
                   <li key={index}>{text}</li>
                 ))}
               </ul>
-            ) : <p className={styles.pending}>待结合生活习惯及训练反馈补充。</p>}
-            <EvidenceDetails items={causes} />
-          </article>
+            ) : context ? (
+              <p className={L.context}>{context}</p>
+            ) : feedback.length ? (
+              <ul className={L.checkList}>
+                {feedback.map((item, index) => (
+                  <li key={index}>
+                    <strong>{observationTitle(item)}</strong>
+                    {item.impact && item.impact !== item.title && <p>{item.impact}</p>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className={styles.pending}>可补充不适在什么活动中出现、持续多久，以及休息后是否缓解。</p>}
+            <EvidenceDetails items={causes.length ? causes : feedback} />
+          </article>}
         </div>
       )}
 

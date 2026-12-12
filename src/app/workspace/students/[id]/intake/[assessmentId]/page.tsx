@@ -68,12 +68,14 @@ function AssessmentRecordIntake({ id, assessmentId }: { id: string; assessmentId
   }
 
   const published = detail.plans.find((plan) => plan.status === "published");
-  const replacing = assessment.kind === "review" && published && detail.plans.some((plan) =>
-    plan.status === "draft" && plan.assessment_id === published.assessment_id);
-  const pendingPlanHref = replacing ? `${dossier}/preview?assessment=${published.assessment_id}#report-training` : undefined;
+  const replacing = assessment.kind === "review" && detail.plans.find((plan) =>
+    plan.status === "draft" && plan.stage === published?.stage);
+  const pendingPlanHref = replacing ? `${dossier}/preview?assessment=${replacing.assessment_id}#report-training` : undefined;
+  const restartFromId = assessment.kind === "initial" && published?.stage === 1 ? published.assessment_id : undefined;
 
   return (
-    <AssessmentEditor assessment={assessment} previous={previous} planStage={published?.stage} pendingPlanHref={pendingPlanHref}
+    <AssessmentEditor key={assessment.comparison_id ?? assessment.id} assessment={assessment} previous={previous}
+      planStage={published?.stage} pendingPlanHref={pendingPlanHref} restartFromId={restartFromId}
       student={detail.student} working={working}
       backToReport={fromReport} pollError={pollError} reload={reload} onQueued={(task) => setSubmittedTaskId(task.id)} />
   );

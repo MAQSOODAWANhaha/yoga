@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CheckCircle2, FilePenLine, Send, Sparkles, Target } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, FilePenLine, Send, Sparkles, Target } from "lucide-react";
 import { useId, useState } from "react";
 import { errorMessage } from "@/lib/request";
 import { AppDialog } from "@/components/ui/dialog";
@@ -306,10 +306,43 @@ function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycl
   );
 }
 
+function TrainingDirections({ content }: { content: ReportPlan["content"] }) {
+  const { focus, rationale, training_directions: directions } = content;
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  if (!directions.length) return null;
+  const intro = !expanded && rationale && rationale.length > 55
+    ? rationale.match(/^[^。！？\n]+[。！？]/u)?.[0] ?? rationale
+    : rationale;
+
+  return (
+    <div className={styles.strategy} data-expanded={expanded}>
+      <div className={styles.strategyIntro}>
+        <div className={styles.strategyHeader}>
+          <strong>训练方向建议{focus?.trim() ? `（${focus.trim()}）` : ""}</strong>
+          <button type="button" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpanded(!expanded)}>
+            练习说明与注意事项<ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </div>
+        {intro && <p>{intro}</p>}
+      </div>
+      <ol id={listId} aria-label="训练方向" className={styles.strategyCards} data-columns={directions.length > 4 ? 3 : directions.length}>
+        {directions.map(({ title, target, guidance }, index) => (
+          <li key={index}>
+            <h3>{index + 1}. {title}</h3>
+            {target && <p>{target}</p>}
+            {expanded && guidance !== target && <p>{guidance}</p>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function ReportCycle(props: PlanCycleControls) {
   const { plan, canPlan } = props;
   const { content, timeline } = plan;
-  const { cycle, focus, rationale, training_directions: directions } = content;
+  const { cycle } = content;
   const recommendation = content.cycle_recommendation;
   return (
     <>
@@ -328,23 +361,7 @@ export function ReportCycle(props: PlanCycleControls) {
           <p className={styles.muted}>每周建议 {recommendation.weekly_lessons} 节</p>
         ) : null}
       </header>
-      {directions.length > 0 && (
-        <div className={styles.strategy}>
-          <div>
-            <strong>训练方向建议{focus?.trim() ? `（${focus.trim()}）` : ""}</strong>
-            {rationale && <p>{rationale}</p>}
-          </div>
-          <ol aria-label="训练方向" className={styles.strategyCards}>
-            {directions.map(({ title, target, guidance }, index) => (
-              <li key={index}>
-                <h3>{index + 1}. {title}</h3>
-                {target && <p>{target}</p>}
-                {guidance !== target && <p>{guidance}</p>}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      <TrainingDirections key={`directions:${plan.id}:${plan.revision}`} content={content} />
       {canPlan ? <CyclePlanner {...props} /> : plan.needs_regeneration && (
         <p role="status" className={styles.muted}>详细训练方案待老师更新。</p>
       )}

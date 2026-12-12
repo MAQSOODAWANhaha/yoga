@@ -14,11 +14,12 @@ function recentPhoto(assessment: Assessment | undefined, view: PhotoView) {
   return assessment?.photos.filter((photo) => photo.view === view).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
 }
 
-export function AssessmentEditor({ assessment, previous, planStage, pendingPlanHref, student, working, backToReport, pollError, reload, onQueued }: {
+export function AssessmentEditor({ assessment, previous, planStage, pendingPlanHref, restartFromId, student, working, backToReport, pollError, reload, onQueued }: {
   assessment: Assessment;
   previous?: Assessment;
   planStage?: number;
   pendingPlanHref?: string;
+  restartFromId?: string;
   student: Pick<Student, "id" | "name">;
   working: boolean;
   backToReport: boolean;
@@ -104,6 +105,7 @@ export function AssessmentEditor({ assessment, previous, planStage, pendingPlanH
       if (validation) {
         await send(endpoint, "PATCH", {
           ...validation.data,
+          ...(review && assessment.comparison_id ? { comparison_id: assessment.comparison_id } : {}),
           ...(reviewConsentPhotoIds && validation.data.consent ? {
             confirm_review_consent: true,
             review_consent_photo_ids: reviewConsentPhotoIds,
@@ -187,6 +189,7 @@ export function AssessmentEditor({ assessment, previous, planStage, pendingPlanH
     <AssessmentIntake
       studentName={student.name}
       studentId={student.id}
+      restartFromId={restartFromId}
       backToReport={backToReport}
       assessment={assessment}
       data={data}

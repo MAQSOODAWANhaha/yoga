@@ -43,6 +43,7 @@ const editablePlanInput = planSchema.pick({
   goals: true, rationale: true, training_directions: true, expected_at: true, nutrition: true, recovery: true,
 });
 const assessmentUpdateInput = assessmentInputSchema.extend({
+  comparison_id: z.uuid().optional(),
   confirm_review_consent: z.boolean().optional(),
   review_consent_photo_ids: z.array(z.uuid()).length(photoViews.length).optional(),
 });
@@ -155,8 +156,10 @@ async function dispatch(request: Request, path: string[]) {
         return json({ archived: await updateStudentArchive(actor, studentId, archived) });
       }
       if (operation === "assessments" && method === "POST") {
-        const { kind } = await parseJson(request, z.object({ kind: z.enum(["initial", "review"]) }));
-        const assessment = await newAssessment(actor, studentId, kind);
+        const { kind, restart_from_id: restartFromId } = await parseJson(request, z.strictObject({
+          kind: z.enum(["initial", "review"]), restart_from_id: z.uuid().optional(),
+        }).refine(({ kind, restart_from_id }) => !restart_from_id || kind === "initial", { message: "仅初评可指定重评来源" }));
+        const assessment = await newAssessment(actor, studentId, kind, restartFromId);
         return json({ assessment: { id: assessment.id } }, 201);
       }
       if (operation === "share" && method === "POST") {
@@ -185,9 +188,9 @@ async function dispatch(request: Request, path: string[]) {
   if (resource === "assessments" && id) {
     const assessmentId = idFrom(id);
     if (!operation && method === "PATCH") {
-      const { confirm_review_consent: confirmReviewConsent, review_consent_photo_ids: photoIds, ...input } =
+      const { comparison_id: comparisonId, confirm_review_consent: confirmReviewConsent, review_consent_photo_ids: photoIds, ...input } =
         await parseJson(request, assessmentUpdateInput);
-      return json({ assessment: await updateAssessment(actor, assessmentId, input, confirmReviewConsent ? photoIds ?? [] : undefined) });
+      return json({ assessment: await updateAssessment(actor, assessmentId, input, confirmReviewConsent ? photoIds ?? [] : undefined, comparisonId) });
     }
     if (operation === "photos" && method === "POST") {
       if (actor.role !== "teacher") fail(403, "由创建学生档案的老师上传照片");

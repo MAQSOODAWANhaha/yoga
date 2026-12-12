@@ -1,0 +1,2 @@
+DROP INDEX "assessment_initial_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "assessment_initial_draft_unique" ON "assessment" USING btree ("student_id") WHERE "assessment"."kind" = 'initial' and "assessment"."published_at" is null;

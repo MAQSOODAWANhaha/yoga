@@ -126,7 +126,8 @@ export async function loadReportView(studentId: string, access: { type: "share" 
       .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
       .where(and(eq(plans.student_id, studentId), preview ? undefined : eq(plans.status, "published")))
       .orderBy(desc(plans.stage), plans.status),
-    db.select().from(assessments).where(eq(assessments.student_id, studentId)).orderBy(desc(assessments.created_at)),
+    db.select().from(assessments).where(eq(assessments.student_id, studentId))
+      .orderBy(desc(assessments.stage), desc(assessments.kind), desc(assessments.created_at)),
     db.select().from(comments).where(eq(comments.student_id, studentId)).orderBy(comments.created_at),
   ]);
   const visibleAssessments = assessmentRows.filter((record) => record.analysis_result && (preview || record.published_at));
@@ -160,7 +161,7 @@ export async function loadReportView(studentId: string, access: { type: "share" 
         if (candidate.record.kind !== "initial" && candidate.record.stage >= record.stage) continue;
         if (!candidate.record.published_at) continue;
         metricsComparison = compareMetrics(current, candidate.current);
-        if (metricsComparison) break;
+        if (metricsComparison || candidate.record.kind === "initial") break;
       }
     }
     return {

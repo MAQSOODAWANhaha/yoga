@@ -15,6 +15,13 @@
       "when": 1797048581899,
       "tag": "0001_single_active_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797052426855,
+      "tag": "0002_restart_initial",
+      "breakpoints": true
     }
   ]
 }

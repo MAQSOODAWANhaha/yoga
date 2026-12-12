@@ -86,7 +86,7 @@ export const assessments = pgTable("assessment", {
 }, (table) => [
   index("assessment_student_idx").on(table.student_id, table.created_at),
   index("assessment_created_idx").on(table.created_at),
-  uniqueIndex("assessment_initial_unique").on(table.student_id).where(sql`${table.kind} = 'initial'`),
+  uniqueIndex("assessment_initial_draft_unique").on(table.student_id).where(sql`${table.kind} = 'initial' and ${table.published_at} is null`),
   uniqueIndex("assessment_stage_review_unique").on(table.student_id, table.stage).where(sql`${table.kind} = 'review'`),
 ]);
 

@@ -1149,7 +1149,16 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect(training.getByRole("heading", { name: expectedTrainingHeading, exact: true })).toBeVisible();
         await expect(training.getByRole("heading", { name: "详细训练方案生成" })).toHaveCount(0);
         if (desktop) await expect(training.getByText("48 节 · 约 16 周 · 每周 3 节", { exact: true })).toBeVisible();
-        await expect(training.getByRole("list", { name: "训练方向", exact: true })).toContainText("阶段二审核内容");
+        const directionList = training.getByRole("list", { name: "训练方向", exact: true });
+        const guidanceToggle = training.getByRole("button", { name: "练习说明与注意事项" });
+        await expect(guidanceToggle).toHaveAttribute("aria-expanded", "false");
+        await expect(directionList).not.toContainText("阶段二审核内容");
+        await expect(directionList.getByText("熟悉转向前的稳定站姿。")).toBeVisible();
+        await guidanceToggle.click();
+        await expect(directionList).toContainText("阶段二审核内容");
+        await expect(directionList.getByText("先在有支撑时练习小幅重心转移，动作稳定且舒适时再扩大。")).toBeVisible();
+        await guidanceToggle.click();
+        await expect(directionList).not.toContainText("阶段二审核内容");
         await expect(page.getByRole("spinbutton", { name: "设定训练节数", exact: true })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "重新生成方案", exact: true })).toHaveCount(0);
         const diet = page.locator("#report-food");
@@ -1159,7 +1168,6 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         await expect(diet.getByText("结合记录中常吃豆制品的习惯，优先用熟悉的食材搭配正餐。")).toBeVisible();
         await expect(rest.getByText(recovery.basis)).toBeVisible();
         await expect(rest.getByText(sleepHours, { exact: true })).toBeVisible();
-        await expect(training.getByRole("list", { name: "训练方向", exact: true }).getByText("先在有支撑时练习小幅重心转移，动作稳定且舒适时再扩大。")).toBeVisible();
         await expect(diet.getByText("参考 1,850 kcal / 天", { exact: true })).toBeVisible();
         await expect(diet.getByText("全麦吐司、鸡蛋和水果。", { exact: false })).toBeVisible();
         await expect(rest.getByText(recovery.review, { exact: false })).toBeVisible();

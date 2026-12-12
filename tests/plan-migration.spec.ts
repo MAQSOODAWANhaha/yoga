@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
 
-test("0001 retains current plans, published assessments and feedback while dropping obsolete plans", async () => {
+test("plan and initial assessment migrations retain history and allow only one new baseline draft", async () => {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Provide the isolated E2E environment");
   const schema = `plan_migration_${randomUUID().replaceAll("-", "")}`;
@@ -95,6 +95,7 @@ test("0001 retains current plans, published assessments and feedback while dropp
     const pending = await assess(third, 1, previous, false);
     await task(pending.id, "running");
     await migrate("0001_single_active_plan");
+    await migrate("0002_restart_initial");
 
     const remaining = await client.query(
       `SELECT p.id, p.status, p.content->>'label' AS label, t.total_sessions, t.completed_sessions
@@ -139,6 +140,12 @@ test("0001 retains current plans, published assessments and feedback while dropp
       { assessment_id: next.id, status: "failed", input_snapshot: retained },
       { assessment_id: pending.id, status: "running", input_snapshot: { ...retained, source_plan: { goals: ["体态"] } } },
     ]));
+    const insertInitial = () => client.query(
+      `INSERT INTO assessment (student_id, kind, stage, input_data) VALUES ($1, 'initial', 1, '{}')
+       ON CONFLICT DO NOTHING RETURNING id`, [second],
+    );
+    expect((await insertInitial()).rowCount).toBe(1);
+    expect((await insertInitial()).rowCount).toBe(0);
   } finally {
     try {
       await client.query("ROLLBACK");

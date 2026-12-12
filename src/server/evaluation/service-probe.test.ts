@@ -83,15 +83,15 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
   const samplePayload = {
     mismatched_views: [] as string[],
     analysis_result: {
-      summary: "站姿显示画面右侧肩位略低，体重偏轻，可先建立对称支撑与核心稳定。",
+      summary: "站姿肩线略有高低，抬手到末段时会耸肩。先练舒适抬手，再和老师核对同一高度的动作。",
       observations: [
         {
-          title: "高低肩待核对",
+          title: "肩线略有高低",
           text: "正面站姿画面右侧肩峰略低于左侧。",
           source: "photo",
           view: "front",
-          evidence: "本次评估 · 正面",
-          impact: "久坐或单侧背包后，一侧肩颈可能更容易感到紧绷。",
+          evidence: "本次正面照可见画面右肩略低，背面照对应肩位也略低。",
+          impact: "你反馈连续伏案后肩颈发紧。",
           comparable: null as boolean | null,
           severity: "mild",
           measure: null,
@@ -103,7 +103,7 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
           source: "metric",
           view: null,
           evidence: "初评实测身高 175cm、体重 52kg，推算 BMI 17.0。",
-          impact: "肌肉支撑储备偏少，长时站立或练习后更容易感到疲劳。",
+          impact: null,
           comparable: null,
           severity: "moderate",
           measure: "BMI 17.0",
@@ -111,28 +111,28 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
         },
       ],
       highlights: [
-        "正面观头颈位于身体中线附近，未见明显前伸代偿。",
-        "无既往关节损伤或手术史，可在轻负荷下逐步建立动作控制。",
+        "正面观头颈位于身体中线附近。",
+        "你已经找到一种缓解紧绷感的方法，起身走动后会轻松些。",
       ],
       review_notes: ["建议先在同等光线与对称站姿下核对两侧肩峰高度。"],
       details: {
         grade: "B" as string | null,
-        status: "体态轻度不对称，体重与肌肉支撑偏低",
-        priority: "先建立对称站姿感知与基础核心稳定",
-        daily_impact: "久坐或练习后易疲劳，单侧肩颈容易发紧",
-        outlook: "系统训练可明显改善",
-        chain: [{ text: "核心支撑偏弱时，站姿容易借力代偿，放大双肩高度差异。", evidence: "本次评估正面与侧面站姿及 BMI 17.0。" }],
-        causes: [{ text: "体重偏轻伴肌肉力量储备不足，加上日常单侧习惯易形成肌力不均衡。", evidence: "实测体重 52kg 及正面肩线观察。" }],
-        risks: [{ text: "若未调整单侧发力与核心稳定，久坐或疲劳时肩颈紧张可能反复出现。", evidence: "正面肩线观察与核心支撑基础评估。" }],
-        risk_advice: "建议在适应期内先建立对称站姿与核心稳定。",
+        status: "肩线略有高低，体重偏轻",
+        priority: "先确认抬手的舒适范围",
+        daily_impact: "连续伏案后肩颈发紧",
+        outlook: "抬手舒适后可逐渐增加幅度",
+        chain: [{ text: "抬手到末段时肩膀也会抬高，可一起练抬手与肩带控制。", evidence: "老师现场观察到上举末段耸肩。" }],
+        causes: [{ text: "连续伏案的时间可能影响肩颈舒适度，留意走动前后的感受。", evidence: "本人反馈伏案后肩颈紧，走动后减轻。" }],
+        risks: [{ text: "肩颈已经发紧时，应避免勉强保持高位抬手。", evidence: "本人反馈肩颈紧，老师观察到上举末段耸肩。" }],
+        risk_advice: "先在舒适范围内抬手。",
         priorities: [
-          { title: "对称站姿", note: "先找双脚均衡" },
-          { title: "核心唤醒", note: "建立躯干支撑" },
-          { title: "增肌增重", note: "BMI 回到参考" },
+          { title: "舒适抬手", note: "找到轻松抬手的高度" },
+          { title: "肩带控制", note: "减少抬手末段耸肩" },
+          { title: "日常应用", note: "带回取放物品的动作" },
         ],
       },
       posture_metrics: [
-        { label: "双肩高低差", value: 1.2, unit: "cm", normal_min: 0, normal_max: 0.8, view: "front", note: "照片估算，右肩略高", target: "目标双侧对称" },
+        { label: "双肩高低差", value: 1.2, unit: "cm", normal_min: null, normal_max: null, view: "front", note: "老师现场实测双肩峰高度差", target: "同姿势复测" },
       ],
       photo_marks: [
         { view: "front", caption: "肩差 1.2cm", line: true, points: [{ x: 30, y: 27 }, { x: 70, y: 29 }] },
@@ -140,12 +140,12 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
     },
     plan: {
       goals: ["体态调整"],
-      rationale: "先唤醒双脚接地与躯干对称控制，再逐步增加稳定性练习，期末按同等站姿复拍核对。",
+      rationale: "先在瑜伽山式中找舒适的抬手高度，再用垫上普拉提练肩带控制。",
       training_directions: [
-        { title: "骨盆中立与核心唤醒", target: "建立轻松稳定的躯干支撑感。", guidance: "练习猫牛与死虫基础呼吸，注意动作幅度轻缓可控。" },
-        { title: "双肩对称与胸廓舒展", target: "减轻单侧肩颈紧张与代偿。", guidance: "结合靠墙站立感受双肩平齐下沉，双侧交替伸展。" },
+        { title: "舒适抬手", target: "找到能轻松呼吸的抬手高度", guidance: "山式中缓慢抬手，肩颈发紧时停下，和老师核对抬手高度。" },
+        { title: "肩带控制", target: "抬手时减少耸肩", guidance: "仰卧屈膝做垫上普拉提手臂画弧，出现不适即停，再观察站姿抬手时的肩位。" },
       ],
-      focus: "对称站姿 · 核心唤醒 · BMI 回到参考",
+      focus: "舒适抬手 · 肩带控制",
       retests: [
         { lesson: 12, views: "正 / 侧", focus: "对比双肩水平线与站姿重心。" },
         { lesson: 24, views: "三视角", focus: "同机位核对肩线与躯干对称。" },
@@ -230,6 +230,8 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
         weight_kg: 52,
         consent: true,
         goals: ["体态调整"],
+        discomfort: "连续伏案后肩颈紧，走动后减轻。",
+        feedback: "老师观察到上举末段耸肩，现场实测双肩峰高度差1.2cm。",
         professional_advice: "",
       },
       photo_groups: [],
@@ -237,10 +239,11 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
     };
     const generated = await generateEvaluation(config, snapshot);
     assert.equal(generated.analysis_result.highlights.length, 2);
-    assert.equal(generated.analysis_result.details?.outlook, "系统训练可明显改善");
+    assert.equal(generated.analysis_result.details?.outlook, "抬手舒适后可逐渐增加幅度");
     assert.equal(generated.analysis_result.details?.grade, "B");
     assert.deepEqual(generated.analysis_result.observations.map((item) => item.severity), ["mild", "moderate"]);
-    assert.equal(generated.analysis_result.details?.causes.length, 1);
+    assert.deepEqual(generated.analysis_result.details?.chain, samplePayload.analysis_result.details.chain);
+    assert.deepEqual(generated.analysis_result.details?.causes, samplePayload.analysis_result.details.causes);
     assert.equal(generated.analysis_result.details?.risks.length, 1);
     assert.deepEqual(generated.plan.cycle_recommendation, { recommended_min: 36, recommended_max: 48, weekly_lessons: 3 });
     assert.equal(generated.plan.cycle, undefined);
@@ -252,7 +255,8 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
     assert.equal(generated.plan.nutrition?.macros?.reduce((sum, { percent }) => sum + percent, 0), 100);
     assert.equal(generated.plan.recovery?.positions?.length, 2);
     assert.equal(generated.plan.retests, undefined);
-    assert.equal(generated.plan.focus, "对称站姿 · 核心唤醒 · BMI 回到参考");
+    assert.equal(generated.plan.focus, "舒适抬手 · 肩带控制");
+    assert.deepEqual(generated.plan.training_directions, samplePayload.plan.training_directions);
     const youth = await generateEvaluation(config, {
       ...snapshot,
       input: { ...snapshot.input, age: 17 },
@@ -265,11 +269,22 @@ test("generateEvaluation preserves assessment details and leaves detailed planni
     await assert.rejects(generateEvaluation(config, snapshot), /背面.*侧面.*视角/);
     samplePayload.mismatched_views = [];
     samplePayload.analysis_result.details.grade = null;
+    samplePayload.analysis_result.details.chain = [];
     samplePayload.analysis_result.observations[0].comparable = false;
     const tentative = await generateEvaluation(config, snapshot);
     assert.equal(tentative.analysis_result.details?.grade, undefined);
+    assert.deepEqual(tentative.analysis_result.details?.chain, []);
     assert.equal(tentative.analysis_result.details?.causes.length, 1);
+    assert.equal(tentative.analysis_result.details?.outlook, samplePayload.analysis_result.details.outlook);
     assert.equal(tentative.analysis_result.observations[0].severity, null);
+
+    samplePayload.analysis_result.details.causes = [];
+    samplePayload.analysis_result.details.outlook = "";
+    const limited = await generateEvaluation(config, snapshot);
+    assert.equal(limited.analysis_result.details?.grade, undefined);
+    assert.equal(limited.analysis_result.details?.outlook, "");
+    assert.deepEqual(limited.analysis_result.details?.chain, []);
+    assert.deepEqual(limited.analysis_result.details?.causes, []);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
@@ -463,6 +478,12 @@ test("generateEvaluation supports rich 5-observation v10 posture analysis and 4 
     assert.match(capturedInstructions, /瑜伽体式与普拉提/);
     assert.match(capturedInstructions, /垫上或器械/);
     assert.match(capturedInstructions, /复测时.*延续或调整/);
+    assert.match(capturedInstructions, /summary.*两句.*首句.*次句/);
+    assert.match(capturedInstructions, /outlook.*16字内.*无依据留空/);
+    assert.match(capturedInstructions, /details\.grade.*站姿证据不足填 null/);
+    assert.match(capturedInstructions, /chain 写.*共现.*因果/);
+    assert.match(capturedInstructions, /causes 核对.*background\.discomfort.*feedback.*触发或缓解条件/);
+    assert.match(capturedInstructions, /training_directions.*title.*4–8字.*target.*12字.*guidance.*停止条件/);
     assert.equal(generated.analysis_result.observations.length, 5);
     assert.equal(generated.analysis_result.highlights.length, 4);
     assert.equal(generated.analysis_result.posture_metrics?.length, 4);

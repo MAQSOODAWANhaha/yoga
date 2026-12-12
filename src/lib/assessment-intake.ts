@@ -7,6 +7,12 @@ export const intakeMeasurementLabels = { age: "年龄", height_cm: "身高", wei
 type IntakeInput = Pick<AssessmentInput, typeof requiredMeasurements[number] | "goals" | "consent">;
 type IntakePhoto = Pick<Photo, "view" | "side">;
 
+// A new review inherits discomfort and history. Only count this visit's changes.
+export function hasReviewInput(input: Partial<AssessmentInput>, previousDiscomfort?: string) {
+  return Boolean(input.feedback?.trim() || input.expected_at || input.review_weight_kg != null
+    || input.review_waist_cm != null || (input.discomfort ?? "") !== (previousDiscomfort ?? ""));
+}
+
 export function assessmentIntakeProgress(
   kind: Assessment["kind"],
   input: IntakeInput,

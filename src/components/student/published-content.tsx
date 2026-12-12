@@ -1,7 +1,7 @@
 "use client";
 
-import { AlertTriangle, CalendarDays, MessageCircle } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, CalendarDays, ChevronDown, MessageCircle } from "lucide-react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { LotusMark } from "@/components/ui/lotus-mark";
 import { PlanDiagram } from "@/components/plan-diagram";
@@ -61,61 +61,70 @@ function Section({ id, title, note, badge, hideHeaderOnMobile = false, className
   );
 }
 
-function splitSummary(text: string | null | undefined) {
-  const trimmed = text?.trim() ?? "";
-  if (!trimmed) return { lead: "", detail: "" };
-  const match = /^(.+?[。！？])\s*(.+)$/.exec(trimmed);
-  if (!match) return { lead: trimmed, detail: "" };
-  return { lead: match[1].trim(), detail: match[2].trim() };
+function overviewCopy({ summary, analysis }: ReportAssessment, findings: ReportAssessment["findings"]) {
+  const text = summary.text?.trim() ?? "";
+  const [lead = "", ...rest] = text.split(/(?<=[。！？])\s*|\n+/u);
+  const detail = rest.join("");
+  // Older summaries often open with a long account of the photo session.
+  // Keep complete finding titles and sentences rather than cutting off a qualification.
+  const topics = findings.map(observationTitle).filter((title) => title.length <= 15).slice(0, 2);
+  const shortLead = lead.length <= 32 && lead;
+  const headline = shortLead || topics.join("、") || analysis?.priorities?.[0]?.title
+    || (summary.status && summary.status.length <= 32 && summary.status) || "本次评估重点";
+  const subcopy = [detail, summary.priority, analysis?.priorities?.[0]?.note, summary.daily_impact]
+    .find((line) => line && line !== headline && line.length <= 48);
+  const fullText = headline === lead && (!detail || subcopy === detail) ? "" : text;
+  return { headline, subcopy, fullText };
 }
 
 function ReportOverview({ assessment, plan }: { assessment: ReportAssessment; plan?: ReportPlan }) {
   const { summary, findings } = assessment;
-  const { lead, detail } = splitSummary(summary.text);
-  const headline = lead || summary.status || summary.priority;
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
   const topThree = findings.filter((item) => item.comparable !== false).slice(0, 3);
-  if (!headline && !topThree.length && !summary.grade) return null;
+  if (!summary.text && !summary.status && !summary.priority && !topThree.length && !summary.grade) return null;
+  const { headline, subcopy, fullText } = overviewCopy(assessment, topThree);
 
   const expectedAt = plan?.needs_regeneration ? undefined : plan?.content.expected_at;
   const timeline = plan?.timeline;
   const recommendation = plan?.content.cycle_recommendation ?? plan?.content.cycle;
   const focus = plan?.content.focus?.trim() || plan?.content.goals.join(" · ");
-  const subcopy = detail || summary.priority || summary.daily_impact || summary.status;
-  const shortOutlook = summary.outlook && summary.outlook.length <= 16 ? summary.outlook : undefined;
+  const outlook = summary.outlook?.trim();
+  const longOutlook = outlook && outlook.length > 16;
+  const detailRows = [
+    { label: "评估摘要", text: fullText },
+    { label: "站姿观察", text: summary.status },
+    { label: "优先方向", text: summary.priority },
+    { label: "改善展望", text: longOutlook ? outlook : undefined },
+  ].filter(({ text }) => text && text !== headline && text !== subcopy);
 
   return (
     <section id="report-overview" tabIndex={-1} aria-label="核心结论总览" className={`${L.card} ${L.overview}`}>
       <div className={L.overviewMain}>
-        {(summary.grade || shortOutlook) && (
-          <div className={L.overviewPills}>
-            {summary.grade && (
-              <span className={L.gradeTag} data-grade={summary.grade}>
-                <span className={L.gradeDot} aria-hidden="true" />
-                <span>整体体态等级：{summary.grade} 级 · {postureGradeLabels[summary.grade]}</span>
-              </span>
+        <div className={L.overviewPills}>
+          <span className={L.gradeTag} data-grade={summary.grade}>
+            <span className={L.gradeDot} aria-hidden="true" />
+            {summary.grade ? (
+              <span>整体体态等级：<span>{summary.grade} 级</span> · {postureGradeLabels[summary.grade]}</span>
+            ) : (
+              <span>{assessmentName(assessment)}</span>
             )}
-            {shortOutlook && <span className={L.outlookPill}>{shortOutlook}</span>}
-          </div>
+          </span>
+          {outlook && !longOutlook && <span className={L.outlookPill}>{outlook}</span>}
+          {detailRows.length > 0 && (
+            <button type="button" className={longOutlook ? L.outlookPill : L.overviewToggle}
+              aria-controls={detailsId} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {longOutlook ? "改善展望与解读" : "评估解读"}<ChevronDown size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <h2 className={L.overviewHeadline}>{headline}</h2>
+        {subcopy && <p className={L.overviewSub}>{subcopy}</p>}
+        {detailRows.length > 0 && (
+          <dl id={detailsId} className={L.overviewDetails} hidden={!expanded}>
+            {detailRows.map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
+          </dl>
         )}
-        {shortOutlook && (
-          <div className={L.mobileOutlookRow}>
-            <span className={L.outlookPill}>{shortOutlook}</span>
-          </div>
-        )}
-        {summary.grade && (
-          <div className={L.mobileGradeRow}>
-            <div className={L.mobileGradeBox}>
-              <span>整体体态评级</span>
-              <div>
-                <strong>{summary.grade} 级</strong>
-                <span className={L.chip} data-tone="primary">{postureGradeLabels[summary.grade]}</span>
-              </div>
-            </div>
-          </div>
-        )}
-        {headline && <p className={L.overviewHeadline}>{headline}</p>}
-        {subcopy && subcopy !== headline && <p className={L.overviewSub}>{subcopy}</p>}
-        {summary.outlook && !shortOutlook && <p className={L.overviewSub}>{summary.outlook}</p>}
       </div>
 
       {topThree.length > 0 && (
@@ -195,7 +204,7 @@ export function PublishedContent({
 }) {
   const [assessmentId, setAssessmentId] = useState(initialAssessmentId);
   const [zoom, setZoom] = useState<ReportPhoto>();
-  const assessments = [...view.assessments].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const assessments = view.assessments;
   const draft = view.plans.find((candidate) => candidate.status === "draft");
   const published = view.plans.find((candidate) => candidate.status === "published");
   const selectedId = assessmentId ?? draft?.assessment_id ?? published?.assessment_id;
@@ -345,7 +354,7 @@ export function PublishedContent({
               <Section
                 id="report-training"
                 title="训练建议与周期规划"
-                badge={plan.timeline && !canManagePlan ? (
+                badge={plan.timeline ? (
                   <span className={L.chip} data-tone="primary">
                     {plan.timeline.total_sessions} 节 · 约 {plan.timeline.estimated_weeks} 周 · 每周 {plan.timeline.weekly_lessons} 节
                   </span>

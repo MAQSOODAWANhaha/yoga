@@ -181,8 +181,9 @@ export function ReviewIntake({
     if (error) feedbackRef.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
 
-  const backHref = backToReport ? `/workspace/students/${studentId}/preview?assessment=${assessment.id}` : "/workspace";
-  const backLabel = backToReport ? "返回评估报告" : "返回档案列表";
+  const returnId = backToReport ? assessment.id : previous?.id;
+  const backHref = returnId ? `/workspace/students/${studentId}/preview?assessment=${returnId}` : "/workspace";
+  const backLabel = !backToReport && previous?.kind === "initial" ? "返回初评报告" : returnId ? "返回评估报告" : "返回档案列表";
   const previousDateText = previous ? isoDate(previous.created_at) : "";
   const photosReady = progress.missing_views.length === 0;
   const feedbackFilled = Boolean(data.feedback.trim() || data.discomfort.trim() || data.review_weight_kg != null || data.review_waist_cm != null);
@@ -235,6 +236,7 @@ export function ReviewIntake({
         <div className={styles.desktopIntro}>
           <div>
             <div className="flex flex-wrap items-center gap-2">
+              <Link href={backHref} className={styles.pill} data-tone="primary"><ArrowLeft size={14} aria-hidden="true" />{backLabel}</Link>
               <h1>阶段复测录入 · {studentName}</h1>
               {planStage && <span className={styles.pill} data-tone="primary">基于第 {planStage} 阶段方案</span>}
             </div>
