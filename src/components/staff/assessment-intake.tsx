@@ -288,7 +288,7 @@ function IntakeSteps({ progress, consent }: {
 }
 
 export function AssessmentIntake({
-  studentName, editableName = false, onNameChange, phone, onPhoneChange, studentId,
+  studentName, editableName = false, onNameChange, phone, onPhoneChange, studentId, restartFromId,
   backToReport, assessment, data, photos, localPreviews, progress, side, setSide,
   update, save, upload, onRemoveLocalPhoto, reset, disabled, working, busy, error, notice,
 }: {
@@ -298,6 +298,7 @@ export function AssessmentIntake({
   phone?: string;
   onPhoneChange?: (phone: string) => void;
   studentId?: string;
+  restartFromId?: string;
   backToReport: boolean;
   assessment: Pick<Assessment, "id" | "analysis_result" | "task">;
   data: AssessmentInput;
@@ -323,9 +324,10 @@ export function AssessmentIntake({
   }, [error]);
   const done = progress.missing_views.length === 0;
   const photoHeading = "三视角体态照片上传";
-  const backHref = backToReport && studentId ? `/workspace/students/${studentId}/preview?assessment=${assessment.id}` : "/workspace";
-  const backLabel = backToReport ? "返回评估报告" : "返回档案列表";
-  const title = backToReport ? "编辑会员体态评估" : "新建会员体态评估";
+  const returnId = backToReport && assessment.analysis_result ? assessment.id : restartFromId;
+  const backHref = returnId && studentId ? `/workspace/students/${studentId}/preview?assessment=${returnId}` : "/workspace";
+  const backLabel = returnId ? "返回评估报告" : "返回档案列表";
+  const title = restartFromId ? "重新初评" : backToReport ? "编辑会员体态评估" : "新建会员体态评估";
   const generateLabel = working
     ? assessment.task?.status === "queued" ? "等待分析" : "正在分析…"
     : busy === "generate" ? "正在提交…" : assessment.analysis_result || assessment.task?.status === "failed"
@@ -453,7 +455,7 @@ export function AssessmentIntake({
     </form>
   );
 
-  const mobileLabel = backToReport ? "编辑体态评估" : "新建会员评估";
+  const mobileLabel = restartFromId ? "重新初评" : backToReport ? "编辑体态评估" : "新建会员评估";
 
   return (
     <div className={styles.intake}>
@@ -467,7 +469,8 @@ export function AssessmentIntake({
         <div className={styles.intro}>
           <div>
             <h1>{title}</h1>
-            <p>录入会员资料并上传正面、背面、侧面站姿照片。评估后，老师可在报告中确认课次，生成结合瑜伽体式和普拉提的四阶段训练方案。</p>
+            <p>{restartFromId ? "核对原资料和三视图，可按需换照。请重新确认分析授权，发布前会员仍查看原报告。"
+              : "录入会员资料并上传正面、背面、侧面站姿照片。评估后，老师可在报告中确认课次，生成结合瑜伽体式和普拉提的四阶段训练方案。"}</p>
           </div>
           <div className={styles.etaBadge}><Clock size={16} aria-hidden="true" /><span>预计分析耗时：约 15 秒</span></div>
         </div>

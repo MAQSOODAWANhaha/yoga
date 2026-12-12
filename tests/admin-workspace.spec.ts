@@ -89,36 +89,49 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       consent: true,
     };
     const assessmentResult = {
-      summary: "整体核心稳定良好，重点改善胸椎伸展与骨盆控制。",
+      summary: "本次站姿观察中，你的正面与背面照片都能看到比较完整的身体轮廓，可作为后续对比的基础。结合课堂记录和反馈，先在有支撑的姿势下探索胸背活动的舒适范围，再尝试将练习中学到的控制运用到平时的工作中。复测时使用相同的拍摄位置。",
       observations: [
         {
-          title: "胸椎前倾",
-          text: "侧面站姿显示上背部轻微圆肩。",
+          title: "伏案后肩颈发紧",
+          text: "留意连续伏案的时长。",
+          view: null, evidence: "本人反馈伏案后肩颈发紧。", comparable: null,
+          impact: "起身走动后有变化吗？", source: "reported" as const,
+        },
+        {
+          title: "肩部略向前",
+          text: "抬手时可一起观察肩部和上背的配合。",
           view: "side" as const,
           evidence: "侧面照片可见肩峰略微前移。",
           comparable: true,
-          impact: "久坐后肩颈易发紧。",
+          impact: null,
           source: "photo" as const,
+        },
+        {
+          title: "腰线待核对", text: "机位偏斜，请重拍。",
+          view: "front" as const, evidence: "取景倾斜。", comparable: false, impact: null, source: "photo" as const,
         },
       ],
       review_notes: [],
       highlights: ["下肢支撑对称稳定"],
       details: {
-        status: "站姿轮廓整体均衡，上背有轻度代偿。",
+        status: "正面机位偏斜，整体姿态留待现场复核。",
         priority: "先建立胸椎伸展与肩胛下沉控制。",
         daily_impact: "长时间伏案后肩颈容易酸紧。",
         outlook: "保持每周规律练习可逐步舒缓肩颈负荷。",
-        chain: [{ text: "胸椎活动度受限带动肩带前引。", evidence: "侧面照片显示肩线略微前倾。" }],
-        causes: [{ text: "久坐伏案导致胸小肌偏紧。", evidence: "结合日常习惯和站姿观察。" }],
+        chain: [],
+        causes: [],
         risks: [{ text: "持续代偿可能加重肩颈紧张。", evidence: "动作控制尚在建立中。" }],
       },
     };
     const planContent = {
       goals: ["体态调整", "骨盆中立位稳定"],
-      rationale: "优先松解肩胸前侧紧张肌群，再循序建立背部与核心支撑。",
+      focus: "舒适呼吸 · 肩带控制 · 站姿支撑",
+      rationale: "从坐姿呼吸和上背转动开始，练习在抬手时保持肩颈放松。再从坐姿转入站姿，尝试在不同支撑条件下保持呼吸，课堂结束后记录动作中的舒适度和第二天的反应。",
       training_directions: [
-        { title: "胸椎灵活伸展", target: "改善上背微驼", guidance: "采用猫牛式与温和后弯唤醒胸椎伸展。" },
-        { title: "核心稳定建立", target: "稳定骨盆中立位", guidance: "呼吸配合腹横肌温和激活。" },
+        { title: "上背活动与抬手控制", target: "抬手时保持呼吸顺畅，观察肩颈能否保持舒适。", guidance: "在老师指导下轻柔活动上背，控制抬手范围。如果不适加重，停下并告诉老师。" },
+        { title: "躯干稳定", target: "轻松呼吸下控制躯干", guidance: "呼吸配合腹部温和激活。" },
+        { title: "站姿支撑", target: "保持站姿平稳", guidance: "双脚自然站立，在老师指导下练习。" },
+        { title: "日常应用", target: "坐站转换更轻松", guidance: "在有支撑的条件下小幅起坐。" },
       ],
       expected_at: null,
       cycle: {
@@ -256,7 +269,49 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       await expect(page.getByRole("link", { name: "上课反馈（1）", exact: true })).toBeVisible();
       await expect(page.getByText(feedbackText, { exact: true })).toBeVisible();
       await expect(page.getByRole("region", { name: "上课反馈与建议", exact: true }).getByText("管理员只读查看", { exact: true })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "胸椎前倾" })).toBeVisible();
+      const overview = page.locator("#report-overview");
+      await expect(overview.getByRole("heading", { name: "伏案后肩颈发紧、肩部略向前", exact: true })).toBeVisible();
+      await expect(overview.getByText(assessmentResult.details.priority, { exact: true })).toBeVisible();
+      await expect(overview.getByText(/整体体态等级/)).toHaveCount(0);
+      await expect(overview.getByText(assessmentResult.details.outlook)).toBeHidden();
+      const more = overview.getByRole("button", { name: "改善展望与解读" });
+      await more.click();
+      await expect(overview.getByText(assessmentResult.details.outlook)).toBeVisible();
+      await expect(overview.getByText(assessmentResult.summary)).toBeVisible();
+      await more.click();
+      const analysis = page.locator("#report-analysis");
+      await expect(analysis.getByText("关联待核对")).toBeVisible();
+      await expect(analysis.getByText("肩部略向前")).toBeVisible();
+      await expect(analysis.getByText(assessmentResult.details.daily_impact)).toBeVisible();
+      await expect(analysis.getByText("腰线待核对")).toHaveCount(0);
+      const training = page.locator("#report-training");
+      const cards = training.getByRole("list", { name: "训练方向" }).getByRole("listitem");
+      await expect(cards).toHaveCount(4);
+      await expect(training.getByText(planContent.training_directions[0].guidance)).toHaveCount(0);
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await training.scrollIntoViewIfNeeded();
+        const rects = await cards.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()));
+        if (width >= 1024) {
+          expect(rects.every((r) => Math.abs(r.y - rects[0].y) < 1)).toBe(true);
+          expect(rects[0].height).toBeLessThan(120);
+        } else {
+          expect(rects.slice(1).every((r, i) => r.y >= rects[i].bottom)).toBe(true);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        if (process.env.YOGA_CAPTURE_LAYOUT === "1") {
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            for (let top = 0; top < document.body.scrollHeight; top += window.innerHeight * 0.7) {
+              window.scrollTo({ top, behavior: "instant" });
+              await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            }
+            window.scrollTo({ top: 0, behavior: "instant" });
+          });
+          await page.screenshot({ path: test.info().outputPath(`report-summary-${width}.png`), fullPage: true, animations: "disabled" });
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 1024 });
       await expect(page.getByText("详细训练方案待老师更新。", { exact: true })).toBeVisible();
       await expect(page.locator("#report-retest, #report-mindmap")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "重新生成方案", exact: true })).toHaveCount(0);

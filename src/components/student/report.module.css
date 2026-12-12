@@ -451,6 +451,12 @@
     z-index: 30;
   }
   .report[data-preview] .mastActions .mastAction { display: none; }
+  .report[data-preview] .mastActions:has([data-intake]) {
+    position: static;
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+  .report[data-preview] .mastActions .mastAction[data-intake] { display: inline-flex; }
   .mastClose, .mastMobileBack { display: block; }
 }
 

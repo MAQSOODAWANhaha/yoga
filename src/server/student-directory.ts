@@ -1,5 +1,6 @@
 import { and, count, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { bodyReportMetrics } from "@/lib/assessment-metrics";
+import { hasReviewInput } from "@/lib/assessment-intake";
 import type { AssessmentInput, AssessmentResult, StaffUser } from "@/lib/contracts";
 import type { StudentDirectoryEntry, StudentDirectoryStatus, StudentTrainingProgress } from "@/lib/student-directory";
 import { db, type Transaction } from "./db";
@@ -20,6 +21,11 @@ const assessmentFields = {
   latest_task_id: assessments.latest_task_id,
   created_at: assessments.created_at,
   completed: sql<boolean>`${assessments.analysis_result} is not null`,
+  review_fields: sql<Partial<AssessmentInput>>`jsonb_build_object(
+    'discomfort', ${assessments.input_data}->'discomfort', 'feedback', ${assessments.input_data}->'feedback',
+    'expected_at', ${assessments.input_data}->'expected_at', 'review_weight_kg', ${assessments.input_data}->'review_weight_kg',
+    'review_waist_cm', ${assessments.input_data}->'review_waist_cm'
+  )`,
   body: sql<Partial<AssessmentInput> | null>`case when ${assessments.kind} = 'initial' then jsonb_build_object(
     'age', ${assessments.input_data}->'age', 'gender', ${assessments.input_data}->'gender',
     'height_cm', ${assessments.input_data}->'height_cm', 'weight_kg', ${assessments.input_data}->'weight_kg',
@@ -30,12 +36,13 @@ const assessmentFields = {
 
 function directoryAssessments(studentIds: string[]) {
   return db.select(assessmentFields).from(assessments).where(inArray(assessments.student_id, studentIds))
-    .orderBy(desc(assessments.created_at), desc(assessments.id));
+    .orderBy(desc(assessments.stage), desc(assessments.kind), desc(assessments.created_at), desc(assessments.id));
 }
 
 function directoryPlans(connection: typeof db | Transaction, studentIds: string[]) {
   return connection.select({
     id: plans.id,
+    assessment_id: plans.assessment_id,
     student_id: plans.student_id,
     stage: plans.stage,
     status: plans.status,
@@ -112,7 +119,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
     const plan = activePlans.get(id);
     const followUp = plan?.status === "published" ? history.find(({ kind, stage, completed }) =>
       kind === "review" && stage === plan.stage && !completed) : undefined;
-    const pending = followUp ?? (baseline && !baseline.completed ? baseline : undefined);
+    const pending = followUp ?? (!plan && baseline && !baseline.completed ? baseline : undefined);
     if (pending) pendingByStudent.set(id, pending);
   }
   const pendingAssessments = [...pendingByStudent.values()];
@@ -132,12 +139,14 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
 
   return records.map(({ id, name, teacher_id: teacherId, teacher_name: teacherName, created_at: createdAt, archived_at: archivedAt, phone }) => {
     const history = assessmentsByStudent.get(id) ?? [];
-    const baseline = history.find(({ kind }) => kind === "initial");
+    const baseline = history.find(({ kind, completed }) => kind === "initial" && completed)
+      ?? history.find(({ kind }) => kind === "initial");
     const recent = history.find(({ completed }) => completed);
     const plan = activePlans.get(id);
-    const followUp = plan?.status === "published" ? history.find(({ kind, stage, completed }) =>
-      kind === "review" && stage === plan.stage && !completed) : undefined;
-    const pending = pendingByStudent.get(id);
+    const candidate = pendingByStudent.get(id);
+    const emptyReview = candidate?.kind === "review" && !candidate.latest_task_id && !photoCountByAssessment.has(candidate.id)
+      && !hasReviewInput(candidate.review_fields, history.find((row) => row.id === plan?.assessment_id)?.review_fields.discomfort);
+    const pending = emptyReview ? undefined : candidate;
     const rawTaskStatus = pending?.latest_task_id ? taskStatusById.get(pending.latest_task_id) ?? null : null;
     const published = publishedPlans.get(id);
     const progress = published && published.total_sessions !== null && published.completed_sessions !== null
@@ -155,7 +164,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
       body: baseline?.body ? bodyReportMetrics(baseline.body) : null,
       ...maskedPhone(phone),
       issues: [...issues],
-      status: statusFor(archivedAt, Boolean(recent), plan, Boolean(followUp), progress, today),
+      status: statusFor(archivedAt, Boolean(recent), plan, pending?.kind === "review", progress, today),
       recent_assessment: recent ? { id: recent.id, created_at: recent.created_at.toISOString() } : null,
       pending_assessment_id: pending?.id ?? null,
       pending_assessment: pending ? {

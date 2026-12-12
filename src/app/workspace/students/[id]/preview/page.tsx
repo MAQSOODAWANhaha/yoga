@@ -10,6 +10,7 @@ import { PlanEditDrawer } from "@/components/staff/plan-edit-drawer";
 import { ShareDrawer } from "@/components/staff/share-drawer";
 import { stageReview, useStudentDetail } from "@/components/staff/student-detail";
 import styles from "@/components/student/report.module.css";
+import { hasReviewInput } from "@/lib/assessment-intake";
 import { errorMessage, request, send } from "@/lib/request";
 import { Feedback } from "@/components/staff/ui";
 import type { Comment, StudentDetail } from "@/lib/contracts";
@@ -24,7 +25,7 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
   commentCount: number;
 }) {
   const router = useRouter();
-  const [startingReview, setStartingReview] = useState(false);
+  const [starting, setStarting] = useState<"initial" | "review">();
   const [reviewError, setReviewError] = useState("");
   const feedbackLink = (!editable || commentCount > 0) ? (
     <a href="#report-comments" className={styles.mastAction}>
@@ -37,21 +38,27 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
   const replacing = record?.published && detail?.plans.some((plan) => plan.status === "draft" && plan.assessment_id === record.id);
   const editHref = record && !record.published ? `${dossier}/intake/${record.id}?edit=1` : undefined;
   const stage = stageReview(detail, record?.id);
+  const pendingInitial = detail?.assessments.find((item) => item.kind === "initial" && !item.published);
   const review = stage?.assessment;
+  const reviewStarted = review && (review.photos.length || review.task || review.analysis_result
+    || hasReviewInput(review.input_data, record?.input_data.discomfort));
+  const canRestart = stage && record?.kind === "initial" && !replacing && !review?.analysis_result
+    && review?.task?.status !== "queued" && review?.task?.status !== "running";
   const reviewHref = review
     ? (review.analysis_result ? `${dossier}/preview?assessment=${review.id}` : `${dossier}/intake/${review.id}`)
     : undefined;
 
-  async function startReview() {
-    setStartingReview(true);
+  async function startAssessment(kind: "initial" | "review") {
+    setStarting(kind);
     setReviewError("");
     try {
-      const { assessment: created } = await send<{ assessment: { id: string } }>(`/api/students/${studentId}/assessments`, "POST", { kind: "review" });
+      const { assessment: created } = await send<{ assessment: { id: string } }>(`/api/students/${studentId}/assessments`, "POST",
+        kind === "initial" ? { kind, restart_from_id: record?.id } : { kind });
       router.push(`${dossier}/intake/${created.id}`);
     } catch (cause) {
       setReviewError(errorMessage(cause));
     } finally {
-      setStartingReview(false);
+      setStarting(undefined);
     }
   }
 
@@ -59,15 +66,22 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
     <>
       {reviewError && <span role="alert" className="text-xs font-semibold text-error">{reviewError}</span>}
       {feedbackLink}
+      {canRestart && (pendingInitial?.analysis_result ? (
+        <Link href={`${dossier}/preview?assessment=${pendingInitial.id}`} className={styles.mastAction} data-intake="">查看初评草案</Link>
+      ) : (
+        <button type="button" className={styles.mastAction} data-intake="" disabled={!!starting} onClick={() => void startAssessment("initial")}>
+          <RefreshCw size={15} aria-hidden="true" />{starting === "initial" ? "准备中…" : pendingInitial ? "继续初评" : "重新初评"}
+        </button>
+      ))}
       {editHref ? (
-        <Link href={editHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />重新评估</Link>
+        <Link href={editHref} className={styles.mastAction} data-intake=""><RefreshCw size={15} aria-hidden="true" />重新评估</Link>
       ) : replacing ? (
         <a href="#report-training" className={styles.mastAction}>查看待发布方案</a>
-      ) : reviewHref ? (
-        <Link href={reviewHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />{review?.analysis_result ? "查看复测" : "继续复测"}</Link>
-      ) : stage && (
-        <button type="button" className={styles.mastAction} disabled={startingReview} onClick={() => void startReview()}>
-          <RefreshCw size={15} aria-hidden="true" />{startingReview ? "准备中…" : "发起复评"}
+      ) : reviewHref && reviewStarted ? (
+        <Link href={reviewHref} className={styles.mastAction} data-intake=""><RefreshCw size={15} aria-hidden="true" />{review?.analysis_result ? "查看复测" : "继续复测"}</Link>
+      ) : stage && !pendingInitial?.analysis_result && (
+        <button type="button" className={styles.mastAction} data-intake="" disabled={!!starting} onClick={() => void startAssessment("review")}>
+          <RefreshCw size={15} aria-hidden="true" />{starting === "review" ? "准备中…" : "发起复评"}
         </button>
       )}
     </>

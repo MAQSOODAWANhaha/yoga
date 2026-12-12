@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
 import {
   blankAssessment, photoLabels, photoViews, planSchema,
@@ -39,11 +39,13 @@ export function latestPhotos(rows: (typeof photos.$inferSelect)[]) {
   });
 }
 
-type AssessmentReference = Pick<typeof assessments.$inferSelect, "id" | "kind" | "stage" | "analysis_result">;
+type AssessmentReference = Pick<typeof assessments.$inferSelect, "id" | "kind" | "stage" | "analysis_result" | "published_at">;
 
-export function previousCompletedAssessment(assessment: AssessmentReference, newestFirst: AssessmentReference[]) {
+export function previousCompletedAssessment(assessment: Pick<AssessmentReference, "kind" | "stage">, newestFirst: AssessmentReference[]) {
   if (assessment.kind === "initial") return undefined;
-  return newestFirst.find((entry) => entry.analysis_result && (entry.kind === "initial" || entry.stage < assessment.stage));
+  return newestFirst.find((entry) => entry.analysis_result && entry.published_at && (
+    assessment.stage === 1 ? entry.kind === "initial" : entry.kind === "review" && entry.stage === assessment.stage - 1
+  ));
 }
 
 const studentRecordFields = {
@@ -83,7 +85,8 @@ function assessmentInputView(assessment: Pick<typeof assessments.$inferSelect, "
 export async function studentDetail(actor: StaffUser, id: string) {
   const student = await getStudent(actor, id);
   const [assessmentRows, planRows, shareRows, commentRows] = await Promise.all([
-    db.select().from(assessments).where(eq(assessments.student_id, id)).orderBy(desc(assessments.created_at)),
+    db.select().from(assessments).where(eq(assessments.student_id, id))
+      .orderBy(desc(assessments.stage), desc(assessments.kind), desc(assessments.created_at)),
     db.select({ plan: plans, total: trainingProgress.total_sessions }).from(plans)
       .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
       .where(eq(plans.student_id, id)).orderBy(desc(plans.stage), desc(plans.created_at)),
@@ -132,12 +135,38 @@ async function lockTrainingStudent(tx: Transaction, actor: StaffUser, studentId:
   if (student.archived_at) fail(409, "请先恢复训练再操作评估或方案");
 }
 
-export async function newAssessment(actor: StaffUser, studentId: string, kind: "initial" | "review") {
+async function restartInitial(tx: Transaction, studentId: string, fromId: string) {
+  const active = await latestPublishedPlan(tx, studentId);
+  if (active?.stage !== 1 || active.assessment_id !== fromId) fail(409, "请从当前生效的初评报告重新初评");
+  const prior = await lockAssessment(tx, fromId);
+  if (prior.student_id !== studentId || prior.kind !== "initial" || !prior.published_at || !prior.analysis_result) {
+    fail(409, "本次评估不能用作初评来源");
+  }
+  const [pending] = await tx.select().from(assessments).where(and(
+    eq(assessments.student_id, studentId), eq(assessments.kind, "initial"), isNull(assessments.published_at),
+  ));
+  if (pending) return pending;
+  await ensureDraftSlot(tx, studentId);
+  const [record] = await tx.insert(assessments).values({
+    student_id: studentId, kind: "initial", stage: 1, input_data: { ...assessmentInputView(prior), consent: false },
+  }).returning();
+  // Give each copy its own access boundary. The underlying RustFS objects are immutable.
+  const originals = latestPhotos(await tx.select().from(photos).where(eq(photos.assessment_id, prior.id))
+    .orderBy(desc(photos.created_at), desc(photos.id)));
+  if (originals.length) await tx.insert(photos).values(originals.map((photo) => ({
+    ...photo, id: undefined, assessment_id: record.id,
+  })));
+  return record;
+}
+
+export async function newAssessment(actor: StaffUser, studentId: string, kind: "initial" | "review", restartFromId?: string) {
   return db.transaction(async (tx) => {
     await lockTrainingStudent(tx, actor, studentId);
     if (kind === "initial") {
+      if (restartFromId) return restartInitial(tx, studentId, restartFromId);
       const [existing] = await tx.select().from(assessments)
-        .where(and(eq(assessments.student_id, studentId), eq(assessments.kind, "initial")));
+        .where(and(eq(assessments.student_id, studentId), eq(assessments.kind, "initial")))
+        .orderBy(desc(assessments.created_at)).limit(1);
       if (existing) return existing;
       const [record] = await tx.insert(assessments).values({ student_id: studentId, kind, stage: 1, input_data: blankAssessment }).returning();
       return record;
@@ -207,6 +236,12 @@ async function discardAssessmentDraft(tx: Transaction, assessmentId: string) {
 
 async function ensureAssessmentCanChange(tx: Transaction, assessment: typeof assessments.$inferSelect) {
   if (assessment.published_at) fail(409, "该评估已归档，请创建下一阶段复测");
+  if (assessment.kind === "initial") {
+    const [later] = await tx.select({ id: plans.id }).from(plans).where(and(
+      eq(plans.student_id, assessment.student_id), eq(plans.status, "published"), gt(plans.stage, assessment.stage),
+    ));
+    if (later) fail(409, "已进入下一阶段，不能再修改初评");
+  }
   if (assessment.latest_task_id) {
     const [task] = await tx.select({
       id: assessmentTasks.id,
@@ -226,11 +261,14 @@ async function ensureAssessmentCanChange(tx: Transaction, assessment: typeof ass
   }
 }
 
-export async function updateAssessment(actor: StaffUser, id: string, data: AssessmentInput, reviewConsentPhotoIds?: string[]) {
+export async function updateAssessment(actor: StaffUser, id: string, data: AssessmentInput, reviewConsentPhotoIds?: string[], comparisonId?: string) {
   const known = await getAssessment(actor, id);
   return db.transaction(async (tx) => {
     await lockTrainingStudent(tx, actor, known.student_id);
     const record = await lockAssessment(tx, id);
+    if (record.kind === "review" && comparisonId && (await latestPublishedPlan(tx, record.student_id))?.assessment_id !== comparisonId) {
+      fail(409, "上次评估已变化，请刷新后重新核对复测资料");
+    }
     const updatedInput: StoredAssessmentInput = { ...record.input_data, ...data };
     if (record.kind === "review" && data.consent) {
       if (reviewConsentPhotoIds) {
@@ -549,6 +587,30 @@ export async function generatePlanCycle(
   });
 }
 
+// A review may have been opened before the teacher decided to redo the initial assessment.
+// Keep the teacher's new measurements, feedback and photos, and refresh the inherited data.
+async function updateReviewBaseline(
+  tx: Transaction, priorId: string, baseline: typeof assessments.$inferSelect, plan: typeof plans.$inferSelect,
+) {
+  const [review] = await tx.select().from(assessments).where(and(
+    eq(assessments.student_id, baseline.student_id), eq(assessments.kind, "review"),
+    eq(assessments.stage, plan.stage), isNull(assessments.published_at),
+  ));
+  if (!review) return;
+  const [prior] = await tx.select({ input_data: assessments.input_data }).from(assessments).where(eq(assessments.id, priorId));
+  const input = review.input_data;
+  const data = assessmentInputView(baseline);
+  await tx.update(assessments).set({
+    source_plan_id: plan.id,
+    input_data: {
+      ...data, goals: plan.content.goals, consent: false,
+      discomfort: input.discomfort === prior.input_data.discomfort ? data.discomfort : input.discomfort,
+      review_weight_kg: input.review_weight_kg, review_waist_cm: input.review_waist_cm,
+      feedback: input.feedback, expected_at: input.expected_at,
+    },
+  }).where(eq(assessments.id, review.id));
+}
+
 export async function publishPlan(
   actor: StaffUser,
   id: string,
@@ -586,6 +648,9 @@ export async function publishPlan(
       updated_at: new Date(),
     }).where(eq(trainingProgress.plan_id, id));
     if (latest) {
+      if (assessment.kind === "initial" && latest.assessment_id !== assessment.id) {
+        await updateReviewBaseline(tx, latest.assessment_id, assessment, plan);
+      }
       await tx.update(comments).set({ target_type: "assessment", target_id: latest.assessment_id }).where(and(
         eq(comments.student_id, latest.student_id), eq(comments.target_type, "plan"), eq(comments.target_id, latest.id),
       ));
