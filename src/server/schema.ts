@@ -3,7 +3,7 @@ import {
   boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index,
 } from "drizzle-orm/pg-core";
 import type {
-  AssessmentInput, AssessmentResult, AssessmentTask, Comment, PhotoView, PlanContent, PostureMetric,
+  AssessmentResult, AssessmentTask, Comment, PhotoView, PlanContent, PostureMetric,
 } from "@/lib/contracts";
 import type { StoredAssessmentInput } from "./assessment-consent";
 
@@ -81,6 +81,7 @@ export const assessments = pgTable("assessment", {
   analysis_result: jsonb().$type<AssessmentResult>(),
   latest_task_id: uuid(),
   source_plan_id: uuid(),
+  published_at: date("published_at"),
   created_at: created(),
 }, (table) => [
   index("assessment_student_idx").on(table.student_id, table.created_at),
@@ -114,20 +115,10 @@ export type EvaluationSnapshot = {
   kind?: "evaluation";
   input: StoredAssessmentInput;
   photo_groups: { label: "baseline" | "previous" | "current"; photos: StoredPhoto[] }[];
-  source_plan: PlanContent | null;
+  source_plan?: PlanContent | null;
+  previous_observations?: AssessmentResult["observations"];
   /** v9：上次已完成评估的体态量化指标，复测沿用相同指标名对比 */
   previous_metrics?: PostureMetric[];
-};
-
-export type ScheduleSnapshot = {
-  kind: "schedule";
-  plan_id: string;
-  plan_revision: number;
-  assessment_version: string | null;
-  lesson_count: number;
-  input: AssessmentInput;
-  analysis_result: AssessmentResult;
-  plan: Pick<PlanContent, "goals" | "rationale" | "training_directions" | "nutrition" | "recovery" | "expected_at" | "cycle">;
 };
 
 export const assessmentTasks = pgTable("assessment_task", {
@@ -136,7 +127,7 @@ export const assessmentTasks = pgTable("assessment_task", {
   request_id: text().notNull(),
   status: text().$type<AssessmentTask["status"]>().notNull().default("queued"),
   error_message: text(),
-  input_snapshot: jsonb().$type<EvaluationSnapshot | ScheduleSnapshot>().notNull(),
+  input_snapshot: jsonb().$type<EvaluationSnapshot>().notNull(),
   openai_request_id: text(),
   model_id: text(),
   config_revision: text(),
@@ -161,7 +152,7 @@ export const plans = pgTable("training_plan", {
 }, (table) => [
   index("plan_student_stage_idx").on(table.student_id, table.stage),
   index("plan_assessment_status_idx").on(table.assessment_id, table.status),
-  uniqueIndex("plan_draft_per_assessment").on(table.assessment_id).where(sql`${table.status} = 'draft'`),
+  uniqueIndex("plan_student_status_unique").on(table.student_id, table.status),
 ]);
 
 export const trainingProgress = pgTable("training_progress", {

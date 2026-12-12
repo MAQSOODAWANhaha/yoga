@@ -38,14 +38,6 @@ export function UnifiedComments({
   const activeTarget = targets.find((t) => t.type === preferredType) ?? targets[0];
   const showTargetBadge = Boolean(assessmentId && planId);
 
-  const hasCurrentScope = Boolean(assessmentId || planId);
-  const thread = (hasCurrentScope
-    ? comments.filter((comment) =>
-        (assessmentId && comment.target_type === "assessment" && comment.target_id === assessmentId)
-        || (planId && comment.target_type === "plan" && comment.target_id === planId))
-    : comments
-  ).sort((a, b) => a.created_at.localeCompare(b.created_at));
-
   const fieldId = `comment-unified-${activeTarget?.id ?? "readonly"}`;
   const canSubmit = mode !== "readonly" && Boolean(send) && Boolean(activeTarget);
 
@@ -76,9 +68,9 @@ export function UnifiedComments({
         </span>
       </div>
 
-      {thread.length > 0 ? (
+      {comments.length > 0 ? (
         <ul className={styles.thread}>
-          {thread.map((comment) => {
+          {comments.map((comment) => {
             const authorLabel = comment.author_role === "teacher"
               ? (mode === "teacher" ? "我（教练）" : "教练")
               : (mode === "student" ? "我" : "会员");

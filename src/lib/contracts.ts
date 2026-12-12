@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cycleLessonBounds } from "./training-cycle";
+import { cycleLessonBounds, sampleClassSchema } from "./training-cycle";
 export { cycleLessonBounds };
 import { assessmentMeasurementBounds as bounds } from "./assessment-metrics";
 
@@ -100,19 +100,6 @@ const recoverySchema = z.object({
   review: z.string().trim().max(600),
 });
 
-const scheduleLessonSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  focus: z.string().trim().min(1).max(600),
-  exercises: z.array(z.object({
-    name: z.string().trim().min(1).max(150),
-    dose: z.string().trim().max(120),
-    cue: z.string().trim().max(600),
-    alternative: z.string().trim().max(400),
-  })).min(1).max(30),
-});
-
-const scheduleSchema = z.array(scheduleLessonSchema).min(1).max(24);
-
 export const cycleRecommendationSchema = z.object({
   recommended_min: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
   recommended_max: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
@@ -128,13 +115,14 @@ const trainingCycleSchema = z.object({
   weekly_lessons: z.number().int().min(1).max(7),
   phases: z.array(z.object({
     title: z.string().trim().min(1).max(100),
-    lessons: z.number().int().min(1).max(cycleLessonBounds.max).optional(),
+    lessons: z.number().int().min(1).max(cycleLessonBounds.max),
     guidance: z.string().trim().min(1).max(600),
     target: z.string().trim().min(1).max(300),
-    milestone: z.string().trim().max(200).default(""),
+    milestone: z.string().trim().min(1).max(200),
     /** v9：本阶段每周与每日的具体行动 */
-    weekly_action: z.string().trim().max(200).optional(),
-    daily_action: z.string().trim().max(200).optional(),
+    weekly_action: z.string().trim().min(1).max(200),
+    daily_action: z.string().trim().min(1).max(200),
+    sample_class: sampleClassSchema,
   })).length(4),
 }).refine(({ recommended_min, recommended_max }) => recommended_min <= recommended_max, {
   path: ["recommended_max"],
@@ -149,7 +137,6 @@ export const planSchema = z.object({
     target: z.string().trim().max(300).optional(),
     guidance: z.string().trim().min(1).max(600),
   })).min(1, "请至少填写一条训练建议").max(6),
-  schedule: scheduleSchema.optional(),
   expected_at: z.iso.date().nullable(),
   cycle_recommendation: cycleRecommendationSchema.optional(),
   cycle: trainingCycleSchema.optional(),
@@ -157,12 +144,12 @@ export const planSchema = z.object({
   recovery: recoverySchema.optional(),
   /** v9：本阶段一句话目标（如「稳腰骶 · 正力线 · BMI 回归 <24」） */
   focus: z.string().trim().max(60).optional(),
-  /** 具有明确四阶段课次的规划保存绝对 lesson，早期计划按建议课次上限计。 */
+  /** 复测节点使用所选周期内的实际课次。 */
   retests: z.array(z.object({
     lesson: z.number().int().min(1).max(120),
     views: z.string().trim().min(1).max(20),
     focus: z.string().trim().min(1).max(200),
-  })).max(4).optional(),
+  })).length(3).optional(),
 });
 
 const assessmentDetailItemSchema = z.object({
@@ -253,6 +240,7 @@ export type Assessment = {
   task: AssessmentTask | null;
   analysis_result: AssessmentResult | null;
   source_plan_id: string | null;
+  published: boolean;
   comparison_id: string | null;
   created_at: string;
 };

@@ -467,7 +467,7 @@ export function AssessmentIntake({
         <div className={styles.intro}>
           <div>
             <h1>{title}</h1>
-            <p>直接在此录入会员基础身体数据并上传正面、背面、侧面站姿照片，系统将自动生成体态链路分析与分阶段训练方案。</p>
+            <p>录入会员资料并上传正面、背面、侧面站姿照片。评估后，老师可在报告中确认课次，生成结合瑜伽体式和普拉提的四阶段训练方案。</p>
           </div>
           <div className={styles.etaBadge}><Clock size={16} aria-hidden="true" /><span>预计分析耗时：约 15 秒</span></div>
         </div>

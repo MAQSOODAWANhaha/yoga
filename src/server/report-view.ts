@@ -1,12 +1,12 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { buildReportActionMap, buildReportRetestNodes } from "@/lib/action-map";
 import { assessmentReportMetrics } from "@/lib/assessment-metrics";
-import { planSchema, type AssessmentInput, type Photo } from "@/lib/contracts";
+import type { AssessmentInput, Photo } from "@/lib/contracts";
 import type { ReportAssessment, ReportMetricsComparison, ReportPhotoComparison, ReportPlan, ShareView } from "@/lib/report-contracts";
-import { completeCycleTotal, cycleLessonBounds, trainingCycleTimeline } from "@/lib/training-cycle";
+import { cycleLessonBounds, trainingCycleTimeline } from "@/lib/training-cycle";
 import { db } from "./db";
 import { latestPhotos, previousCompletedAssessment } from "./records";
-import { nutritionForAssessment } from "./plan-nutrition";
+import { storedPlan } from "./stored-plan";
 import { assessments, comments, photos, plans, students, trainingProgress } from "./schema";
 
 type AssessmentRow = typeof assessments.$inferSelect;
@@ -50,11 +50,18 @@ function projectAssessment(
   };
 }
 
-function comparePosture(current: ReportAssessment, previous: ReportAssessment) {
-  const before = new Map(previous.posture_metrics?.map(({ label, unit, value }) => [`${label}|${unit}`, value]));
-  const pairs = current.posture_metrics?.flatMap(({ label, unit }) => {
-    const value = before.get(`${label}|${unit}`);
-    return value === undefined ? [] : [[label, value] as const];
+function comparePosture(current: ReportAssessment, previous: ReportAssessment, photos: ReportPhotoComparison[]) {
+  const pairs = current.posture_metrics?.flatMap(({ label, unit, view }) => {
+    // The public response is keyed by label. Ambiguous readings cannot share one previous value.
+    if (current.posture_metrics?.filter((metric) => metric.label === label).length !== 1) return [];
+    if (view !== null) {
+      if (!photos.some((pair) => pair.current.view === view)) return [];
+      if ([current, previous].some((record) =>
+        record.findings.some((finding) => finding.view === view && finding.comparable === false))) return [];
+    }
+    const before = previous.posture_metrics?.filter((metric) =>
+      metric.label === label && metric.unit === unit && metric.view === view);
+    return before?.length === 1 ? [[label, before[0].value] as const] : [];
   }) ?? [];
   return pairs.length ? Object.fromEntries(pairs) : undefined;
 }
@@ -87,21 +94,11 @@ function pairPhotos(currentAssessment: ReportAssessment, previousAssessment: Rep
   });
 }
 
-function projectPlan(plan: typeof plans.$inferSelect, plannedTotal: number | undefined, assessmentInput: AssessmentInput | undefined): ReportPlan {
-  const { id, assessment_id: assessmentId, stage, status, revision, created_at: createdAt, published_at: publishedAt, content } = plan;
-  const { goals, rationale, training_directions: trainingDirections, expected_at: expectedAt, nutrition, recovery, cycle_recommendation: cycleRecommendation, cycle, focus, retests } = content;
-  const timelineTotal = plannedTotal !== undefined && plannedTotal >= cycleLessonBounds.min && plannedTotal <= cycleLessonBounds.max
-    ? plannedTotal : undefined;
-  const savedCycle = status === "published" || completeCycleTotal(cycle, retests) === timelineTotal ? cycle : undefined;
-  const projectedContent = {
-    goals, rationale, training_directions: trainingDirections, expected_at: expectedAt,
-    nutrition: assessmentInput ? nutritionForAssessment(nutrition, assessmentInput) : undefined,
-    recovery, cycle_recommendation: cycleRecommendation ?? (!savedCycle ? cycle : undefined),
-    cycle: savedCycle, focus, retests: savedCycle ? retests : undefined,
-  };
-  const timeline = savedCycle ? trainingCycleTimeline(savedCycle, timelineTotal) : undefined;
-  const retestNodes = buildReportRetestNodes(projectedContent, timeline);
-  const actionMap = buildReportActionMap(projectedContent, retestNodes);
+function projectPlan(plan: typeof plans.$inferSelect, total: number | null, input: AssessmentInput): ReportPlan {
+  const { id, assessment_id: assessmentId, stage, status, revision, created_at: createdAt, published_at: publishedAt } = plan;
+  const { content, needs_regeneration: needsRegeneration } = storedPlan(plan, input, total);
+  const timeline = content.cycle ? trainingCycleTimeline(content.cycle) : undefined;
+  const retestNodes = buildReportRetestNodes(content);
   return {
     id,
     assessment_id: assessmentId,
@@ -110,11 +107,12 @@ function projectPlan(plan: typeof plans.$inferSelect, plannedTotal: number | und
     revision,
     created_at: createdAt.toISOString(),
     published_at: publishedAt?.toISOString() ?? null,
-    content: projectedContent,
+    content,
+    needs_regeneration: needsRegeneration,
     timeline,
-    total_sessions: savedCycle ? timelineTotal ?? null : null,
+    total_sessions: total && total >= cycleLessonBounds.min && total <= cycleLessonBounds.max ? total : null,
     retest_nodes: retestNodes,
-    action_map: actionMap,
+    action_map: buildReportActionMap(content, retestNodes),
   };
 }
 
@@ -124,40 +122,22 @@ export async function loadReportView(studentId: string, access: { type: "share" 
   const [student, savedPlans, assessmentRows, commentRows] = await Promise.all([
     preview ? { name: access.name } : db.select({ name: students.name }).from(students)
       .where(eq(students.id, studentId)).then(([record]) => record),
-    db.select().from(plans).where(and(eq(plans.student_id, studentId), preview ? undefined : eq(plans.status, "published")))
-      .orderBy(desc(plans.stage), desc(plans.published_at), desc(plans.created_at), desc(plans.id)),
+    db.select({ plan: plans, total: trainingProgress.total_sessions }).from(plans)
+      .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
+      .where(and(eq(plans.student_id, studentId), preview ? undefined : eq(plans.status, "published")))
+      .orderBy(desc(plans.stage), plans.status),
     db.select().from(assessments).where(eq(assessments.student_id, studentId)).orderBy(desc(assessments.created_at)),
     db.select().from(comments).where(eq(comments.student_id, studentId)).orderBy(comments.created_at),
   ]);
-  const parsedPlans = savedPlans.flatMap((plan) => {
-    const content = planSchema.safeParse(plan.content);
-    if (!content.success) {
-      console.warn("Skipped invalid plan in report view", {
-        plan_id: plan.id,
-        assessment_id: plan.assessment_id,
-        issues: content.error.issues.map((issue) => issue.path.join(".")),
-      });
-      return [];
-    }
-    return [{ ...plan, content: content.data }];
+  const visibleAssessments = assessmentRows.filter((record) => record.analysis_result && (preview || record.published_at));
+  const assessmentInputs = new Map(visibleAssessments.map(({ id, input_data: input }) => [id, input]));
+  const planRows = savedPlans.flatMap(({ plan, total }) => {
+    const input = assessmentInputs.get(plan.assessment_id);
+    return input ? [projectPlan(plan, total, input)] : [];
   });
-
-  const publishedAssessmentIds = new Set(
-    parsedPlans.filter((plan) => plan.status === "published").map((plan) => plan.assessment_id),
-  );
-  const visibleAssessments = preview
-    ? assessmentRows.filter((record) => Boolean(record.analysis_result))
-    : assessmentRows.filter((record) => Boolean(record.analysis_result) && publishedAssessmentIds.has(record.id));
-  const visibleAssessmentIds = new Set(visibleAssessments.map((record) => record.id));
-  const planRows = parsedPlans.filter((plan) => plan.status === "published" || visibleAssessmentIds.has(plan.assessment_id));
   const photoIds = visibleAssessments.map((record) => record.id);
-  const cyclePlanIds = planRows.filter(({ content }) => content.cycle).map(({ id }) => id);
-  const [photoRows, progressRows] = await Promise.all([
-    photoIds.length ? db.select().from(photos).where(inArray(photos.assessment_id, photoIds))
-      .orderBy(desc(photos.created_at), desc(photos.id)) : [],
-    cyclePlanIds.length ? db.select({ plan_id: trainingProgress.plan_id, total_sessions: trainingProgress.total_sessions }).from(trainingProgress)
-      .where(inArray(trainingProgress.plan_id, cyclePlanIds)) : [],
-  ]);
+  const photoRows = photoIds.length ? await db.select().from(photos).where(inArray(photos.assessment_id, photoIds))
+    .orderBy(desc(photos.created_at), desc(photos.id)) : [];
   const photosByAssessment = new Map<string, PhotoRow[]>();
   for (const photo of photoRows) {
     const existing = photosByAssessment.get(photo.assessment_id);
@@ -170,15 +150,15 @@ export async function loadReportView(studentId: string, access: { type: "share" 
     current: projectAssessment(record, photosByAssessment.get(record.id) ?? [], preview),
   }));
   const assessmentById = new Map(projectedAssessments.map(({ current }) => [current.id, current]));
-  const assessmentInputs = new Map(assessmentRows.map(({ id, input_data: input }) => [id, input]));
   const reportAssessments = projectedAssessments.map(({ record, current }) => {
     const previous = previousCompletedAssessment(record, assessmentRows);
     const visiblePrevious = previous && assessmentById.get(previous.id);
+    const comparisons = visiblePrevious ? pairPhotos(current, visiblePrevious) : [];
     let metricsComparison: ReportMetricsComparison | undefined;
     if (record.kind === "review" && current.metrics) {
       for (const candidate of projectedAssessments) {
         if (candidate.record.kind !== "initial" && candidate.record.stage >= record.stage) continue;
-        if (!publishedAssessmentIds.has(candidate.current.id)) continue;
+        if (!candidate.record.published_at) continue;
         metricsComparison = compareMetrics(current, candidate.current);
         if (metricsComparison) break;
       }
@@ -187,19 +167,18 @@ export async function loadReportView(studentId: string, access: { type: "share" 
       ...current,
       ...(visiblePrevious ? {
         comparison_id: visiblePrevious.id,
-        photo_comparisons: pairPhotos(current, visiblePrevious),
-        posture_comparison: comparePosture(current, visiblePrevious),
+        photo_comparisons: comparisons,
+        posture_comparison: comparePosture(current, visiblePrevious, comparisons),
       } : {}),
       metrics_comparison: metricsComparison,
     };
   });
   const planIds = new Set(planRows.map(({ id }) => id));
-  const planTotals = new Map(progressRows.map(({ plan_id: planId, total_sessions: total }) => [planId, total]));
   return {
     version: 2,
     name: student?.name ?? "我的训练",
     assessments: reportAssessments,
-    plans: planRows.map((plan) => projectPlan(plan, planTotals.get(plan.id), assessmentInputs.get(plan.assessment_id))),
+    plans: planRows,
     comments: commentRows.flatMap(({ id, target_type: targetType, target_id: targetId, author_role: author, body, created_at: createdAt }) => {
       const allowed = targetType === "assessment" ? assessmentById.has(targetId) : targetType === "plan" && planIds.has(targetId);
       return allowed ? [{ id, target_type: targetType, target_id: targetId, author_role: author, body, created_at: createdAt.toISOString() }] : [];

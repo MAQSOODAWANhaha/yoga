@@ -4,11 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import type { StudentDetail } from "@/lib/contracts";
 import { errorMessage, request } from "@/lib/request";
 
-export function stageReview(detail?: StudentDetail) {
-  if (!detail) return undefined;
-  const plan = detail.plans.filter(({ status }) => status === "published").sort((a, b) =>
-    b.stage - a.stage || (b.published_at ?? b.created_at).localeCompare(a.published_at ?? a.created_at))[0];
-  if (!plan) return undefined;
+export function stageReview(detail: StudentDetail | undefined, assessmentId: string | undefined) {
+  if (!detail || !assessmentId) return undefined;
+  const plan = detail.plans.find(({ status }) => status === "published");
+  if (plan?.assessment_id !== assessmentId) return undefined;
   return { plan, assessment: detail.assessments.find(({ kind, stage }) => kind === "review" && stage === plan.stage) };
 }
 

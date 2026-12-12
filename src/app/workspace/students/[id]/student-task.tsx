@@ -13,7 +13,7 @@ export function StudentTask() {
   const account = useStaffAccount();
   const { detail, error, reload } = useStudentDetail(id);
   const base = `/workspace/students/${id}`;
-  const activePlan = detail?.plans[0];
+  const activePlan = detail?.plans.find(({ status }) => status === "published");
   const reportHref = activePlan ? `${base}/preview?assessment=${activePlan.assessment_id}` : `${base}/preview`;
   const editable = account.role === "teacher" && detail?.student.owner_id === account.id;
 

@@ -117,7 +117,7 @@ export function SharePanel({
   return (
     <Panel title="学生分享" action={<Status tone={active ? "green" : "neutral"}>{active ? "已开通" : "未开通"}</Status>}>
       <div className="@container grid min-w-0 gap-4 p-4 md:p-6">
-        <p className="max-w-[70ch] text-sm leading-6 text-muted">学生凭专属链接与访问码查看已发布的评估和方案，并可以留言。</p>
+        <p className="max-w-[70ch] text-sm leading-6 text-muted">会员凭专属链接与访问码查看已发布的评估记录和当前训练方案，并可以留言。</p>
         <div className={"grid min-w-0 items-start gap-4 " + (active && editable ? "@2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" : "max-w-2xl")}>
           {active && (
             <div className="grid min-w-0 gap-3 rounded-[var(--radius-md)] bg-surface-muted/70 p-4 md:p-5">

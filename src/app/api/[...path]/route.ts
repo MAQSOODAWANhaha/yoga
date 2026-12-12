@@ -10,7 +10,7 @@ import { ModelError } from "@/server/model";
 import { pgErrorCode } from "@/server/pg-error";
 import {
   addPhoto, addStudent, generateAssessment, generatePlanCycle, getStudent, newAssessment,
-  publishPlan, revisePlan, studentDetail, updateAssessment, updatePlan, updateStudentProfile,
+  publishPlan, studentDetail, updateAssessment, updatePlan, updateStudentProfile,
 } from "@/server/records";
 import { assessments, photos } from "@/server/schema";
 import { getSettingsView, saveServiceSettings, SettingsError, testService } from "@/server/settings";
@@ -224,7 +224,6 @@ async function dispatch(request: Request, path: string[]) {
       }));
       return json({ plan: await publishPlan(actor, planId, input.revision, input.total_sessions) });
     }
-    if (operation === "revise" && method === "POST") return json({ plan: await revisePlan(actor, planId) }, 201);
     if (operation === "cycle" && method === "POST") {
       const input = await parseJson(request, z.object({
         revision,

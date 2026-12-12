@@ -150,7 +150,7 @@ function ComparisonCard({
 }
 
 export function ReviewIntake({
-  studentName, studentId, backToReport, assessment, previous, planStage, data, photos,
+  studentName, studentId, backToReport, assessment, previous, planStage, pendingPlanHref, data, photos,
   progress, side, setSide, update, save, upload, reset, disabled, working, busy, error, notice, reviewInputChanged,
 }: {
   studentName: string;
@@ -159,6 +159,7 @@ export function ReviewIntake({
   assessment: Pick<Assessment, "id" | "kind" | "analysis_result" | "task">;
   previous?: Assessment;
   planStage?: number;
+  pendingPlanHref?: string;
   data: AssessmentInput;
   photos: Photo[];
   progress: ReturnType<typeof assessmentIntakeProgress>;
@@ -195,7 +196,7 @@ export function ReviewIntake({
     { target: "review-step-consent", label: "计划与授权", hint: data.consent ? "已确认授权" : "待确认授权", done: data.consent },
     { target: "review-step-photos", label: "上次 vs 本次对照", hint: `${progress.uploaded_count}/3 视角已传`, done: photosReady },
     { target: "review-step-feedback", label: "学生反馈与不适", hint: feedbackFilled ? "已补录" : "可选补充", done: feedbackFilled },
-    { target: "review-step-submit", label: "提交复测分析", hint: progress.ready ? "可提交对比" : "待完成必选项", done: false },
+    { target: "review-step-submit", label: "提交复测分析", hint: pendingPlanHref ? "待发布训练方案" : progress.ready ? "可提交对比" : "待完成必选项", done: false },
   ];
   const currentStep = steps.findIndex((item) => !item.done);
 
@@ -237,7 +238,7 @@ export function ReviewIntake({
               <h1>阶段复测录入 · {studentName}</h1>
               {planStage && <span className={styles.pill} data-tone="primary">基于第 {planStage} 阶段方案</span>}
             </div>
-            <p>上传本次三视角站姿复测照片并与上次基准照同视角对照，系统将自动对比改善幅度并更新下一周期规划。</p>
+            <p>上传本次三视角站姿照片，与上一次评估的同视角照片对比。复测后，老师可在报告中确认课次，生成下一阶段训练方案。</p>
           </div>
           {previous && (
             <span className={styles.pill} data-tone="secondary">
@@ -412,9 +413,14 @@ export function ReviewIntake({
             {error && <div ref={feedbackRef}><Feedback message={error} /></div>}
             <Feedback message={notice} tone="success" />
             {assessment.task?.status === "failed" && <Feedback message={assessment.task.error_message ?? "模型分析失败，请重试。"} />}
+            {pendingPlanHref && (
+              <p role="status" className="text-sm">
+                本阶段有待发布的训练方案。请保存复测资料，<Link href={pendingPlanHref} className="text-primary underline">确认发布方案</Link>后再提交复测。
+              </p>
+            )}
             <div className={styles.dockRow}>
               <span className={styles.chipsLabel}>
-                {photosReady ? "三视角已上传，确认授权后即可对比生成下一阶段方案。" : `已上传 ${progress.uploaded_count}/3 视角，请补全全部三视角照片。`}
+                {pendingPlanHref ? "" : photosReady ? "三视角已上传，确认授权后即可发起复测。" : `已上传 ${progress.uploaded_count}/3 视角，请补全全部三视角照片。`}
               </span>
               <div className={styles.dockButtons}>
                 <button type="reset" className={styles.secondaryBtn} disabled={disabled}>清空重填</button>
@@ -423,7 +429,7 @@ export function ReviewIntake({
                     {busy === "save" ? "正在保存…" : "保存草稿"}
                   </button>
                 )}
-                <button type="submit" data-operation="generate" className={styles.primaryBtn} disabled={disabled}>
+                <button type="submit" data-operation="generate" className={styles.primaryBtn} disabled={disabled || Boolean(pendingPlanHref)}>
                   <Sparkles size={16} aria-hidden="true" />{generateLabel}
                 </button>
               </div>

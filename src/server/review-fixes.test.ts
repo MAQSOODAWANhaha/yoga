@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildReportActionMap, buildReportRetestNodes } from "@/lib/action-map";
 import { blankAssessment, planSchema } from "@/lib/contracts";
-import { trainingCycleTimeline } from "@/lib/training-cycle";
+import { completeCycleTotal, trainingCycleTimeline, type TrainingCycle } from "@/lib/training-cycle";
+import { storedPlan } from "@/server/stored-plan";
 import { isSameShanghaiMonth } from "@/server/admin-overview";
 import { pgErrorCode } from "@/server/pg-error";
 import { nutritionForAssessment, nutritionForPlanEdit } from "@/server/plan-nutrition";
@@ -48,25 +49,34 @@ test("shareCookieExpiry supports 7-day remembered cookie and browser session coo
   assert.equal(cappedRemembered.cookie_expires?.getTime(), soon.getTime());
 });
 
-test("planSchema preserves optional v9 focus, retests, nutrition macros and recovery fields", () => {
+function fixtureCycle(): TrainingCycle {
+  return {
+    recommended_min: 24,
+    recommended_max: 48,
+    weekly_lessons: 3,
+    phases: [6, 12, 10, 8].map((lessons, index) => ({
+      lessons, title: "合成阶段", guidance: "合成训练指导", target: "合成阶段目标", milestone: "合成核对点",
+      weekly_action: "每周三次", daily_action: "回顾今天的感受",
+      sample_class: {
+        duration_minutes: 40, simplification: "缩小幅度", progression: "能舒适呼吸",
+        blocks: ["进入状态", "热身", ["山式", "猫牛式", "树式", "半下犬式"][index], "放松"].map((title) =>
+          ({ title, instruction: title, minutes: 10 })),
+      },
+    })),
+  };
+}
+
+const fixtureRetests = [12, 24, 36].map((lesson) => ({ lesson, views: "三视角", focus: "合成复测节点" }));
+
+test("planSchema preserves the four classes, focus, checkpoints, nutrition and recovery", () => {
   const parsed = planSchema.safeParse({
     goals: ["改善圆肩驼背"],
     rationale: "先恢复胸椎伸展，再建立核心稳定。",
     expected_at: "2026-08-01",
     focus: "稳腰骶 · 正力线",
-    retests: [{ lesson: 12, views: "正面 + 侧面", focus: "观察头前引回缩幅度" }],
+    retests: fixtureRetests,
     training_directions: [{ title: "胸椎伸展", target: "减少圆肩代偿", guidance: "仰卧胸椎放松配合呼吸" }],
-    cycle: {
-      recommended_min: 24,
-      recommended_max: 36,
-      weekly_lessons: 3,
-      phases: [
-        { title: "适应期", guidance: "建立呼吸配合", target: "缓解代偿", milestone: "能保持中立坐姿", weekly_action: "每周 3 次", daily_action: "每天贴墙 3 分钟" },
-        { title: "强化期", guidance: "激活中下斜方肌", target: "巩固肩带位置", milestone: "肩峰对齐耳垂" },
-        { title: "整合期", guidance: "结合站姿支撑", target: "迁移日常体态", milestone: "站姿自然挺拔" },
-        { title: "巩固期", guidance: "规律复拍跟踪", target: "长期维持", milestone: "同机位复拍对照" },
-      ],
-    },
+    cycle: fixtureCycle(),
     nutrition: {
       basis: "保证优质蛋白与蔬果摄入。",
       meals: [{ label: "午餐", suggestion: "杂粮饭配清蒸鱼", alternative: "藜麦配鸡胸肉" }],
@@ -94,18 +104,8 @@ test("planSchema preserves optional v9 focus, retests, nutrition macros and reco
   }
 });
 
-test("buildReportRetestNodes scales checkpoints and buildReportActionMap constructs 4 complete branches", () => {
-  const cycle = {
-    recommended_min: 24,
-    recommended_max: 48,
-    weekly_lessons: 3,
-    phases: [
-      { title: "适应期", guidance: "建立呼吸配合", target: "缓解代偿", milestone: "适应基线" },
-      { title: "强化期", guidance: "激活核心肌群", target: "巩固肩带位置", milestone: "力量巩固" },
-      { title: "整合期", guidance: "结合站姿支撑", target: "迁移日常体态", milestone: "整合对照" },
-      { title: "巩固期", guidance: "规律复拍跟踪", target: "长期维持", milestone: "期末验收" },
-    ],
-  };
+test("action map and retest list share the saved absolute lesson numbers", () => {
+  const cycle = fixtureCycle();
   const content = {
     goals: ["改善圆肩驼背"],
     rationale: "先恢复胸椎伸展，再建立核心稳定。",
@@ -114,7 +114,7 @@ test("buildReportRetestNodes scales checkpoints and buildReportActionMap constru
     retests: [
       { lesson: 12, views: "正 / 侧", focus: "观察头前引回缩幅度" },
       { lesson: 24, views: "三视角", focus: "核对双肩与骨盆力线" },
-      { lesson: 48, views: "全套对比", focus: "整体对称度巩固评估" },
+      { lesson: 36, views: "全套对比", focus: "整体对称度巩固评估" },
     ],
     training_directions: [
       { title: "胸椎伸展", target: "减少圆肩代偿", guidance: "仰卧胸椎放松配合呼吸。" },
@@ -136,12 +136,11 @@ test("buildReportRetestNodes scales checkpoints and buildReportActionMap constru
       review: "每周回顾晨起精力与肩颈舒适度。",
     },
   };
-  const timeline = trainingCycleTimeline(cycle, 24);
-  const retest_nodes = buildReportRetestNodes(content, timeline);
+  const retest_nodes = buildReportRetestNodes(content);
   assert.deepEqual(retest_nodes.map(({ title, badge, tone }) => ({ title, badge, tone })), [
-    { title: "第 6 节 · 第 2 周", badge: "正 / 侧", tone: "primary" },
-    { title: "第 12 节 · 第 4 周", badge: "三视角", tone: "secondary" },
-    { title: "第 24 节 · 第 8 周", badge: "全套对比", tone: "success" },
+    { title: "第 12 节 · 第 4 周", badge: "正 / 侧", tone: "primary" },
+    { title: "第 24 节 · 第 8 周", badge: "三视角", tone: "secondary" },
+    { title: "第 36 节 · 第 12 周", badge: "全套对比", tone: "success" },
   ]);
   const action_map = buildReportActionMap(content, retest_nodes);
   assert.equal(action_map.goals_text, "稳腰骶 · 正力线");
@@ -156,40 +155,46 @@ test("buildReportRetestNodes scales checkpoints and buildReportActionMap constru
   assert.equal(action_map.branches[1].entries.length, 1);
   assert.equal(action_map.branches[2].entries.length, 1);
   assert.equal(action_map.branches[3].entries.length, 3);
-  assert.equal(action_map.branches[3].entries[2].heading, "第 24 节 · 第 8 周（全套对比）");
+  assert.equal(action_map.branches[3].entries[2].heading, "第 36 节 · 第 12 周（全套对比）");
 });
 
-test("generated checkpoints use absolute lesson numbers below the recommended upper bound", () => {
-  const cycle = {
-    recommended_min: 24,
-    recommended_max: 60,
-    weekly_lessons: 3,
-    phases: [6, 12, 12, 6].map((lessons) => ({
-      lessons, title: "合成阶段", guidance: "合成训练指导", target: "合成阶段目标", milestone: "合成核对点",
-    })),
+test("invalid plans retain safe regeneration inputs but never receive invented phases or retests", () => {
+  const cycle = fixtureCycle();
+  const content = {
+    goals: ["站姿控制"], training_directions: [{ title: "站姿", guidance: "感受支撑" }], expected_at: null,
+    cycle, retests: fixtureRetests,
   };
-  const retests = [12, 24, 36].map((lesson) => ({ lesson, views: "三视角", focus: "合成复测节点" }));
-  const nodes = buildReportRetestNodes({ cycle, retests }, trainingCycleTimeline(cycle, 36));
-  assert.deepEqual(nodes.map(({ title }) => title), [
-    "第 12 节 · 第 4 周", "第 24 节 · 第 8 周", "第 36 节 · 第 12 周",
-  ]);
+  const published = { status: "published" as const, content };
+  const input = { ...blankAssessment, goals: ["原始目标"] };
+  assert.equal(storedPlan(published, input, 36).needs_regeneration, false);
+  for (const total of [null, 12, 48]) {
+    const projected = storedPlan(published, input, total);
+    assert.equal(projected.needs_regeneration, true);
+    assert.equal(projected.content.cycle, undefined);
+    assert.equal(projected.content.retests, undefined);
+    assert.deepEqual(buildReportRetestNodes(projected.content), []);
+  }
+  for (const phase of cycle.phases) Reflect.deleteProperty(phase, "sample_class");
+  assert.equal(planSchema.safeParse(content).success, false);
+  const outdated = storedPlan(published, input, 36);
+  assert.ok(outdated.needs_regeneration);
+  assert.equal(outdated.content.cycle, undefined);
+  assert.deepEqual(outdated.content.training_directions, content.training_directions);
+  assert.equal(outdated.content.cycle_recommendation?.weekly_lessons, 3);
+  const broken = storedPlan({ ...published, content: JSON.parse('{"training_directions":null}') }, input, 36);
+  assert.deepEqual(broken.content.goals, input.goals);
+  assert.deepEqual(broken.content.training_directions, []);
+  assert.ok(broken.needs_regeneration);
 });
 
-test("historical checkpoints match the displayed total after an old directory update", () => {
-  const cycle = {
-    recommended_min: 36,
-    recommended_max: 72,
-    weekly_lessons: 3,
-    phases: [12, 18, 18, 12].map((lessons) => ({
-      lessons, title: "合成阶段", guidance: "合成训练指导", target: "合成阶段目标", milestone: "合成核对点",
-    })),
-  };
-  const retests = [20, 40, 60].map((lesson) => ({ lesson, views: "三视角", focus: "合成复测节点" }));
-  const timeline = trainingCycleTimeline(cycle, 36);
-  const nodes = buildReportRetestNodes({ cycle, retests }, timeline);
-  assert.deepEqual(nodes.map(({ title }) => title), [
-    "第 12 节 · 第 4 周", "第 24 节 · 第 8 周", "第 36 节 · 第 12 周",
-  ]);
+test("the same practice sequence cannot pass by changing counts, ranges or sets", () => {
+  for (const doses of [["三遍", "4遍", "5遍", "6遍"], ["4–6次", "6至8次", "8-10次", "10~12次"], ["2×5", "2x6", "3×5", "3*6"]]) {
+    const cycle = fixtureCycle();
+    cycle.phases.forEach((phase, index) => {
+      phase.sample_class.blocks[2].instruction = `呼气抬臀，做${doses[index]}。`;
+    });
+    assert.equal(completeCycleTotal(cycle, fixtureRetests), null);
+  }
 });
 
 test("numerical nutrition targets use the recorded measurements and dietary restrictions", () => {
@@ -256,6 +261,12 @@ test("numerical nutrition targets use the recorded measurements and dietary rest
     });
   }
 
+  const shaping = { ...blankAssessment, goals: ["减脂塑形"], age: 32, gender: "female" as const, height_cm: 160, weight_kg: 55 };
+  assert.equal(nutritionForAssessment({ ...nutrition, daily_kcal: 1400 }, shaping)?.daily_kcal, null);
+  assert.equal(nutritionForAssessment({ ...nutrition, daily_kcal: 1700 }, shaping)?.daily_kcal, 1700);
+  assert.equal(nutritionForAssessment({ ...nutrition, daily_kcal: 1400 }, {
+    ...shaping, weight_kg: 70, review_weight_kg: 55,
+  })?.daily_kcal, null);
   const excessiveDeficit = nutritionForAssessment({ ...nutrition, daily_kcal: 1900 }, completeInput);
   assert.equal(excessiveDeficit?.daily_kcal, null);
   assert.deepEqual(excessiveDeficit?.macros, []);
@@ -314,32 +325,14 @@ test("restricted nutrition keeps meal guidance without numeric targets written i
   }
 });
 
-test("trainingCycleTimeline prefers AI-specified phase lessons when summing to total and falls back to ratios", () => {
-  const aiAllocatedCycle = {
-    recommended_min: 24,
-    recommended_max: 36,
-    weekly_lessons: 3,
-    phases: [
-      { title: "适应期", lessons: 6, guidance: "呼吸与基线", target: "建立感知", milestone: "初测" },
-      { title: "修正期", lessons: 12, guidance: "胸椎与肩带", target: "对称度提升", milestone: "中测" },
-      { title: "强化期", lessons: 10, guidance: "核心稳定", target: "提高耐力", milestone: "强化复测" },
-      { title: "巩固期", lessons: 8, guidance: "日常迁移", target: "稳定维持", milestone: "终评" },
+test("trainingCycleTimeline reflects saved lessons without synthetic proportions", () => {
+  assert.deepEqual(trainingCycleTimeline(fixtureCycle()), {
+    total_sessions: 36, weekly_lessons: 3, estimated_weeks: 12,
+    segments: [
+      { first_lesson: 1, last_lesson: 6, lesson_count: 6 },
+      { first_lesson: 7, last_lesson: 18, lesson_count: 12 },
+      { first_lesson: 19, last_lesson: 28, lesson_count: 10 },
+      { first_lesson: 29, last_lesson: 36, lesson_count: 8 },
     ],
-  };
-  const customTimeline = trainingCycleTimeline(aiAllocatedCycle, 36);
-  assert.deepEqual(
-    customTimeline.segments.map((segment) => [segment.first_lesson, segment.last_lesson, segment.lesson_count]),
-    [
-      [1, 6, 6],
-      [7, 18, 12],
-      [19, 28, 10],
-      [29, 36, 8],
-    ],
-  );
-  // If user edits or passes a different total not matching stored sum, falls back cleanly to proportional allocation.
-  const scaledTimeline = trainingCycleTimeline(aiAllocatedCycle, 48);
-  assert.deepEqual(
-    scaledTimeline.segments.map((segment) => segment.lesson_count),
-    [9, 18, 15, 6],
-  );
+  });
 });

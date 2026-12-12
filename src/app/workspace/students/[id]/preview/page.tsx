@@ -34,10 +34,9 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
   if (!editable || detail?.student.archived_at) return feedbackLink;
 
   const record = detail?.assessments.find(({ id }) => id === assessment?.id);
-  const locked = Boolean(detail?.plans.some(({ assessment_id: assessmentId, status }) =>
-    assessmentId === record?.id && status === "published"));
-  const editHref = record && !locked ? `${dossier}/intake/${record.id}?edit=1` : undefined;
-  const stage = stageReview(detail);
+  const replacing = record?.published && detail?.plans.some((plan) => plan.status === "draft" && plan.assessment_id === record.id);
+  const editHref = record && !record.published ? `${dossier}/intake/${record.id}?edit=1` : undefined;
+  const stage = stageReview(detail, record?.id);
   const review = stage?.assessment;
   const reviewHref = review
     ? (review.analysis_result ? `${dossier}/preview?assessment=${review.id}` : `${dossier}/intake/${review.id}`)
@@ -62,6 +61,8 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
       {feedbackLink}
       {editHref ? (
         <Link href={editHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />重新评估</Link>
+      ) : replacing ? (
+        <a href="#report-training" className={styles.mastAction}>查看待发布方案</a>
       ) : reviewHref ? (
         <Link href={reviewHref} className={styles.mastAction}><RefreshCw size={15} aria-hidden="true" />{review?.analysis_result ? "查看复测" : "继续复测"}</Link>
       ) : stage && (
@@ -75,7 +76,7 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
 
 function ReportPreview() {
   const { id } = useParams<{ id: string }>();
-  const requestedAssessment = useSearchParams().get("assessment") ?? undefined;
+  const params = useSearchParams();
   const account = useStaffAccount();
   const { detail, error: detailError, reload } = useStudentDetail(id);
   const [viewState, setViewState] = useState<{ studentId: string; report: ShareView }>();
@@ -147,13 +148,9 @@ function ReportPreview() {
     }
   }
 
-  async function revisePlanDraft(plan: ReportPlan) {
-    const { plan: revised } = await send<{ plan: { id: string } }>(`/api/plans/${plan.id}/revise`, "POST", {});
-    await Promise.all([loadReport(), reload()]);
-    return revised.id;
-  }
-
-  const editingPlan = editingPlanId ? view?.plans.find((item) => item.id === editingPlanId) : undefined;
+  const editingPlan = editingPlanId
+    ? view?.plans.find((item) => item.id === editingPlanId && item.status === "draft" && !item.needs_regeneration)
+    : undefined;
 
   const back = (
     <Link href={backHref} className={styles.previewBack}>
@@ -162,6 +159,10 @@ function ReportPreview() {
   );
 
   if (ready && view) {
+    const feedback = params.get("feedback") === "latest" ? view.comments.at(-1) : undefined;
+    const requestedAssessment = params.get("assessment") ?? (feedback?.target_type === "plan"
+      ? view.plans.find((plan) => plan.id === feedback.target_id)?.assessment_id
+      : feedback?.target_id);
     return (
       <>
         <PublishedContent
@@ -174,11 +175,10 @@ function ReportPreview() {
           onSaveTotal={canTrain ? savePlanTotal : undefined}
           onPublishPlan={canTrain ? publishReportPlan : undefined}
           onEditPlan={canTrain ? (target) => setEditingPlanId(target.id) : undefined}
-          onRevisePlan={canTrain ? revisePlanDraft : undefined}
           onReplyComment={editable ? replyComment : undefined}
           canReplyTarget={(targetType, targetId) => targetType === "plan"
             ? detail?.plans.find((item) => item.id === targetId)?.status === "published"
-            : Boolean(detail?.plans.some((item) => item.assessment_id === targetId && item.status === "published"))}
+            : Boolean(detail?.assessments.find((item) => item.id === targetId)?.published)}
           previewCloseLink={<Link href={backHref} className={styles.closeLink} aria-label="返回档案"><ArrowLeft size={19} aria-hidden="true" /></Link>}
           previewMobileBack={editable ? (
             <button type="button" className={styles.mobileBack} onClick={() => setShareOpen(true)}>
@@ -188,14 +188,14 @@ function ReportPreview() {
             <Link href={backHref} className={styles.mobileBack}><ArrowLeft size={14} aria-hidden="true" />档案</Link>
           )}
           previewDesktopBack={<Link href={backHref} className={styles.mastAction}><ArrowLeft size={15} aria-hidden="true" />返回档案列表</Link>}
-          previewActions={(assessment) => (
+          previewActions={(assessment, commentCount) => (
             <ReportContextActions
               studentId={id}
               dossier={dossier}
               assessment={assessment}
               detail={detail}
               editable={editable}
-              commentCount={view.comments.length}
+              commentCount={commentCount}
             />
           )}
         />
@@ -212,7 +212,7 @@ function ReportPreview() {
             }}
           />
         )}
-        {editable && (
+        {canTrain && (
           <PlanEditDrawer
             open={Boolean(editingPlan)}
             onClose={() => setEditingPlanId(undefined)}

@@ -2,40 +2,106 @@
 .cardHead { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .cardHead h2 { min-width: 0; }
 
-.cycleDesktop { display: none; }
-.cycleMobile, .mobileCycleHead { display: grid; gap: 0.75rem; }
-.mobileCycleHead { gap: 0.25rem; border-bottom: 1px solid var(--report-line); padding-bottom: 0.5rem; font-size: 0.75rem; }
+.mobileCycleHead { display: grid; gap: 0.25rem; border-bottom: 1px solid var(--report-line); padding-bottom: 0.5rem; font-size: 0.75rem; }
 .mobileCycleHead h2 { display: flex; align-items: center; gap: 0.25rem; }
 .mobileCycleHead h2 svg { flex: none; color: var(--report-pine); }
 
-.mobileDirectionList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.25rem; }
-.mobileDirectionList li { display: grid; gap: 0.125rem; border: 1px solid var(--report-line); border-radius: var(--radius-sm); padding: 0.5rem 0.625rem; background: var(--report-low); }
-.mobileDirectionList strong { color: var(--report-pine); font-size: 0.75rem; font-weight: var(--weight-medium); }
-.mobileDirectionList span { color: var(--report-quiet); font-size: 0.75rem; line-height: 1.4; }
-
-.mobilePhaseCards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
-.mobilePhaseCards li { display: flex; flex-direction: column; gap: 0.375rem; border-radius: var(--radius-md); padding: 0.875rem; background: var(--surface-subtle); }
-.mobilePhaseCards li:first-child { background: var(--primary-faint); }
-.mobilePhaseCards li > p { color: var(--report-quiet); font-size: 0.75rem; }
-.phaseCount { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; color: var(--report-quiet); font-size: 0.75rem; font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
-.phaseCount > :first-child { border-radius: var(--radius-pill); padding: 0.1875rem 0.5rem; background: var(--report-mint); color: var(--report-mint-ink); font-size: 0.75rem; font-weight: var(--weight-medium); }
-.mobilePhaseCards li:first-child .phaseCount { color: var(--report-pine); }
-.mobilePhaseCards li:first-child .phaseCount > :first-child { background: var(--primary-soft); color: var(--report-pine); }
-.mobilePhaseCards .phaseTarget { border-radius: var(--radius-sm); padding: 0.375rem 0.625rem; background: var(--report-low); color: var(--report-ink); font-size: 0.75rem; }
-.mobilePhaseCards li:first-child .phaseTarget { border: 1px solid var(--report-line); background: white; color: var(--report-pine); }
-
-.pendingCyclePrompt {
+.strategy { display: grid; gap: 0.5rem; font-size: 0.8125rem; }
+.strategy > div { display: flex; flex-direction: column; gap: 0.25rem; }
+.strategy > div p { color: var(--report-ink); line-height: 1.5; }
+.strategy strong, .strategy h3 { color: var(--report-pine); font-size: 0.75rem; font-weight: var(--weight-semibold); }
+.strategyCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: stretch; gap: 0.5rem; }
+.strategyCards li {
   display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  min-width: 0;
+  border: 1px solid var(--report-line);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.625rem;
+  background: var(--report-low);
+  color: var(--report-quiet);
+  line-height: 1.55;
+}
+
+@media (min-width: 64rem) {
+  .strategy {
+    align-items: center;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 1rem;
+    border-radius: var(--radius-md);
+    padding: 1.25rem;
+    background: var(--surface-subtle);
+    font-size: 0.875rem;
+  }
+  .strategyCards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.625rem; }
+  .strategyCards li { gap: 0.25rem; border: none; padding: 0.75rem; background: var(--report-surface); font-size: 0.75rem; }
+}
+
+.sampleClass { display: grid; gap: 0.75rem; min-width: 0; overflow-wrap: anywhere; }
+.phaseChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.phaseChoices button {
+  display: grid;
+  align-content: start;
   justify-items: center;
-  gap: 0.5rem;
-  border: 1.5px dashed var(--report-outline);
-  border-radius: var(--radius-md);
-  padding: 1.5rem 1rem;
-  background: var(--surface-subtle);
+  gap: 0.125rem;
+  border: 1px solid var(--report-outline);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem;
+  color: var(--report-ink);
+  font-size: 0.8125rem;
   text-align: center;
 }
-.pendingCyclePrompt h3 { color: var(--report-ink); font-size: 1rem; font-weight: var(--weight-medium); }
-.pendingCyclePrompt p { max-width: 36ch; color: var(--report-quiet); font-size: 0.75rem; }
+.phaseChoices span { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.phaseChoices button:hover { background: var(--primary-faint); }
+.phaseChoices button[aria-pressed="true"] { color: white; background: var(--report-pine); border-color: var(--report-pine); }
+.classPanel {
+  min-width: 0;
+  border: 1px solid var(--report-line);
+  border-radius: var(--radius-md);
+  padding: 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+.classPanel h4 { font-size: 1rem; }
+.classTarget { margin-top: 0.5rem; font-weight: var(--weight-medium); }
+.classGuidance { color: var(--report-quiet); margin-top: 0.25rem; }
+.classMilestone {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+  color: var(--report-secondary);
+  font-size: 0.8125rem;
+  font-weight: var(--weight-medium);
+}
+.classMilestone span { color: var(--report-ink); }
+.classBar { display: flex; height: 0.625rem; gap: 2px; margin-block: 1rem; overflow: hidden; border-radius: var(--radius-pill); }
+.classBar span, .classBlocks li > span::before { background: var(--block-color); }
+.classBar > :nth-child(6n+1), .classBlocks > :nth-child(6n+1) { --block-color: var(--report-secondary); }
+.classBar > :nth-child(6n+2), .classBlocks > :nth-child(6n+2) { --block-color: var(--report-pine); }
+.classBar > :nth-child(6n+3), .classBlocks > :nth-child(6n+3) { --block-color: var(--metric-attention); }
+.classBar > :nth-child(6n+4), .classBlocks > :nth-child(6n+4) { --block-color: var(--report-green); }
+.classBar > :nth-child(6n+5), .classBlocks > :nth-child(6n+5) { --block-color: var(--report-tertiary); }
+.classBar > :nth-child(6n+6), .classBlocks > :nth-child(6n+6) { --block-color: var(--outline); }
+.classBlocks { display: grid; gap: 0.875rem; }
+.classBlocks li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.125rem 0.625rem; }
+.classBlocks li > span { display: flex; align-items: center; gap: 0.375rem; white-space: nowrap; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.classBlocks li > span::before { content: ""; width: 0.5625rem; height: 0.5625rem; border-radius: 50%; }
+.classBlocks strong { font-weight: var(--weight-semibold); }
+.classBlocks p { grid-column: 1 / -1; color: var(--report-quiet); }
+.practiceNotes { display: grid; gap: 0.5rem; border-top: 1px solid var(--report-line); padding-top: 0.75rem; font-size: 0.8125rem; }
+.practiceNotes > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0.625rem; }
+.practiceNotes dt { color: var(--report-pine); font-weight: var(--weight-semibold); }
+.classPanel .practiceNotes { margin-top: 1rem; padding-top: 1rem; font-size: inherit; }
+@media (min-width: 40rem) {
+  .phaseChoices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .phaseChoices button { font-size: 0.875rem; }
+  .classPanel { padding: 1.25rem; }
+  .classBlocks li { grid-template-columns: 5rem minmax(6rem, 1fr) minmax(0, 4fr); }
+  .classBlocks p { grid-column: auto; }
+}
 
 .replanSecondaryBtn {
   display: inline-flex;
@@ -55,199 +121,51 @@
 
 .cycleBadge { border-radius: var(--radius-pill); padding: 0.25rem 0.5rem; background: var(--report-mint); color: var(--report-mint-ink); font-size: 0.75rem; font-weight: var(--weight-medium); white-space: nowrap; }
 
-.gantt[data-mobile] {
-  display: grid;
-  gap: 0.5rem;
-  border: 1px solid var(--report-line);
-  border-radius: var(--radius-md);
-  padding: 0.75rem;
-  background: var(--report-low);
-  font-size: 0.75rem;
-}
-.gantt[data-mobile] .timelineAxis > div, .gantt[data-mobile] .phaseLabel { display: flex; justify-content: space-between; gap: 0.25rem; align-items: baseline; }
-.gantt[data-mobile] .timelineAxis { border-bottom: 1px solid var(--report-line); padding-bottom: 0.25rem; color: var(--report-quiet); }
-.gantt[data-mobile] .timelineRows, .gantt[data-mobile] .timelineRow { display: grid; gap: 0.5rem; }
-.gantt[data-mobile] .timelineRow { gap: 0.25rem; }
-.gantt[data-mobile] .phaseLabel span { flex: none; color: var(--report-quiet); font-variant-numeric: tabular-nums; }
-.gantt[data-mobile] .track { position: relative; height: 1.25rem; border: 1px solid var(--report-line); border-radius: 0.375rem; background: white; }
-.gantt[data-mobile] .trackBar { position: absolute; inset-block: 0.125rem; border-radius: 0.3125rem; background: var(--report-pine); }
-.gantt[data-mobile] .trackBar[data-phase="2"] { background: var(--report-secondary); }
-.gantt[data-mobile] .trackBar[data-phase="3"] { background: var(--report-primary-hover); }
-.gantt[data-mobile] .trackBar[data-phase="4"] { background: var(--report-tertiary); }
-
-.mobilePlanner {
-  display: grid;
-  gap: 0.625rem;
-  border: 1px solid var(--report-line);
+.controlsHead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
+.cycleControls h3 { font-size: 1rem; font-weight: var(--weight-semibold); color: var(--report-ink); }
+.cycleControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1rem;
   border-radius: var(--radius-md);
   padding: 0.75rem;
   background: var(--surface-subtle);
 }
-.mobilePlannerRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
-.mobilePlannerPresets { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.mobilePlannerPresets button {
-  min-height: 2rem;
+.cycleControls p { color: var(--report-quiet); font-size: 0.75rem; }
+.plannerForm, .plannerPresets { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem; }
+.plannerForm { font-size: 0.75rem; font-weight: var(--weight-medium); }
+.plannerForm label { color: var(--report-quiet); }
+.plannerPresets button, .replanButton {
+  min-height: 2.25rem;
   border: 1px solid var(--report-outline);
   border-radius: var(--radius-pill);
   padding-inline: 0.5rem;
-  background: var(--report-surface);
   color: var(--report-quiet);
-  font-size: 0.75rem;
-  font-weight: var(--weight-medium);
 }
-.mobilePlannerPresets button[aria-pressed="true"] { border-color: var(--report-pine); background: var(--report-mint); color: var(--report-mint-ink); }
-.mobileSaveButton {
+.plannerPresets button:hover { background: var(--report-low); }
+.plannerPresets button[aria-pressed="true"] { border-color: var(--report-pine); background: var(--report-mint); color: var(--report-mint-ink); }
+.replanButton {
   display: inline-flex;
-  min-height: 2.25rem;
   align-items: center;
-  justify-content: center;
   gap: 0.25rem;
-  border-radius: var(--radius-pill);
-  padding-inline: 0.75rem;
+  border-color: var(--report-pine);
+  padding-inline: 1rem;
   background: var(--report-pine);
-  color: #fff;
-  font-size: 0.75rem;
-  font-weight: var(--weight-medium);
+  color: white;
 }
-.mobileSaveButton:disabled { opacity: 0.55; }
-
-.directions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-.direction {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4375rem;
-  min-width: 0;
-  padding: 0.75rem;
-  border: 1px solid var(--report-line);
-  border-radius: var(--radius-md);
-}
-.direction p { color: var(--report-quiet); }
-
-@media (min-width: 40rem) {
-  .directions:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+.replanButton:hover:not(:disabled) { background: var(--report-primary-hover); }
+.replanButton:disabled { opacity: 0.55; }
+.cycleControls h4 { color: var(--report-quiet); font-size: 0.8125rem; font-weight: var(--weight-medium); }
+.plannerPresets button:disabled { opacity: 0.55; }
 
 @media (min-width: 64rem) {
-  .direction { padding: 1rem; }
-  .directions:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .directions:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .cycleDesktop { display: grid; gap: 1.5rem; }
-  .cycleBadge, .phaseCount > :first-child {
-    border-radius: var(--radius-pill);
-    padding: 0.25rem 0.75rem;
-    background: var(--report-mint);
-    color: var(--report-mint-ink);
-    font-size: 0.75rem;
-    font-weight: var(--weight-medium);
-  }
-  .strategy {
-    display: grid;
-    align-items: center;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 1rem;
-    border-radius: var(--radius-md);
-    padding: 1.25rem;
-    background: var(--surface-subtle);
-  }
-  .strategy > div { display: flex; flex-direction: column; gap: 0.25rem; }
-  .strategy > div p { color: var(--report-ink); font-size: 0.875rem; line-height: 1.5; }
-  .strategy strong, .strategy h3 { color: var(--report-pine); font-size: 0.75rem; font-weight: var(--weight-semibold); }
-  .controlsHead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
-  .cycleControls h3 { font-size: 1rem; font-weight: var(--weight-semibold); color: var(--report-ink); }
-  .strategyCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); align-items: stretch; gap: 0.625rem; }
-  .strategyCards li {
-    display: grid;
-    align-content: start;
-    gap: 0.25rem;
-    min-width: 0;
-    border-radius: var(--radius-sm);
-    padding: 0.75rem;
-    background: var(--report-surface);
-    color: var(--report-quiet);
-    font-size: 0.75rem;
-  }
-  .cycleControls {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem 1rem;
-    border-radius: var(--radius-md);
-    padding: 1.25rem;
-    background: var(--surface-subtle);
-  }
-  .cycleControls p { color: var(--report-quiet); font-size: 0.75rem; }
-  .plannerForm, .plannerPresets { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.5rem; }
-  .plannerForm { font-size: 0.75rem; font-weight: var(--weight-medium); }
-  .plannerForm label { color: var(--report-quiet); }
-  .plannerPresets button, .replanButton {
-    min-height: 2.25rem;
-    border: 1px solid var(--report-outline);
-    border-radius: var(--radius-pill);
-    padding-inline: 0.75rem;
-    color: var(--report-quiet);
-  }
-  .plannerPresets button:hover { background: var(--report-low); }
-  .plannerPresets button[aria-pressed="true"] { border-color: var(--report-pine); background: var(--report-mint); color: var(--report-mint-ink); }
-  .replanButton {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    border-color: var(--report-pine);
-    padding-inline: 1rem;
-    background: var(--report-pine);
-    color: white;
-  }
-  .replanButton:hover:not(:disabled) { background: var(--report-primary-hover); }
-  .replanButton:disabled { opacity: 0.55; }
-  .gantt { display: grid; gap: 0.75rem; border: 1px solid var(--report-line); border-radius: var(--radius-md); padding: 1rem; background: var(--surface-subtle); }
-  .timelineAxis, .timelineRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); align-items: center; gap: 0.5rem; }
-  .timelineAxis { border-bottom: 1px solid var(--report-line); padding-bottom: 0.25rem; color: var(--report-quiet); font-size: 0.75rem; }
-  .timelineAxis > div { position: relative; height: 1.25rem; font-variant-numeric: tabular-nums; }
-  .timelineAxis > div span { position: absolute; top: 0; white-space: nowrap; }
-  .timelineAxis > div span[data-edge="mid"] { transform: translateX(-50%); }
-  .timelineAxis > div span[data-edge="end"] { inset-inline-start: auto !important; inset-inline-end: 0; }
-  .timelineRows { display: grid; gap: 0.5rem; }
-  .phaseLabel { display: flex; align-items: baseline; justify-content: space-between; gap: 0.25rem; }
-  .phaseLabel strong { font-weight: var(--weight-medium); }
-  .phaseLabel span { flex: none; color: var(--report-quiet); font-size: 0.75rem; }
-  .track { position: relative; min-height: 2.25rem; border: 1px solid var(--report-line); border-radius: var(--radius-sm); background: var(--report-surface); }
-  .trackBar {
-    position: absolute;
-    inset-block: 0.25rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.375rem;
-    overflow: hidden;
-    border-radius: var(--radius-sm);
-    padding-inline: 0.625rem;
-    background: var(--report-pine);
-    color: white;
-    font-size: 0.75rem;
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-    container-type: inline-size;
-  }
-  .trackBar[data-phase="2"] { background: var(--report-secondary); }
-  .trackBar[data-phase="3"] { background: var(--report-primary-hover); }
-  .trackBar[data-phase="4"] { background: var(--report-tertiary); }
-  .milestone { display: inline-flex; align-items: center; gap: 0.3125rem; min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
-  .milestone::before { content: ""; flex: none; width: 0.4375rem; height: 0.4375rem; background: currentColor; transform: rotate(45deg); }
-  .phaseCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
-  .phaseCards li { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; border-radius: var(--radius-md); padding: 1rem; background: var(--surface-subtle); }
-  .phaseCards li:first-child { background: var(--primary-faint); }
-  .phaseCards li > h4 { font-size: 1rem; font-weight: var(--weight-semibold); color: var(--report-ink); }
-  .phaseCards li > p { color: var(--report-quiet); font-size: 0.75rem; line-height: 1.5; }
-  .phaseCount { display: flex; align-items: center; justify-content: space-between; color: var(--report-ink); font-size: 0.75rem; font-weight: var(--weight-semibold); }
-  .phaseCards li:first-child .phaseCount { color: var(--report-pine); }
-  .phaseCount > :first-child { border-radius: var(--radius-pill); padding: 0.1875rem 0.625rem; background: var(--report-surface); color: var(--report-quiet); font-weight: var(--weight-medium); }
-  .phaseCards li:first-child .phaseCount > :first-child { background: var(--primary-soft); color: var(--report-pine); }
-  .phaseCards .phaseTarget { margin-top: auto; padding-top: 0.25rem; background: transparent; color: var(--report-ink); font-size: 0.75rem; font-weight: var(--weight-medium); }
-  .phaseCards li:first-child .phaseTarget { color: var(--report-pine); }
+  .mobileCycleHead { display: none; }
+  .cycleControls { padding: 1.25rem; }
+  .plannerForm, .plannerPresets { gap: 0.25rem 0.5rem; }
+  .plannerPresets button { padding-inline: 0.75rem; }
 }
-
-@container (max-width: 11.5rem) { .milestone { display: none; } }
 
 .publishPlanButton {
   display: inline-flex;

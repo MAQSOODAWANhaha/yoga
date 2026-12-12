@@ -127,7 +127,7 @@
   gap: 0.75rem;
 }
 .mobileGradeBox { display: grid; gap: 0.125rem; }
-.mobileGradeBox > span, .mobileStarsBox > span { color: var(--report-quiet); font-size: 0.75rem; }
+.mobileGradeBox > span { color: var(--report-quiet); font-size: 0.75rem; }
 .mobileGradeBox > div { display: flex; align-items: center; gap: 0.5rem; }
 .mobileGradeBox strong {
   font-family: var(--display-font);
@@ -136,9 +136,6 @@
   line-height: 1.1;
   color: var(--report-pine);
 }
-.mobileStarsBox { display: grid; justify-items: end; gap: 0.25rem; }
-.stars { display: inline-flex; align-items: center; gap: 0.125rem; color: var(--outline); }
-.stars svg[data-filled="true"] { color: var(--warning); }
 .overviewHeadline { font-size: 1rem; font-weight: var(--weight-semibold); line-height: 1.45; color: var(--report-ink); }
 .overviewSub { color: var(--report-quiet); font-size: 0.875rem; line-height: 1.55; }
 .mobileOutlookRow { display: flex; }

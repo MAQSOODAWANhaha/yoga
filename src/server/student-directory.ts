@@ -45,12 +45,8 @@ function directoryPlans(connection: typeof db | Transaction, studentIds: string[
   }).from(plans)
     .innerJoin(assessments, eq(assessments.id, plans.assessment_id))
     .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
-    .where(and(inArray(plans.student_id, studentIds), or(eq(plans.status, "published"), isNotNull(assessments.analysis_result)), sql`
-      jsonb_array_length(case when jsonb_typeof(${plans.content}->'training_directions') = 'array'
-        then ${plans.content}->'training_directions' else '[]'::jsonb end) > 0
-    `))
-    .orderBy(desc(plans.stage), desc(sql`case when ${plans.status} = 'published' then 1 else 0 end`),
-      desc(plans.published_at), desc(plans.created_at), desc(plans.id));
+    .where(and(inArray(plans.student_id, studentIds), or(eq(plans.status, "published"), isNotNull(assessments.analysis_result))))
+    .orderBy(desc(plans.stage), plans.status);
 }
 
 type DirectoryPlan = Awaited<ReturnType<typeof directoryPlans>>[number];
@@ -148,6 +144,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
       ? { total_sessions: published.total_sessions, completed_sessions: published.completed_sessions } : null;
     const issues = new Set<string>();
     for (const observation of recent?.observations ?? []) {
+      if (observation.comparable === false) continue;
       const title = observation.title?.trim();
       if (title) issues.add(title);
       if (issues.size === 3) break;
@@ -181,7 +178,7 @@ export async function updateStudentProgress(actor: StaffUser, studentId: string,
     const active = await latestPublishedPlan(tx, studentId);
     if (active?.id !== input.plan_id) fail(409, "当前生效方案已变化，请刷新档案后重试");
     const [progress] = await tx.select().from(trainingProgress).where(eq(trainingProgress.plan_id, active.id));
-    if (!progress) fail(409, "生效方案没有课程总节数，请在报告中修订并重新发布");
+    if (!progress) fail(409, "生效方案没有课程总节数，请在报告中重新生成方案并发布");
     const completed = input.completed_sessions;
     if (completed > progress.total_sessions) fail(422, "已完成节数不能超过计划节数");
     if (completed !== progress.completed_sessions) {

@@ -20,7 +20,7 @@ const loginSchema = z.object({
 
 const features = [
   { icon: Camera, title: "三视角体态采集", short: "三视角采集", detail: "记录肩线、骨盆位置与下肢力线的观察，结合反馈呈现日常影响。" },
-  { icon: ChartNoAxesCombined, title: "动态周期规划", short: "周期甘特图", detail: "结合评估结果与选定课程节数，自动生成四阶段训练甘特图。" },
+  { icon: ChartNoAxesCombined, title: "动态周期规划", short: "四阶段规划", detail: "根据评估和课次生成四阶段代表课，了解每阶段练什么、如何进阶。" },
   { icon: FolderOpen, title: "全周期档案追踪", short: "档案追踪", detail: "从建档采集、训练进行中到阶段复评，一站式跟进每位会员。" },
 ] as const;
 
@@ -84,7 +84,7 @@ export default function Login() {
         <div className={styles.description}>
           <div className={styles.value}>
             <h1>让每一次体态评估都有据可依</h1>
-            <p>融合三视角站姿采集、AI 体态链路分析与分阶段周期规划，协助教练高效管理会员训练档案。</p>
+            <p>结合三视角站姿和会员反馈分析体态，帮助教练制定循序渐进的瑜伽与普拉提训练方案。</p>
           </div>
           <ul className={styles.features}>
             {features.map(({ icon: Icon, title, short, detail }, index) => (

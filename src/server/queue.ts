@@ -8,10 +8,12 @@ import {
   isEvaluationMock,
   ModelError,
 } from "@/server/model";
-import { assessmentTasks, assessments, plans, trainingProgress } from "@/server/schema";
+import { assessmentTasks, assessments, plans } from "@/server/schema";
 import { getRuntimeSettings, SettingsError } from "@/server/settings";
 import { StorageError } from "@/server/storage";
 
+// Keep the source only while a worker may still need it for a retry.
+export const finishedSnapshot = sql`${assessmentTasks.input_snapshot} - 'source_plan'`;
 const queueName = "yoga-evaluation";
 const retryLimit = 2;
 export const STALE_TASK_MS = 11 * 60 * 1000;
@@ -22,6 +24,7 @@ export async function reapStaleTasks(staleAfterMs = STALE_TASK_MS) {
   const reaped = await db.update(assessmentTasks)
     .set({
       status: "failed",
+      input_snapshot: finishedSnapshot,
       error_message: "上次任务执行超时或服务中断，请重新发起。",
       updated_at: new Date(),
     })
@@ -81,6 +84,7 @@ async function claimTask(job: EvaluationJob) {
     await db.update(assessmentTasks)
       .set({
         status: "failed",
+        input_snapshot: finishedSnapshot,
         error_message: "上次任务因服务中断未完成，请重新发起。",
         updated_at: new Date(),
       })
@@ -98,6 +102,7 @@ async function saveAssessment(
     const [finished] = await tx.update(assessmentTasks)
       .set({
         status: "succeeded",
+        input_snapshot: finishedSnapshot,
         error_message: null,
         openai_request_id: evaluated.request_id ?? null,
         updated_at: new Date(),
@@ -108,14 +113,6 @@ async function saveAssessment(
 
     await tx.update(assessments)
       .set({ analysis_result: evaluated.analysis_result }).where(eq(assessments.id, assessment.id));
-    const [draft] = await tx.select().from(plans)
-      .where(and(eq(plans.assessment_id, assessment.id), eq(plans.status, "draft"))).for("update");
-    if (draft) {
-      await tx.update(plans).set({ content: evaluated.plan, revision: draft.revision + 1 })
-        .where(eq(plans.id, draft.id));
-      await tx.delete(trainingProgress).where(eq(trainingProgress.plan_id, draft.id));
-      return;
-    }
     await tx.insert(plans).values({
       student_id: assessment.student_id,
       assessment_id: assessment.id,
@@ -131,15 +128,6 @@ async function processEvaluation(job: EvaluationJob) {
   if (!task) return;
   const startedAt = Date.now();
   const { input_snapshot: snapshot } = task;
-  if (snapshot.kind === "schedule") {
-    await db.update(assessmentTasks).set({
-      status: "failed",
-      error_message: "逐节排课功能已停用，请在报告页直接规划阶段周期。",
-      updated_at: new Date(),
-    }).where(and(eq(assessmentTasks.id, task.id), eq(assessmentTasks.status, "running")));
-    console.warn("Rejected deprecated schedule task", { task_id: task.id, assessment_id: task.assessment_id });
-    return;
-  }
   let model = isEvaluationMock() ? "synthetic-local" : "";
   try {
     if (snapshot.source_plan && !hasConfirmedReviewConsent(snapshot.input)) {
@@ -177,6 +165,7 @@ async function processEvaluation(job: EvaluationJob) {
     await db.update(assessmentTasks)
       .set({
         status: mayRetry ? "queued" : "failed",
+        input_snapshot: mayRetry ? undefined : finishedSnapshot,
         error_message: message,
         openai_request_id: error instanceof ModelError ? error.request_id ?? null : null,
         updated_at: new Date(),
