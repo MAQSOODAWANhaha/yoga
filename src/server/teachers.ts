@@ -3,7 +3,7 @@ import { getStaffAuth, staffView } from "./auth";
 import { db } from "./db";
 import { fail } from "./http";
 import { pgErrorCode } from "./pg-error";
-import { account as accountTable, session as sessionTable, students, user } from "./schema";
+import { account as accountTable, cycleTasks, session as sessionTable, students, user } from "./schema";
 
 type TeacherRecord = typeof user.$inferSelect;
 
@@ -74,6 +74,7 @@ export async function updateTeacher(
       if (input.password) {
         await getStaffAuth(tx).api.setUserPassword({ headers, body: { userId: id, newPassword: input.password } });
       }
+      if (input.banned === true) await tx.delete(cycleTasks).where(eq(cycleTasks.teacher_id, id));
       if (input.banned === true || input.password) await tx.delete(sessionTable).where(eq(sessionTable.userId, id));
       return row;
     });
@@ -118,6 +119,7 @@ export async function transferTeacherStudents(fromId: string, toId: string) {
     if (!target) fail(404, "目标老师账户不存在");
     if (target.banned) fail(409, "不能移交给已停用的老师账号");
     const moved = await tx.update(students).set({ owner_id: toId }).where(eq(students.owner_id, fromId)).returning({ id: students.id });
+    await tx.delete(cycleTasks).where(eq(cycleTasks.teacher_id, fromId));
     return { transferred_count: moved.length };
   });
 }

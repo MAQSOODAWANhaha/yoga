@@ -225,6 +225,61 @@
 .planNotice { color: var(--on-success-soft); font-size: 0.75rem; font-weight: var(--weight-medium); }
 .planError { color: var(--error); font-size: 0.75rem; font-weight: var(--weight-medium); }
 
+.generation {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+  border-radius: var(--radius-md);
+  padding: 0.875rem;
+  background: var(--primary-faint);
+  color: var(--report-ink);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.generationHead, .generationFooter, .generationSteps li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.generationHead strong { font-size: 0.875rem; font-weight: var(--weight-semibold); }
+.generationHead > span {
+  font-variant-numeric: tabular-nums;
+  color: var(--report-pine);
+  font-weight: var(--weight-medium);
+}
+.generationSteps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+.generationSteps li {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--report-surface);
+}
+.generationSteps li > div { color: var(--report-quiet); font-size: 0.75rem; }
+.generationSteps strong { display: flex; align-items: center; gap: 0.375rem; font-weight: var(--weight-medium); }
+.generationSteps strong::before {
+  content: "";
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.generationSteps [data-status="running"] strong { color: var(--report-pine); }
+.generationSteps [data-status="succeeded"] strong { color: var(--report-positive-ink); }
+.generationSteps [data-status="failed"] strong { color: var(--error); }
+.generationSteps :not([data-status="pending"]) > div > strong::before { background: currentColor; }
+.generationFooter button { min-height: 2.75rem; }
+@media (min-width: 30rem) {
+  .generationSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 64rem) {
+  .generation { padding: 1.25rem; }
+  .generationSteps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+}
+
 .publishDialogForm { display: grid; gap: 0.875rem; }
 .publishDialogCopy { color: var(--muted); font-size: 0.875rem; line-height: 1.6; }
 .publishDialogActions {

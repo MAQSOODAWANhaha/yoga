@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { blankAssessment, type Photo, type Plan, type StudentDetail } from "../src/lib/contracts";
 import type { ShareView } from "../src/lib/report-contracts";
 import type { StudentDirectoryEntry } from "../src/lib/student-directory";
+import { cycleOutline, cyclePhase, generateCycle } from "./cycle-fixture";
 
 async function success<T = unknown>(response: APIResponse): Promise<T> {
   expect(response.ok(), response.ok() ? response.url() : `${response.url()} ${await response.text()}`).toBe(true);
@@ -67,7 +68,13 @@ test("opening a review leaves training active and the teacher can redo the initi
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    const result = body.text.format.name === "yoga_cycle_plan_v2" ? cyclePlan : evaluation;
+    let result: unknown = evaluation;
+    if (body.text.format.name === "yoga_cycle_outline") {
+      result = cycleOutline(cyclePlan.focus, cyclePlan.cycle.phases, cyclePlan.retests);
+    } else if (body.text.format.name === "yoga_cycle_expand_1") {
+      const [phase] = JSON.parse(body.input[0].content[0].text).assigned_phases;
+      result = cyclePhase(phase, cyclePlan.cycle.phases[phase - 1]);
+    }
     sendModelStream(res, { id: `resp_${randomUUID()}`, output: modelTextOutput(result) });
   });
   await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
@@ -112,9 +119,7 @@ test("opening a review leaves training active and the teacher can redo the initi
       return draft;
     }
     async function publish(draft: Plan) {
-      const { plan } = await success<{ plan: Plan }>(await teacher.post(`/api/plans/${draft.id}/cycle`, {
-        data: { revision: draft.revision, total_sessions: 24 },
-      }));
+      const plan = await generateCycle(teacher, id, draft, 24);
       await success(await teacher.post(`/api/plans/${plan.id}/publish`, { data: { revision: plan.revision } }));
     }
     const initialId = await create({ kind: "initial" });

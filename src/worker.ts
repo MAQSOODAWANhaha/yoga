@@ -1,3 +1,4 @@
+import { registerCycleWorker } from "@/server/cycle-worker";
 import { pool } from "@/server/db";
 import { reapStaleTasks, runEvaluationWorker } from "@/server/queue";
 
@@ -6,6 +7,7 @@ async function main() {
     console.warn("Initial stale task reap skipped:", error instanceof Error ? error.name : "UnknownError");
   });
   const boss = await runEvaluationWorker();
+  await registerCycleWorker(boss);
   const reaper = setInterval(() => {
     void reapStaleTasks().catch((error: unknown) => {
       console.warn("Periodic stale task reap failed:", error instanceof Error ? error.name : "UnknownError");

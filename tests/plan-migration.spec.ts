@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { Client } from "pg";
 
-test("plan and initial assessment migrations retain history and allow only one new baseline draft", async () => {
+test("migrations retain history and allow one new baseline draft and one cycle task per student", async () => {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Provide the isolated E2E environment");
   const schema = `plan_migration_${randomUUID().replaceAll("-", "")}`;
@@ -96,6 +96,7 @@ test("plan and initial assessment migrations retain history and allow only one n
     await task(pending.id, "running");
     await migrate("0001_single_active_plan");
     await migrate("0002_restart_initial");
+    await migrate("0003_cycle_task");
 
     const remaining = await client.query(
       `SELECT p.id, p.status, p.content->>'label' AS label, t.total_sessions, t.completed_sessions
@@ -146,6 +147,19 @@ test("plan and initial assessment migrations retain history and allow only one n
     );
     expect((await insertInitial()).rowCount).toBe(1);
     expect((await insertInitial()).rowCount).toBe(0);
+
+    const insertCycle = (planId: string) => client.query(
+      `INSERT INTO cycle_task (student_id, teacher_id, plan_id, revision, total_sessions, weekly_lessons)
+       VALUES ($1, 'teacher', $2, 1, 36, 2)
+       ON CONFLICT (student_id) DO NOTHING RETURNING status, phase_details, running_phases, failed_phases`,
+      [second, planId],
+    );
+    expect((await insertCycle(replacement)).rows).toEqual([{ status: "queued", phase_details: [], running_phases: [], failed_phases: [] }]);
+    expect((await insertCycle(live)).rowCount).toBe(0);
+    await client.query("DELETE FROM training_progress WHERE plan_id = $1", [replacement]);
+    await client.query("DELETE FROM training_plan WHERE id = $1", [replacement]);
+    expect((await client.query("SELECT id FROM cycle_task WHERE student_id = $1", [second])).rows).toEqual([]);
+    expect((await insertCycle(live)).rowCount).toBe(1);
   } finally {
     try {
       await client.query("ROLLBACK");

@@ -294,6 +294,24 @@ export type PlanContent = z.infer<typeof planSchema>;
 export type AssessmentResult = z.infer<typeof assessmentResultSchema>;
 
 export type Photo = { id: string; view: PhotoView; side: "left" | "right" | null; created_at: string };
+export type CycleTask = {
+  id: string;
+  request_id: string;
+  plan_id: string;
+  revision: number;
+  total_sessions: number;
+  weekly_lessons: number;
+  status: "queued" | "running" | "failed" | "succeeded";
+  outline_ready: boolean;
+  phases: {
+    phase: number;
+    title: string | null;
+    status: "pending" | "running" | "succeeded" | "failed";
+  }[];
+  error_message: string | null;
+  result_plan_id: string | null;
+};
+
 export type AssessmentTask = { id: string; status: "queued" | "running" | "succeeded" | "failed"; error_message: string | null };
 export type Assessment = {
   id: string;

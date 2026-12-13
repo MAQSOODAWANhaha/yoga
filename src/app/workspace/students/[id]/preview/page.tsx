@@ -3,7 +3,7 @@
 import { ArrowLeft, MessageCircle, RefreshCw, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { PublishedContent } from "@/components/student/published-content";
 import { useSetWorkspaceBarAction, useStaffAccount } from "@/components/staff/account";
 import { PlanEditDrawer } from "@/components/staff/plan-edit-drawer";
@@ -12,17 +12,19 @@ import { stageReview, useStudentDetail } from "@/components/staff/student-detail
 import styles from "@/components/student/report.module.css";
 import { hasReviewInput } from "@/lib/assessment-intake";
 import { errorMessage, request, send } from "@/lib/request";
+import { useCycleTask } from "@/components/staff/use-cycle-task";
 import { Feedback } from "@/components/staff/ui";
-import type { Comment, StudentDetail } from "@/lib/contracts";
+import type { Comment, CycleTask, StudentDetail } from "@/lib/contracts";
 import type { ReportAssessment, ReportPlan, ShareView } from "@/lib/report-contracts";
 
-function ReportContextActions({ studentId, dossier, assessment, detail, editable, commentCount }: {
+function ReportContextActions({ studentId, dossier, assessment, detail, editable, commentCount, planning }: {
   studentId: string;
   dossier: string;
   assessment?: ReportAssessment;
   detail?: StudentDetail;
   editable: boolean;
   commentCount: number;
+  planning: boolean;
 }) {
   const router = useRouter();
   const [starting, setStarting] = useState<"initial" | "review">();
@@ -33,6 +35,7 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
     </a>
   ) : null;
   if (!editable || detail?.student.archived_at) return feedbackLink;
+  if (planning) return <>{feedbackLink}<a href="#report-training" className={styles.mastAction}>查看规划进度</a></>;
 
   const record = detail?.assessments.find(({ id }) => id === assessment?.id);
   const replacing = record?.published && detail?.plans.some((plan) => plan.status === "draft" && plan.assessment_id === record.id);
@@ -98,12 +101,40 @@ function ReportPreview() {
   const [error, setError] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string>();
+  const reportVersion = useRef(0);
 
-  const loadReport = useCallback(async (signal?: AbortSignal) => {
-    const report = await request<ShareView>(`/api/students/${id}/report-preview`, { signal });
-    if (!signal?.aborted) setViewState({ studentId: id, report });
+  const refreshReport = useCallback(async (signal?: AbortSignal, completed?: CycleTask) => {
+    const version = ++reportVersion.current;
+    const [report] = await Promise.all([
+      request<ShareView>(`/api/students/${id}/report-preview`, { signal }),
+      reload(signal),
+    ]);
+    if (signal?.aborted || version !== reportVersion.current) return;
+    // Regenerating a published plan creates a new draft. Only that draft may show the confirmation.
+    if (completed) {
+      const result = report.plans.find((item) => item.id === completed.result_plan_id);
+      if (result?.status === "draft" && !result.cycle_task && result.total_sessions === completed.total_sessions) {
+        result.cycle_task = completed;
+      }
+    }
+    setViewState((current) => current?.studentId === id ? { studentId: id, report } : current);
     return report;
+  }, [id, reload]);
+
+  const updateTask = useCallback((task: CycleTask) => {
+    reportVersion.current++;
+    setViewState((current) => {
+      if (current?.studentId !== id) return current;
+      const source = current.report.plans.find((plan) => plan.id === task.plan_id && plan.revision === task.revision);
+      if (!source || JSON.stringify(source.cycle_task) === JSON.stringify(task)) return current;
+      const plans = current.report.plans.map((plan) => plan === source ? { ...plan, cycle_task: task } : plan);
+      return { studentId: id, report: { ...current.report, plans } };
+    });
   }, [id]);
+
+  const { activePlan, confirmation, pollIssue, generateCycle } = useCycleTask({
+    studentId: id, view, refreshReport, updateTask, onError: setError,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -142,20 +173,18 @@ function ReportPreview() {
     return () => setBarAction(null);
   }, [editable, ready, setBarAction]);
 
-  async function savePlanTotal(plan: ReportPlan, total: number) {
-    await send(`/api/plans/${plan.id}/cycle`, "POST", { revision: plan.revision, total_sessions: total });
-    await Promise.all([loadReport(), reload()]);
-  }
-
   async function publishReportPlan(plan: ReportPlan) {
     await send(`/api/plans/${plan.id}/publish`, "POST", { revision: plan.revision });
-    await Promise.all([loadReport(), reload()]);
+    await refreshReport();
   }
 
   async function replyComment(targetType: Comment["target_type"], targetId: string, body: string) {
     try {
       await send(`/api/students/${id}/comments`, "POST", { target_type: targetType, target_id: targetId, body });
-      await Promise.all([loadReport(), reload()]);
+      // A reply can predate a new cycle. Only merge the part it changed.
+      const { comments } = await request<ShareView>(`/api/students/${id}/report-preview`);
+      setViewState((current) => current?.studentId === id
+        ? { studentId: id, report: { ...current.report, comments } } : current);
       return undefined;
     } catch (cause) {
       return errorMessage(cause);
@@ -186,7 +215,9 @@ function ReportPreview() {
           canPlan={canTrain}
           readOnly={isAdmin}
           isPreview
-          onSaveTotal={canTrain ? savePlanTotal : undefined}
+          onGenerateCycle={canTrain ? generateCycle : undefined}
+          cycleConfirmation={confirmation}
+          failedPollTaskId={pollIssue}
           onPublishPlan={canTrain ? publishReportPlan : undefined}
           onEditPlan={canTrain ? (target) => setEditingPlanId(target.id) : undefined}
           onReplyComment={editable ? replyComment : undefined}
@@ -210,6 +241,7 @@ function ReportPreview() {
               detail={detail}
               editable={editable}
               commentCount={commentCount}
+              planning={Boolean(activePlan && activePlan.assessment_id === assessment?.id)}
             />
           )}
         />
@@ -221,9 +253,7 @@ function ReportPreview() {
             studentName={detail.student.name}
             share={detail.share}
             editable={editable}
-            reload={async () => {
-              await Promise.all([loadReport(), reload()]);
-            }}
+            reload={reload}
           />
         )}
         {canTrain && (
@@ -232,9 +262,7 @@ function ReportPreview() {
             onClose={() => setEditingPlanId(undefined)}
             plan={editingPlan}
             editable={editable}
-            onSaved={async () => {
-              await Promise.all([loadReport(), reload()]);
-            }}
+            onSaved={refreshReport}
           />
         )}
       </>

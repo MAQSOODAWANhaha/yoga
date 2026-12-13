@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
 import {
   blankAssessment, photoLabels, photoViews, planSchema,
@@ -9,12 +9,11 @@ import { completeCycleTotal } from "@/lib/training-cycle";
 import { hasConfirmedReviewConsent, reviewConsentRequiredMessage, type StoredAssessmentInput } from "./assessment-consent";
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
-import { finishedSnapshot, enqueueEvaluation, getEvaluationQueue, STALE_TASK_MS } from "./queue";
-import { generateCyclePlan, isEvaluationMock } from "./model";
+import { finishedSnapshot, enqueueTask, getEvaluationQueue, STALE_TASK_MS } from "./queue";
+import { ensureCycleIdle } from "./cycle-task";
 import { nutritionForAssessment, nutritionForPlanEdit } from "./plan-nutrition";
-import { getRuntimeSettings } from "./settings";
 import {
-  assessments, assessmentTasks, comments, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
+  assessments, assessmentTasks, comments, cycleTasks, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
 } from "./schema";
 import { deletePhotoObjects, StorageError, storePhoto } from "./storage";
 import { planningContext, storedPlan } from "./stored-plan";
@@ -130,7 +129,7 @@ export async function latestPublishedPlan(tx: Transaction, studentId: string) {
   return latest;
 }
 
-async function lockTrainingStudent(tx: Transaction, actor: StaffUser, studentId: string) {
+export async function lockTrainingStudent(tx: Transaction, actor: Pick<StaffUser, "role" | "id">, studentId: string) {
   const student = await lockOwnedStudent(tx, actor, studentId);
   if (student.archived_at) fail(409, "请先恢复训练再操作评估或方案");
 }
@@ -146,6 +145,7 @@ async function restartInitial(tx: Transaction, studentId: string, fromId: string
     eq(assessments.student_id, studentId), eq(assessments.kind, "initial"), isNull(assessments.published_at),
   ));
   if (pending) return pending;
+  await ensureCycleIdle(tx, studentId);
   await ensureDraftSlot(tx, studentId);
   const [record] = await tx.insert(assessments).values({
     student_id: studentId, kind: "initial", stage: 1, input_data: { ...assessmentInputView(prior), consent: false },
@@ -177,6 +177,7 @@ export async function newAssessment(actor: StaffUser, studentId: string, kind: "
       eq(assessments.student_id, studentId), eq(assessments.stage, source.stage), eq(assessments.kind, "review"),
     ));
     if (existing) return { ...existing, input_data: assessmentInputView(existing) };
+    await ensureCycleIdle(tx, studentId);
     await ensureDraftSlot(tx, studentId);
     const [prior] = await tx.select().from(assessments).where(eq(assessments.id, source.assessment_id));
     const [record] = await tx.insert(assessments).values({
@@ -208,7 +209,7 @@ async function lockAssessment(tx: Transaction, id: string) {
   return assessment;
 }
 
-function requireReviewConsentForPlan(assessment: typeof assessments.$inferSelect) {
+export function requireReviewConsentForPlan(assessment: typeof assessments.$inferSelect) {
   if (assessment.kind === "review" && !assessment.published_at && !hasConfirmedReviewConsent(assessment.input_data)) {
     fail(409, "请返回复测录入，重新确认本次照片分析授权并完成分析");
   }
@@ -216,7 +217,7 @@ function requireReviewConsentForPlan(assessment: typeof assessments.$inferSelect
 
 // A queued evaluation reserves the student's single draft until the worker commits.
 // Read the task before the draft so a finishing worker cannot fall between the checks.
-async function ensureDraftSlot(connection: typeof db | Transaction, studentId: string, assessmentId?: string) {
+export async function ensureDraftSlot(connection: Transaction, studentId: string, assessmentId?: string) {
   const [pending] = await connection.select({ id: assessmentTasks.id }).from(assessmentTasks)
     .innerJoin(assessments, eq(assessments.latest_task_id, assessmentTasks.id))
     .where(and(eq(assessments.student_id, studentId), inArray(assessmentTasks.status, ["queued", "running"]))).limit(1);
@@ -227,9 +228,10 @@ async function ensureDraftSlot(connection: typeof db | Transaction, studentId: s
 }
 
 async function discardAssessmentDraft(tx: Transaction, assessmentId: string) {
-  const [draft] = await tx.select({ id: plans.id }).from(plans)
+  const [draft] = await tx.select({ id: plans.id, student_id: plans.student_id }).from(plans)
     .where(and(eq(plans.assessment_id, assessmentId), eq(plans.status, "draft")));
   if (!draft) return;
+  await ensureCycleIdle(tx, draft.student_id);
   await tx.delete(trainingProgress).where(eq(trainingProgress.plan_id, draft.id));
   await tx.delete(plans).where(eq(plans.id, draft.id));
 }
@@ -396,6 +398,7 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       if (progress.needs_consent) fail(422, "请先确认学生已同意照片用于 AI 分析");
       fail(422, `请先上传${progress.missing_views.map((view) => photoLabels[view]).join("、")}照片，侧面请注明所拍侧别`);
     }
+    await ensureCycleIdle(tx, record.student_id);
     await ensureDraftSlot(tx, record.student_id, id);
     await discardAssessmentDraft(tx, id);
     let sourcePlanId = record.source_plan_id;
@@ -439,12 +442,12 @@ export async function generateAssessment(actor: StaffUser, id: string, requestId
       input_data: snapshot.input,
       source_plan_id: sourcePlanId,
     }).where(eq(assessments.id, id));
-    await enqueueEvaluation(tx, task.id);
+    await enqueueTask(tx, task.id);
     return taskSummary(task);
   });
 }
 
-async function getPlan(actor: StaffUser, id: string) {
+export async function getPlan(actor: StaffUser, id: string) {
   const [plan] = await db.select().from(plans).where(eq(plans.id, id));
   if (!plan) fail(404, "计划不存在");
   const student = await getStudent(actor, plan.student_id, true);
@@ -462,6 +465,11 @@ export async function updatePlan(actor: StaffUser, id: string, revision: number,
     const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
     if (!plan || plan.status !== "draft") fail(409, "已发布方案请先重新生成方案，再编辑草案");
     if (plan.revision !== revision) fail(409, "草案已变化，请刷新后重试");
+    await ensureCycleIdle(tx, known.student_id);
+    await tx.delete(cycleTasks).where(and(
+      eq(cycleTasks.student_id, known.student_id),
+      or(eq(cycleTasks.plan_id, id), eq(cycleTasks.result_plan_id, id)),
+    ));
     if (!assessment.analysis_result) fail(409, "评估资料已变化，请重新生成后再编辑草案");
     if (assessment.latest_task_id) {
       const [task] = await tx.select({ status: assessmentTasks.status, updated_at: assessmentTasks.updated_at })
@@ -495,102 +503,6 @@ export async function updatePlan(actor: StaffUser, id: string, revision: number,
     )).returning();
     if (!saved) fail(409, "草案已变化，请刷新后重试");
     return saved;
-  });
-}
-
-export async function generatePlanCycle(
-  actor: StaffUser,
-  id: string,
-  revision: number,
-  totalSessions: number,
-  weeklyLessons?: number,
-) {
-  const known = await getPlan(actor, id);
-  if (known.status === "published") await ensureDraftSlot(db, known.student_id);
-  if (known.revision !== revision) fail(409, "草案已变化，请刷新后重试");
-
-  const [assessment] = await db.select().from(assessments).where(eq(assessments.id, known.assessment_id));
-  if (!assessment?.analysis_result) fail(409, "评估资料已变化，请重新生成后再规划周期");
-  requireReviewConsentForPlan(assessment);
-  if (assessment.latest_task_id) {
-    const [task] = await db.select({ status: assessmentTasks.status, updated_at: assessmentTasks.updated_at })
-      .from(assessmentTasks).where(eq(assessmentTasks.id, assessment.latest_task_id));
-    const expired = task?.status === "running" && Date.now() - task.updated_at.getTime() > STALE_TASK_MS;
-    if (!expired && (task?.status === "queued" || task?.status === "running")) {
-      fail(409, "正在重新评估，请等待完成后再规划周期");
-    }
-  }
-
-  const context = planningContext(known.content, assessment.input_data);
-  const effectiveWeekly = weeklyLessons ?? context.cycle_recommendation?.weekly_lessons ?? 2;
-  const configuration = await getRuntimeSettings();
-  const startedAt = Date.now();
-  const generated = await generateCyclePlan(configuration.openai, {
-    assessment_summary: assessment.analysis_result.summary,
-    observations: assessment.analysis_result.observations.filter(({ comparable }) => comparable !== false),
-    region_findings: (assessment.analysis_result.region_checks ?? []).filter(({ status }) => status === "mild" || status === "marked"),
-    muscle_patterns: assessment.analysis_result.muscle_patterns ?? [],
-    screening_tests: assessment.analysis_result.screening_tests ?? [],
-    goal_advice: assessment.analysis_result.goal_advice ?? [],
-    experience: assessment.input_data.experience,
-    feedback: assessment.input_data.feedback,
-    history: assessment.input_data.history,
-    plan: {
-      goals: context.goals,
-      rationale: context.rationale,
-      training_directions: context.training_directions,
-      focus: context.focus,
-      cycle_recommendation: context.cycle_recommendation,
-    },
-    restrictions: assessment.input_data.restrictions,
-    discomfort: assessment.input_data.discomfort,
-    precautions: assessment.input_data.precautions,
-    professional_advice: assessment.input_data.professional_advice,
-    total_sessions: totalSessions,
-    weekly_lessons: effectiveWeekly,
-  });
-
-  return db.transaction(async (tx) => {
-    await lockTrainingStudent(tx, actor, known.student_id);
-    const lockedAssessment = await lockAssessment(tx, known.assessment_id);
-    const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for("update");
-    if (!plan || plan.status !== known.status || plan.revision !== revision || !lockedAssessment.analysis_result
-      || lockedAssessment.latest_task_id !== assessment.latest_task_id) fail(409, "评估或方案已变化，请刷新后重试");
-    requireReviewConsentForPlan(lockedAssessment);
-    if (plan.status === "published") await ensureDraftSlot(tx, known.student_id);
-
-    const nextContent = planSchema.safeParse({
-      ...context,
-      // If no usable directions survived, use only the newly generated phase guidance.
-      training_directions: context.training_directions.length ? context.training_directions
-        : generated.cycle.phases.map(({ title, guidance, target }) => ({ title, guidance, target })),
-      cycle: generated.cycle,
-      retests: generated.retests,
-      focus: generated.focus || context.focus,
-    });
-    if (!nextContent.success) fail(409, "训练资料不完整，请核对训练目标和建议后再生成");
-    const [saved] = plan.status === "published"
-      ? await tx.insert(plans).values({
-          student_id: plan.student_id, assessment_id: plan.assessment_id, stage: plan.stage,
-          status: "draft", content: nextContent.data,
-        }).returning()
-      : await tx.update(plans).set({ content: nextContent.data, revision: revision + 1 }).where(eq(plans.id, id)).returning();
-    await tx.insert(trainingProgress).values({ plan_id: saved.id, total_sessions: totalSessions, completed_sessions: 0 }).onConflictDoUpdate({
-      target: trainingProgress.plan_id,
-      set: { total_sessions: totalSessions, completed_sessions: 0, updated_at: new Date() },
-    });
-
-    console.info("Generated plan cycle", {
-      plan_id: saved.id,
-      assessment_id: saved.assessment_id,
-      total_sessions: totalSessions,
-      weekly_lessons: effectiveWeekly,
-      model_id: isEvaluationMock() ? "synthetic-local" : configuration.openai.model_id,
-      elapsed_ms: Date.now() - startedAt,
-      openai_request_id: generated.request_id ?? null,
-    });
-
-    return { plan: saved, progress: { total_sessions: totalSessions, completed_sessions: 0 } };
   });
 }
 
@@ -639,6 +551,8 @@ export async function publishPlan(
       fail(409, "课程总节数已变化，请按已保存的规划确认发布");
     }
     if (plan.status === "published") return plan;
+    await ensureCycleIdle(tx, known.student_id);
+    await tx.delete(cycleTasks).where(eq(cycleTasks.student_id, known.student_id));
     if (!assessment.analysis_result) fail(409, "评估资料已变化，请重新生成草案后发布");
     requireReviewConsentForPlan(assessment);
     const content = planSchema.safeParse(plan.content).data;

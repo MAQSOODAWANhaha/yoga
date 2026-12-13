@@ -13,6 +13,9 @@ if (!new URL(isolated.DATABASE_URL).pathname.endsWith("_e2e") || !isolated.RUSTF
 }
 if (!model.openai_api_key || !model.openai_model) throw new Error("OpenAI key and model must be configured in .env");
 
+// Both queues allow up to 600 seconds for a job, independent of the SSE idle timeout.
+const jobWaitMs = 660_000;
+
 async function request(path, { method = "GET", data, cookie, form, timeoutMs = 65_000 } = {}) {
   const headers = { Origin: app.origin };
   if (cookie) headers.Cookie = cookie;
@@ -81,7 +84,7 @@ async function assess(studentPath, cookie, kind, shift, data) {
   });
   await request(`${path}/generate`, { method: "POST", cookie, data: { request_id: randomUUID() } });
   const started = Date.now();
-  while (Date.now() - started < 180_000) {
+  while (Date.now() - started < jobWaitMs) {
     const { value: detail } = await request(studentPath, { cookie });
     const state = detail.assessments.find((entry) => entry.id === assessment.id);
     if (state.task?.status === "failed") throw new Error(`${kind}: ${state.task.error_message}`);
@@ -142,6 +145,39 @@ async function assess(studentPath, cookie, kind, shift, data) {
   throw new Error(`${kind}: exceeded the validation wait`);
 }
 
+async function generateCycle(studentPath, cookie, source, totalSessions) {
+  const path = `/api/plans/${source.id}/cycle`;
+  const started = Date.now();
+  const { response, value: { task: queued } } = await request(path, {
+    method: "POST", cookie, data: { revision: source.revision, total_sessions: totalSessions },
+  });
+  if (response.status !== 202 || !queued?.id || queued.plan_id !== source.id || queued.total_sessions !== totalSessions) {
+    throw new Error("Expected a queued cycle task for the selected plan and session count");
+  }
+  let progress;
+  while (Date.now() - started < jobWaitMs) {
+    const { value: { task } } = await request(path, { cookie });
+    if (task?.id !== queued.id) throw new Error("Cycle task changed during validation");
+    if (task.status === "failed") throw new Error(`Cycle planning failed: ${task.error_message}`);
+    const completed = task.phases.filter((phase) => phase.status === "succeeded").length;
+    const state = task.outline_ready ? `代表课已完成 ${completed}/4` : task.status === "queued" ? "已排队" : "正在生成大纲";
+    if (state !== progress) {
+      progress = state;
+      console.log(`${totalSessions} 节规划，${state}，已用时 ${Math.round((Date.now() - started) / 1000)} 秒`);
+    }
+    if (task.status === "succeeded") {
+      const { value: detail } = await request(studentPath, { cookie });
+      const draft = detail.plans.find((plan) => plan.id === task.result_plan_id);
+      if (!task.outline_ready || completed !== 4 || draft?.status !== "draft" || draft.assessment_id !== source.assessment_id) {
+        throw new Error("Completed cycle did not save a four-phase draft for the correct assessment");
+      }
+      return draft;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error("Cycle planning exceeded the validation wait");
+}
+
 async function main() {
   const admin = await signIn(isolated.ADMIN_EMAIL, isolated.ADMIN_PASSWORD);
   const started = Date.now();
@@ -176,10 +212,7 @@ async function main() {
       method: "POST", cookie: teacher, data: { revision: draft.revision },
     });
     const planCycle = async (draft, totalSessions) => {
-      const { value: { plan } } = await request(`/api/plans/${draft.id}/cycle`, {
-        method: "POST", cookie: teacher, timeoutMs: Number(model.openai_timeout_ms || 180_000) + 15_000,
-        data: { revision: draft.revision, total_sessions: totalSessions },
-      });
+      const plan = await generateCycle(studentPath, teacher, draft, totalSessions);
       const { cycle, retests } = plan.content;
       if (cycle?.phases.length !== 4 || cycle.phases.reduce((total, phase) => total + phase.lessons, 0) !== totalSessions
         || cycle.phases.some(({ title, guidance, target }) => !title || !guidance || !target)

@@ -1,13 +1,14 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { buildReportActionMap, buildReportRetestNodes } from "@/lib/action-map";
 import { assessmentReportMetrics } from "@/lib/assessment-metrics";
 import type { AssessmentInput, Photo } from "@/lib/contracts";
 import type { ReportAssessment, ReportMetricsComparison, ReportPhotoComparison, ReportPlan, ShareView } from "@/lib/report-contracts";
 import { cycleLessonBounds, trainingCycleTimeline } from "@/lib/training-cycle";
+import { cycleProgressFields, cycleTaskForPlan, cycleTaskSummary } from "./cycle-task";
 import { db } from "./db";
 import { latestPhotos, previousCompletedAssessment } from "./records";
 import { storedPlan } from "./stored-plan";
-import { assessments, comments, photos, plans, students, trainingProgress } from "./schema";
+import { assessments, comments, cycleTasks, photos, plans, students, trainingProgress } from "./schema";
 
 type AssessmentRow = typeof assessments.$inferSelect;
 type PhotoRow = typeof photos.$inferSelect;
@@ -127,7 +128,11 @@ export async function loadReportView(studentId: string, access: { type: "share" 
   const [student, savedPlans, assessmentRows, commentRows] = await Promise.all([
     preview ? { name: access.name } : db.select({ name: students.name }).from(students)
       .where(eq(students.id, studentId)).then(([record]) => record),
-    db.select({ plan: plans, total: trainingProgress.total_sessions, completed: trainingProgress.completed_sessions }).from(plans)
+    db.select({
+      plan: plans, total: trainingProgress.total_sessions, completed: trainingProgress.completed_sessions,
+      ...(preview ? { task: cycleProgressFields } : {}),
+    }).from(plans)
+      .leftJoin(cycleTasks, preview ? cycleTaskForPlan : sql`false`)
       .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
       .where(and(eq(plans.student_id, studentId), preview ? undefined : eq(plans.status, "published")))
       .orderBy(desc(plans.stage), plans.status),
@@ -137,9 +142,14 @@ export async function loadReportView(studentId: string, access: { type: "share" 
   ]);
   const visibleAssessments = assessmentRows.filter((record) => record.analysis_result && (preview || record.published_at));
   const assessmentInputs = new Map(visibleAssessments.map(({ id, input_data: input }) => [id, input]));
-  const planRows = savedPlans.flatMap(({ plan, total, completed }) => {
+  const planRows = savedPlans.flatMap(({ plan, total, completed, task }) => {
     const input = assessmentInputs.get(plan.assessment_id);
-    return input ? [projectPlan(plan, total, completed, input)] : [];
+    if (!input) return [];
+    const report = projectPlan(plan, total, completed, input);
+    if (preview && task && task.status !== "succeeded" && task.revision === plan.revision) {
+      report.cycle_task = cycleTaskSummary(task);
+    }
+    return [report];
   });
   const photoIds = visibleAssessments.map((record) => record.id);
   const photoRows = photoIds.length ? await db.select().from(photos).where(inArray(photos.assessment_id, photoIds))

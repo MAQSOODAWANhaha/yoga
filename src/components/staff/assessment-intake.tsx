@@ -497,7 +497,11 @@ export function AssessmentIntake({
             <p>{restartFromId ? "核对原资料和三视图，可按需换照。请重新确认分析授权，发布前会员仍查看原报告，发布后原初评将被删除。"
               : "录入会员资料并上传正面、背面、侧面站姿照片。评估后，老师可在报告中确认课次，生成结合瑜伽体式和普拉提的四阶段训练方案。"}</p>
           </div>
-          <div className={styles.etaBadge}><Clock size={16} aria-hidden="true" /><span>预计分析耗时：约 15 秒</span></div>
+          <div className={styles.etaBadge} role="status">
+            <Clock size={16} aria-hidden="true" />
+            <span>{working ? assessment.task?.status === "queued" ? "评估已排队" : "正在分析评估资料"
+              : assessment.task?.status === "failed" ? "分析未完成，可重新提交" : "提交后可离开，稍后从档案查看"}</span>
+          </div>
         </div>
         <IntakeSteps progress={progress} consent={data.consent} />
         {form}

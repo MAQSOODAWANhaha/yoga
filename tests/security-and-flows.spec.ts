@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { modelTextOutput, sendModelStream } from "../src/server/evaluation/model-sse-fixture";
 import type { AddressInfo } from "node:net";
-import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
+import { expect, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { blankAssessment, type Plan } from "../src/lib/contracts";
+import { acceptedCycle, cycleGate, cycleOutline, cyclePhase, cycleStatus, finishCycle, generateCycle, savedCycle } from "./cycle-fixture";
 
 async function success<T = unknown>(response: APIResponse): Promise<T> {
   expect(response.status(), `${response.url()} ${(await response.text()).slice(0, 400)}`).toBeLessThan(300);
@@ -46,6 +47,10 @@ test("security boundaries, plan replacement progress, profile phone preservation
     ],
   };
 
+  let holdOutline: Promise<void> | undefined;
+  let invalidOutline = false;
+  let outlineCount = 0;
+  let phaseCount = 0;
   const mockOpenAI = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -54,36 +59,41 @@ test("security boundaries, plan replacement progress, profile phone preservation
     let value: unknown;
     if (formatName === "color_probe") {
       value = { color: "red" };
-    } else if (formatName === "yoga_cycle_plan_v2") {
+    } else if (formatName === "yoga_cycle_outline") {
+      outlineCount++;
+      await holdOutline;
       const { total_sessions: total } = JSON.parse(body.input[0].content[0].text) as { total_sessions: number };
       const c1 = Math.max(1, Math.round(total * 0.1875));
       const c2 = Math.max(1, Math.round(total * 0.375));
       const c3 = Math.max(1, Math.round(total * 0.3125));
       const counts = [c1, c2, c3, Math.max(1, total - c1 - c2 - c3)];
-      value = {
-        focus: "稳肩带 · 立核心",
-        retests: [Math.round(total / 3), Math.round(total * 2 / 3), total].map((lesson) =>
+      if (invalidOutline) counts[0]++;
+      value = cycleOutline(
+        "稳肩带 · 立核心",
+        cycle.phases.map((phase, idx) => ({ ...phase, lessons: counts[idx] })),
+        [Math.round(total / 3), Math.round(total * 2 / 3), total].map((lesson) =>
           ({ lesson, views: "正面 + 侧面", focus: "观察肩线对比" })),
-        cycle: {
-          weekly_lessons: cycle.weekly_lessons,
-          phases: cycle.phases.map((phase, idx) => ({
-            ...phase,
-            lessons: counts[idx],
-            sample_class: {
-              duration_minutes: 60,
-              blocks: [
-                { title: "准备", minutes: 5, instruction: "坐姿自然呼吸三轮。" },
-                { title: "瑜伽体式", minutes: 10, instruction: ["坐姿猫牛式四轮。", "扶墙山式开合双臂三次。", "山式接舒适上举三次。", "扶椅半拜日式两轮。"][idx] },
-                { title: "普拉提练习", minutes: 20, instruction: ["仰卧滑动脚跟每侧三次。", "垫上侧卧开书式每侧三次。", "仰卧双臂画圈三次。", "手臂抬落配合脚跟滑动每侧三次。"][idx] },
-                { title: "课堂复核", minutes: 15, instruction: phase.guidance },
-                { title: "休息", minutes: 10, instruction: "屈膝仰卧放松，分段休息。" },
-              ],
-              simplification: "缩小幅度，若仍不适就停止练习。",
-              progression: ["呼吸自然后增加支撑练习。", "可稳定支撑后再上举。", "上举舒适后练习串联。", "能独立完成后与老师复核。"][idx],
-            },
-          })),
+      );
+    } else if (formatName === "yoga_cycle_expand_1") {
+      phaseCount++;
+      const [number] = JSON.parse(body.input[0].content[0].text).assigned_phases;
+      const idx = number - 1;
+      const phase = cycle.phases[idx];
+      value = cyclePhase(number, {
+        ...phase,
+        sample_class: {
+          duration_minutes: 60,
+          blocks: [
+            { title: "准备", minutes: 5, instruction: "坐姿自然呼吸三轮。" },
+            { title: "瑜伽体式", minutes: 10, instruction: ["坐姿猫牛式四轮。", "扶墙山式开合双臂三次。", "山式接舒适上举三次。", "扶椅半拜日式两轮。"][idx] },
+            { title: "普拉提练习", minutes: 20, instruction: ["仰卧滑动脚跟每侧三次。", "垫上侧卧开书式每侧三次。", "仰卧双臂画圈三次。", "手臂抬落配合脚跟滑动每侧三次。"][idx] },
+            { title: "课堂复核", minutes: 15, instruction: phase.guidance },
+            { title: "休息", minutes: 10, instruction: "屈膝仰卧放松，分段休息。" },
+          ],
+          simplification: "缩小幅度，若仍不适就停止练习。",
+          progression: ["呼吸自然后增加支撑练习。", "可稳定支撑后再上举。", "上举舒适后练习串联。", "能独立完成后与老师复核。"][idx],
         },
-      };
+      });
     } else {
       value = {
           mismatched_views: [],
@@ -233,9 +243,7 @@ test("security boundaries, plan replacement progress, profile phone preservation
       const plan = detail.plans.find((entry) => entry.status === "draft" && entry.assessment_id === assessment.id);
       if (!plan) throw new Error("No draft for the completed assessment");
       expect((await api.post(`/api/plans/${plan.id}/publish`, { data: { revision: plan.revision } })).status()).toBe(409);
-      const { plan: cycledPlan } = await success<{ plan: Plan }>(
-        await api.post(`/api/plans/${plan.id}/cycle`, { data: { revision: plan.revision, total_sessions: 24 } }),
-      );
+      const cycledPlan = await generateCycle(api, student_id, plan, 24);
       expect(cycledPlan.content.cycle?.phases.reduce((sum, p) => sum + (p.lessons ?? 0), 0)).toBe(24);
       const directory = await success<{ students: { id: string; status: string; progress: unknown }[] }>(await api.get("/api/students"));
       expect(directory.students.find(({ id }) => id === student_id)).toMatchObject({ status: "pending-plan", progress: null });
@@ -265,12 +273,94 @@ test("security boundaries, plan replacement progress, profile phone preservation
       data: { revision: plan.revision, total_sessions: total },
     });
 
+    async function inPreview<T>(api: APIRequestContext, studentId: string, run: (page: Page) => Promise<T>) {
+      const context = await browser.newContext({ storageState: await api.storageState() });
+      try {
+        const page = await context.newPage();
+        await page.goto(`/workspace/students/${studentId}/preview`);
+        await expect(page.getByRole("spinbutton", { name: "设定训练节数" })).toBeEnabled({ timeout: 15_000 });
+        return await run(page);
+      } finally {
+        await context.close();
+      }
+    }
+
     const archivePath = `/api/students/${studentB.id}/archive`;
-    await success(await teacherB.patch(archivePath, { data: { archived: true } }));
-    expect((await teacherB.get(`/api/students/${studentB.id}/report-preview`)).status()).toBe(200);
-    expect((await teacherB.post(`/api/students/${studentB.id}/assessments`, { data: { kind: "review" } })).status()).toBe(409);
-    expect((await regenerate(teacherB, resB.plan)).status()).toBe(409);
-    await success(await teacherB.patch(archivePath, { data: { archived: false } }));
+    const cyclePath = `/api/plans/${resB.plan.id}/cycle`;
+    const priorPhases = phaseCount;
+    const rejected = await test.step("a conflicting tab follows the active count and keeps its retry action", () =>
+      inPreview(teacherB, studentB.id, async (page) => {
+        const total = page.getByRole("spinbutton", { name: "设定训练节数" });
+        const progress = page.getByRole("region", { name: "训练方案生成进度" });
+        await total.fill("60");
+        const gate = cycleGate();
+        invalidOutline = true;
+        holdOutline = gate.promise;
+        try {
+          const task = await acceptedCycle(await regenerate(teacherB, resB.plan, 48));
+          const conflict = page.waitForResponse((r) => r.url().endsWith(cyclePath) && r.request().method() === "POST");
+          await page.getByRole("button", { name: "重新生成方案", exact: true }).click();
+          expect((await conflict).status()).toBe(409);
+          await expect(progress).toContainText("48 节方案");
+          await expect(total).toHaveValue("48");
+          gate.release();
+          const failed = await finishCycle(teacherB, task);
+          await expect(progress.getByRole("button", { name: "重试生成大纲" })).toBeEnabled({ timeout: 15_000 });
+          await expect(total).toHaveValue("48");
+          await expect(page.getByText(/已有正在生成的训练方案/)).toHaveCount(0);
+          return failed;
+        } finally {
+          gate.release();
+          holdOutline = undefined;
+          invalidOutline = false;
+        }
+      }));
+    expect(rejected).toMatchObject({
+      status: "failed", outline_ready: false, result_plan_id: null, error_message: expect.stringContaining("合计 49 节"),
+    });
+    expect(rejected.phases.map(({ status }) => status)).toEqual(Array(4).fill("pending"));
+    expect(phaseCount).toBe(priorPhases);
+
+    // Even restoring the student before the model replies cannot revive an invalidated attempt.
+    const archiveGate = cycleGate();
+    const priorOutlines = outlineCount;
+    holdOutline = archiveGate.promise;
+    try {
+      await test.step("an undelivered retry can be resent manually using its original request id", () =>
+        inPreview(teacherB, studentB.id, async (page) => {
+          const submissions: { request_id: string; retry_task_id: string; total_sessions: number }[] = [];
+          await page.route(`**${cyclePath}`, (route) => {
+            if (route.request().method() === "POST") {
+              submissions.push(route.request().postDataJSON());
+              if (submissions.length === 1) return route.abort();
+            }
+            return route.continue();
+          });
+          await page.getByRole("button", { name: "重试生成大纲" }).click();
+          const resend = page.getByRole("button", { name: "再次提交本次请求" });
+          await expect(resend).toBeEnabled({ timeout: 20_000 });
+          expect(submissions).toHaveLength(1);
+          expect(submissions[0]).toMatchObject({ request_id: expect.any(String), retry_task_id: rejected.id, total_sessions: 48 });
+          const accepted = page.waitForResponse((r) => r.url().endsWith(cyclePath) && r.request().method() === "POST");
+          await resend.click();
+          const response = await accepted;
+          expect(response.status()).toBe(202);
+          expect(submissions).toEqual([submissions[0], submissions[0]]);
+          const { task } = await response.json();
+          expect(task.id).not.toBe(rejected.id);
+          expect(task.request_id).toBe(submissions[0].request_id);
+        }));
+      await expect.poll(() => outlineCount, { timeout: 15_000 }).toBe(priorOutlines + 1);
+      await success(await teacherB.patch(archivePath, { data: { archived: true } }));
+      expect(await success(await teacherB.get(cyclePath))).toEqual({ task: null });
+      expect((await teacherB.get(`/api/students/${studentB.id}/report-preview`)).status()).toBe(200);
+      expect((await teacherB.post(`/api/students/${studentB.id}/assessments`, { data: { kind: "review" } })).status()).toBe(409);
+      expect((await regenerate(teacherB, resB.plan)).status()).toBe(409);
+      await success(await teacherB.patch(archivePath, { data: { archived: false } }));
+    } finally {
+      archiveGate.release();
+      holdOutline = undefined;
+    }
 
     // 3. RBAC Matrix: Admin read-only 403, Teacher admin-API 403, Cross-teacher 404
     expect((await teacherA.get("/api/admin/overview")).status()).toBe(403);
@@ -293,9 +383,16 @@ test("security boundaries, plan replacement progress, profile phone preservation
       data: { plan_id: resA.plan.id, completed_sessions: 10 },
     }));
     // Requests from two open tabs cannot create two replacement drafts.
-    const concurrent = await Promise.all([regenerate(teacherA, resA.plan), regenerate(teacherA, resA.plan)]);
-    expect(concurrent.map((response) => response.status()).sort()).toEqual([200, 409]);
-    const { plan: draftP2 } = await success<{ plan: Plan }>(concurrent.find((response) => response.ok())!);
+    const gate = cycleGate();
+    holdOutline = gate.promise;
+    const concurrent = await Promise.all([regenerate(teacherA, resA.plan), regenerate(teacherA, resA.plan)])
+      .finally(() => { gate.release(); holdOutline = undefined; });
+    const [first, duplicate] = await Promise.all(concurrent.map(acceptedCycle));
+    expect(duplicate.id).toBe(first.id);
+    const draftP2 = await savedCycle(teacherA, studentA.id, first);
+    expect(phaseCount).toBe(priorPhases + 4);
+    expect((await success<{ plans: Plan[] }>(await teacherB.get(`/api/students/${studentB.id}`))).plans)
+      .toEqual([expect.objectContaining({ id: resB.plan.id, status: "published" })]);
     expect(draftP2.status).toBe("draft");
     expect(draftP2.id).not.toBe(resA.plan.id);
     expect(draftP2.assessment_id).toBe(resA.plan.assessment_id);
@@ -316,12 +413,37 @@ test("security boundaries, plan replacement progress, profile phone preservation
       }),
     );
     expect(editedP2.content.cycle).toBeUndefined();
+    expect(await success(await teacherA.get(`/api/plans/${resA.plan.id}/cycle`))).toEqual({ task: null });
     expect((await teacherA.post(`/api/plans/${editedP2.id}/publish`, { data: { revision: editedP2.revision } })).status()).toBe(409);
-    const { plan: plannedP2 } = await success<{ plan: Plan }>(
-      await teacherA.post(`/api/plans/${editedP2.id}/cycle`, {
-        data: { revision: editedP2.revision, total_sessions: 36 },
-      }),
-    );
+    const plannedP2 = await test.step("recover a lost submission after the first read sees no committed job", () =>
+      inPreview(teacherA, studentA.id, async (page) => {
+        const path = `/api/plans/${editedP2.id}/cycle`;
+        const report = `/api/students/${studentA.id}/report-preview`;
+        const empty = await teacherA.get(path);
+        expect(await success(empty)).toEqual({ task: null });
+        const previous = await teacherA.get(report);
+        const submitted: string[] = [];
+        let reads = 0;
+        // Replay the pre-commit snapshots until the second poll, without timing a database lock.
+        await page.route(`**${report}`, (route) => reads === 1 ? route.fulfill({ response: previous }) : route.continue());
+        await page.route(`**${path}`, async (route) => {
+          if (route.request().method() === "POST") {
+            submitted.push(route.request().postDataJSON().request_id);
+            await acceptedCycle(await route.fetch());
+            return route.abort();
+          }
+          if (++reads === 1) return route.fulfill({ response: empty });
+          return route.continue();
+        });
+        await page.getByRole("spinbutton", { name: "设定训练节数" }).fill("36");
+        await page.getByRole("button", { name: "生成规划方案", exact: true }).click();
+        await expect(page.getByText("已按 36 节生成并保存详细方案。", { exact: true })).toBeVisible({ timeout: 25_000 });
+        expect(submitted).toEqual([expect.any(String)]);
+        expect(reads).toBeGreaterThanOrEqual(2);
+        const task = await cycleStatus(teacherA, editedP2.id);
+        expect(task).toMatchObject({ request_id: submitted[0], total_sessions: 36 });
+        return savedCycle(teacherA, studentA.id, task);
+      }));
     const advanced = await success<{ progress: { total_sessions: number; completed_sessions: number } }>(
       await teacherA.patch(progressPath, { data: { plan_id: resA.plan.id, completed_sessions: 12 } }),
     );
@@ -348,7 +470,42 @@ test("security boundaries, plan replacement progress, profile phone preservation
     })).status()).toBe(409);
     const progressB = `/api/students/${studentB.id}/progress`;
     await success(await teacherB.patch(progressB, { data: { plan_id: resB.plan.id, completed_sessions: 18 } }));
-    const { plan: shortened } = await success<{ plan: Plan }>(await regenerate(teacherB, resB.plan, 12));
+    const shortened = await test.step("a delayed comment refresh cannot erase a newly accepted cycle", () =>
+      inPreview(teacherB, studentB.id, async (page) => {
+        const snapshot = cycleGate();
+        const outline = cycleGate();
+        const report = `**/api/students/${studentB.id}/report-preview`;
+        const total = page.getByRole("spinbutton", { name: "设定训练节数" });
+        const progress = page.getByRole("region", { name: "训练方案生成进度" });
+        let captured = false;
+        await page.route(report, async (route) => {
+          const response = await route.fetch();
+          captured = true;
+          await snapshot.promise;
+          return route.fulfill({ response });
+        });
+        holdOutline = outline.promise;
+        try {
+          await page.getByLabel("回复会员上课反馈或调整建议").fill("下一节先复核站姿。");
+          await page.getByRole("button", { name: "发布回复" }).click();
+          await expect.poll(() => captured).toBe(true);
+          await total.fill("12");
+          await page.getByRole("button", { name: "重新生成方案", exact: true }).click();
+          await expect(progress).toContainText("正在生成四阶段大纲", { timeout: 15_000 });
+          snapshot.release();
+          await expect(page.getByText("回复已发送。", { exact: true })).toBeVisible();
+          await page.unroute(report);
+          await expect(progress).toContainText("12 节方案");
+          await expect(total).toBeDisabled();
+          outline.release();
+          await expect(page.getByText("已按 12 节生成并保存详细方案。", { exact: true })).toBeVisible({ timeout: 25_000 });
+          return savedCycle(teacherB, studentB.id, await cycleStatus(teacherB, resB.plan.id));
+        } finally {
+          snapshot.release();
+          outline.release();
+          holdOutline = undefined;
+        }
+      }));
     await success(await teacherB.post(`/api/plans/${shortened.id}/publish`, { data: { revision: shortened.revision } }));
     const dirB = await success<typeof dirA>(await teacherB.get("/api/students"));
     expect(dirB.students.find(({ id }) => id === studentB.id)?.progress).toEqual({ total_sessions: 12, completed_sessions: 12 });
