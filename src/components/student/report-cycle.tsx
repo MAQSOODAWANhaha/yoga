@@ -2,6 +2,7 @@
 
 import { Check, CheckCircle2, ChevronDown, FilePenLine, Send, Sparkles, Target } from "lucide-react";
 import { useId, useState } from "react";
+import type { CycleTask } from "@/lib/contracts";
 import { errorMessage } from "@/lib/request";
 import { AppDialog } from "@/components/ui/dialog";
 import { AppInput } from "@/components/ui/input";
@@ -13,10 +14,14 @@ const { min: minimum, max: maximum } = cycleLessonBounds;
 const invalidSessionTotal = `请输入 ${minimum}–${maximum} 之间的整数课次。`;
 const presets = [24, 36, 48, 60];
 
+export type CycleConfirmation = { planId: string; total: number; canResend: boolean };
+
 type PlanCycleControls = {
   plan: ReportPlan;
   canPlan: boolean;
-  onSaveTotal?: (plan: ReportPlan, total: number) => Promise<void>;
+  onGenerateCycle?: (plan: ReportPlan, total: number, retryTaskId?: string) => Promise<void>;
+  checkingSubmission?: CycleConfirmation;
+  cyclePollIssue?: boolean;
   onPublishPlan?: (plan: ReportPlan) => Promise<void>;
   onEditPlan?: (plan: ReportPlan) => void;
 };
@@ -145,54 +150,116 @@ function CycleDetails({ phases, timeline }: { phases: TrainingCycle["phases"]; t
   );
 }
 
-function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycleControls) {
+const phaseStates = { pending: "待生成", running: "生成中", succeeded: "已完成", failed: "生成失败" };
+
+function GenerationProgress({ task, pollIssue, retry, submitting }: {
+  task: CycleTask;
+  pollIssue?: boolean;
+  retry?: () => void;
+  submitting?: boolean;
+}) {
+  const completed = task.phases.filter((phase) => phase.status === "succeeded").length;
+  const waiting = task.phases.some(({ status }) => status === "pending")
+    && !task.phases.some(({ status }) => status === "running");
+  const failed = task.status === "failed";
+  const failure = !task.outline_ready ? "大纲生成失败" : completed === 4 ? "校验或保存失败" : "阶段生成未完成";
+  const status = task.status === "queued" ? "已排队"
+    : failed ? failure
+    : !task.outline_ready ? "正在生成四阶段大纲"
+    : waiting ? "大纲已完成，代表课待生成"
+    : completed === 4 ? "正在校验并保存方案" : "大纲已完成，正在生成代表课";
+  const retryLabel = !task.outline_ready ? "重试生成大纲" : completed === 4 ? "重试校验与保存" : "重试失败阶段";
+
+  return (
+    <section className={styles.generation} aria-label="训练方案生成进度">
+      <div className={styles.generationHead} role="status" aria-atomic="true">
+        <strong>{task.total_sessions} 节方案 · {status}</strong>
+        <span>已完成 {completed} / 4 个阶段</span>
+      </div>
+      <ol className={styles.generationSteps} aria-label="阶段进度">
+        {task.phases.map(({ phase, title, status }) => (
+          <li key={phase} data-status={status}>
+            <div>
+              <span>第 {phase} 阶段</span>
+              <strong>{phaseStates[status]}</strong>
+            </div>
+            {title && <span>{title}</span>}
+          </li>
+        ))}
+      </ol>
+      {failed ? (
+        <div className={styles.generationFooter}>
+          <div>
+            <p role="alert" className={styles.planError}>{task.error_message || "本次规划未完成，请稍后重试。"}</p>
+            {retry && task.outline_ready && <p className={styles.muted}>
+              重试会保留大纲{completed ? `和已完成的 ${completed} 个阶段` : ""}。选择「重新生成方案」将从头开始。
+            </p>}
+          </div>
+          {retry && <button type="button" className={styles.replanButton} onClick={retry} disabled={submitting}>
+            {retryLabel}
+          </button>}
+        </div>
+      ) : (
+        <p className={styles.muted}>{pollIssue
+          ? "暂时无法刷新进度，正在重新连接。无需重复提交。"
+          : "可先离开本页，稍后从会员档案打开报告查看进度。"}</p>
+      )}
+    </section>
+  );
+}
+
+function CyclePlanner({ plan, onGenerateCycle, checkingSubmission, cyclePollIssue, onPublishPlan, onEditPlan }: PlanCycleControls) {
   const inputId = useId();
-  const { content, timeline, needs_regeneration: needsRegeneration } = plan;
+  const { content, timeline, needs_regeneration: needsRegeneration, cycle_task: task } = plan;
+  const running = task?.status === "queued" || task?.status === "running";
   const draft = plan.status === "draft";
   const recommendation = content.cycle_recommendation;
-  const defaultTotal = plan.total_sessions ?? timeline?.total_sessions ?? recommendation?.recommended_max ?? "";
+  const defaultTotal = task?.total_sessions ?? plan.total_sessions ?? timeline?.total_sessions ?? recommendation?.recommended_max ?? "";
   const generation = `${plan.id}:${plan.revision}`;
   const [selection, setSelection] = useState<{ generation: string; value: string }>();
-  const input = selection?.generation === generation ? selection.value : String(defaultTotal);
+  const input = checkingSubmission ? String(checkingSubmission.total)
+    : !running && selection?.generation === generation ? selection.value : String(defaultTotal);
   const selectedTotal = readSessionTotal(input);
   const hasPendingChange = timeline && selectedTotal !== timeline.total_sessions;
-  const [saving, setSaving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [published, setPublished] = useState(false);
   const [error, setError] = useState("");
   const [dialogError, setDialogError] = useState("");
-  const busy = saving || publishing;
-  const regenerate = !draft || Boolean(timeline) || needsRegeneration;
+  const busy = submitting || Boolean(checkingSubmission) || running || publishing;
+  const canSubmit = !submitting && !running && !publishing && (!checkingSubmission || checkingSubmission.canResend);
+  const regenerate = !draft || Boolean(timeline) || needsRegeneration || task?.status === "failed";
+  const canRetry = task?.status === "failed" && selectedTotal === task.total_sessions;
+  const saved = task?.status === "succeeded" && selection?.generation !== generation;
 
   function choose(value: string) {
     setSelection({ generation, value });
-    setNotice("");
+    setPublished(false);
     setError("");
   }
 
-  async function saveTotal() {
-    if (!onSaveTotal || busy) return;
+  async function generate(retryTaskId?: string) {
+    if (!onGenerateCycle || !canSubmit) return;
     if (selectedTotal === null) {
       setError(invalidSessionTotal);
       return;
     }
     choose(String(selectedTotal));
-    setSaving(true);
+    setSubmitting(true);
     try {
-      await onSaveTotal(plan, selectedTotal);
-      setNotice(`已按 ${selectedTotal} 节生成并保存详细方案。`);
+      await onGenerateCycle(plan, selectedTotal, retryTaskId);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   }
 
   function openPublish() {
     setDialogError("");
     setError("");
-    setNotice("");
+    setPublished(false);
     setPublishOpen(true);
   }
 
@@ -203,7 +270,7 @@ function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycl
     try {
       await onPublishPlan(plan);
       setPublishOpen(false);
-      setNotice("方案与对应完整评估报告已发布，会员可通过分享链接查看。");
+      setPublished(true);
     } catch (cause) {
       setDialogError(errorMessage(cause));
     } finally {
@@ -224,7 +291,15 @@ function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycl
               </span>
             )}
           </div>
-          {needsRegeneration ? (
+          {checkingSubmission?.canResend ? (
+            <p role="status">仍在查询提交结果。可继续等待，也可用同一请求编号再次提交。</p>
+          ) : checkingSubmission ? (
+            <p role="status">连接中断，正在确认任务是否已提交。无需重复提交。</p>
+          ) : running ? (
+            <p>{timeline ? "生成完成前，下方仍显示原方案。" : "四阶段方案完成后将自动保存为草案。"}</p>
+          ) : task?.status === "failed" ? (
+            <p>{timeline ? `本次生成失败，下方保留原有 ${timeline.total_sessions} 节方案。` : "本次规划未能完成，请查看下方提示。"}</p>
+          ) : needsRegeneration ? (
             <p role="status">当前训练方案需要更新，请重新生成方案。</p>
           ) : timeline ? (
             <p>当前详细方案：{timeline.total_sessions} 节课（约 {timeline.estimated_weeks} 周 · 按每周 {timeline.weekly_lessons} 节）· 4 个进阶周期</p>
@@ -233,7 +308,7 @@ function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycl
           )}
           {!draft && <p>重新生成后先保存为草案，确认发布后会员才能看到新方案。</p>}
         </div>
-        <form className={styles.plannerForm} noValidate onSubmit={(event) => { event.preventDefault(); void saveTotal(); }}>
+        <form className={styles.plannerForm} noValidate onSubmit={(event) => { event.preventDefault(); void generate(); }}>
           <label htmlFor={inputId}>输入节数</label>
           <AppInput
             id={inputId}
@@ -255,9 +330,10 @@ function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycl
               </button>
             ))}
           </div>
-          {onSaveTotal && (
-            <button type="submit" className={styles.replanButton} disabled={busy}>
-              <Sparkles size={15} aria-hidden="true" />{saving ? "AI 生成中…" : regenerate ? "重新生成方案" : "生成规划方案"}
+          {onGenerateCycle && (
+            <button type="submit" className={styles.replanButton} disabled={!canSubmit}>
+              <Sparkles size={15} aria-hidden="true" />{submitting ? "正在提交…" : checkingSubmission?.canResend ? "再次提交本次请求"
+                : checkingSubmission ? "正在确认…" : running ? "AI 生成中…" : regenerate ? "重新生成方案" : "生成规划方案"}
             </button>
           )}
           {draft && !needsRegeneration && onEditPlan && (
@@ -271,23 +347,22 @@ function CyclePlanner({ plan, onSaveTotal, onPublishPlan, onEditPlan }: PlanCycl
             </button>
           )}
         </form>
-        {hasPendingChange && !saving && !error && (
+        {hasPendingChange && !busy && !error && !canRetry && (
           <p role="status">{selectedTotal === null ? invalidSessionTotal : `已选中 ${selectedTotal} 节，点击「重新生成方案」后更新下方课表。`}</p>
         )}
       </div>
-      {saving && (
-        <div role="status" className={`${styles.planNotice} ui-feedback grid gap-2`}>
-          <span>正在调用 AI 为 {selectedTotal} 节定制四阶段训练方案，请稍候…</span>
-          <span aria-hidden="true" className="grid gap-1.5">
-            <span className="ui-skeleton block h-2 w-3/4" />
-            <span className="ui-skeleton block h-2 w-1/2" />
-          </span>
-        </div>
+      {!checkingSubmission && task && task.status !== "succeeded" && (
+        <GenerationProgress
+          task={task}
+          pollIssue={cyclePollIssue}
+          submitting={busy}
+          retry={canRetry && onGenerateCycle ? () => void generate(task.id) : undefined}
+        />
       )}
-      {notice && timeline && (
-        <p key={notice} role="status" className={`${styles.planNotice} ui-feedback`}>
+      {(published || saved) && timeline && !busy && (
+        <p role="status" className={`${styles.planNotice} ui-feedback`}>
           <Check size={13} className="ui-check inline mr-1" aria-hidden="true" />
-          {notice}
+          {published ? "方案与对应完整评估报告已发布，会员可通过分享链接查看。" : `已按 ${timeline.total_sessions} 节生成并保存详细方案。`}
         </p>
       )}
       {error && <p role="alert" className={styles.planError}>{error}</p>}
@@ -362,9 +437,10 @@ export function ReportCycle(props: PlanCycleControls) {
         ) : null}
       </header>
       <TrainingDirections key={`directions:${plan.id}:${plan.revision}`} content={content} />
-      {canPlan ? <CyclePlanner {...props} /> : plan.needs_regeneration && (
-        <p role="status" className={styles.muted}>详细训练方案待老师更新。</p>
-      )}
+      {canPlan ? <CyclePlanner key={plan.cycle_task?.status === "succeeded" ? undefined : plan.cycle_task?.id} {...props} />
+        : plan.cycle_task && plan.cycle_task.status !== "succeeded" ? (
+        <GenerationProgress task={plan.cycle_task} pollIssue={props.cyclePollIssue} />
+      ) : plan.needs_regeneration && <p role="status" className={styles.muted}>详细训练方案待老师更新。</p>}
       {cycle && timeline && <CycleDetails key={`${plan.id}:${plan.revision}`} phases={cycle.phases} timeline={timeline} />}
     </>
   );

@@ -1,19 +1,17 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { fromDrizzle, PgBoss, type Job } from "pg-boss";
 import { hasConfirmedReviewConsent, reviewConsentRequiredMessage } from "@/server/assessment-consent";
+import { failRunningCycles } from "@/server/cycle-failure";
 import { db, type Transaction } from "@/server/db";
-import {
-  EVALUATION_PROMPT_VERSION,
-  generateEvaluation,
-  isEvaluationMock,
-  ModelError,
-} from "@/server/model";
-import { assessmentTasks, assessments, plans } from "@/server/schema";
+import { EVALUATION_PROMPT_VERSION, generateEvaluation } from "@/server/assessment-model";
+import { isEvaluationMock, ModelError } from "@/server/model";
+import { assessmentTasks, assessments, cycleTasks, plans } from "@/server/schema";
 import { getRuntimeSettings, SettingsError } from "@/server/settings";
 import { StorageError } from "@/server/storage";
 
 // Keep the source only while a worker may still need it for a retry.
 export const finishedSnapshot = sql`${assessmentTasks.input_snapshot} - 'source_plan'`;
+export const cycleQueueName = "yoga-cycle-plan";
 const queueName = "yoga-evaluation";
 const retryLimit = 2;
 export const STALE_TASK_MS = 11 * 60 * 1000;
@@ -33,7 +31,30 @@ export async function reapStaleTasks(staleAfterMs = STALE_TASK_MS) {
   if (reaped.length) {
     console.warn("Reaped stale assessment tasks", { count: reaped.length, task_ids: reaped.map((entry) => entry.id) });
   }
-  return reaped.length;
+  const interrupted = await failRunningCycles({ cutoff }, "训练规划中断，请重试未完成的部分。");
+  if (interrupted.length) console.warn("Reaped stale cycle tasks", { task_ids: interrupted });
+  // A long but healthy backlog must not be mistaken for a lost job.
+  const waiting = await db.select({ id: cycleTasks.id }).from(cycleTasks)
+    .where(and(eq(cycleTasks.status, "queued"), lt(cycleTasks.updated_at, cutoff)));
+  const recovered = reaped.length + interrupted.length;
+  if (!waiting.length) return recovered;
+  const boss = await getEvaluationQueue();
+  // A normal backlog consists of queued jobs. Confirm them together and
+  // double-check only exceptions, including jobs currently being claimed.
+  const queued = await boss.findJobs(cycleQueueName, { queued: true, limit: Math.min(waiting.length, 100_000) });
+  const queuedIds = new Set(queued.map(({ id }) => id));
+  const lost: string[] = [];
+  for (const { id } of waiting) {
+    if (queuedIds.has(id)) continue;
+    const [job] = await boss.findJobs(cycleQueueName, { id });
+    if (!job || !["created", "retry", "active"].includes(job.state)) lost.push(id);
+  }
+  if (!lost.length) return recovered;
+  const missed = await db.update(cycleTasks)
+    .set({ status: "failed", error_message: "规划任务未能启动，请重试。", updated_at: new Date() })
+    .where(and(inArray(cycleTasks.id, lost), eq(cycleTasks.status, "queued"), lt(cycleTasks.updated_at, cutoff)))
+    .returning({ id: cycleTasks.id });
+  return recovered + missed.length;
 }
 
 export function getEvaluationQueue() {
@@ -54,6 +75,9 @@ export function getEvaluationQueue() {
         expireInSeconds: 600,
         heartbeatSeconds: 45,
       });
+      await boss.createQueue(cycleQueueName, {
+        retryLimit: 1, retryDelay: 10, expireInSeconds: 600, heartbeatSeconds: 45,
+      });
       return boss;
     } catch (error) {
       delete runtime.yogaEvaluationQueue;
@@ -64,9 +88,9 @@ export function getEvaluationQueue() {
   return runtime.yogaEvaluationQueue;
 }
 
-export async function enqueueEvaluation(tx: Transaction, taskId: string) {
+export async function enqueueTask(tx: Transaction, taskId: string, queue: typeof queueName | typeof cycleQueueName = queueName) {
   const boss = await getEvaluationQueue();
-  const id = await boss.send(queueName, { task_id: taskId }, { id: taskId, db: fromDrizzle(tx, sql) });
+  const id = await boss.send(queue, { task_id: taskId }, { id: taskId, db: fromDrizzle(tx, sql) });
   if (!id) throw new Error("Cannot enqueue assessment task");
 }
 

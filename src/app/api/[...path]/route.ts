@@ -5,11 +5,13 @@ import { assessmentInputSchema, cycleLessonBounds, photoViews, planSchema } from
 import { getAdminOverview } from "@/server/admin-overview";
 import { readStaff, requireAdmin, requireStaff } from "@/server/auth";
 import { db } from "@/server/db";
+import { getCycleTask } from "@/server/cycle-task";
+import { generatePlanCycle } from "@/server/cycle-planning";
 import { fail, HttpError, idFrom, json, parseJson, verifyOrigin } from "@/server/http";
 import { ModelError } from "@/server/model";
 import { pgErrorCode } from "@/server/pg-error";
 import {
-  addPhoto, addStudent, generateAssessment, generatePlanCycle, getStudent, newAssessment,
+  addPhoto, addStudent, generateAssessment, getStudent, newAssessment,
   publishPlan, studentDetail, updateAssessment, updatePlan, updateStudentProfile,
 } from "@/server/records";
 import { assessments, photos } from "@/server/schema";
@@ -227,13 +229,16 @@ async function dispatch(request: Request, path: string[]) {
       }));
       return json({ plan: await publishPlan(actor, planId, input.revision, input.total_sessions) });
     }
+    if (operation === "cycle" && method === "GET") return json({ task: await getCycleTask(actor, planId) });
     if (operation === "cycle" && method === "POST") {
       const input = await parseJson(request, z.object({
+        request_id: z.uuid().optional(),
         revision,
         total_sessions: z.number().int().min(cycleLessonBounds.min).max(cycleLessonBounds.max),
         weekly_lessons: z.number().int().min(1).max(7).optional(),
+        retry_task_id: z.uuid().optional(),
       }));
-      return json(await generatePlanCycle(actor, planId, input.revision, input.total_sessions, input.weekly_lessons));
+      return json({ task: await generatePlanCycle(actor, planId, input) }, 202);
     }
   }
 

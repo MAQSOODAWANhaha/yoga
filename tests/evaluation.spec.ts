@@ -8,6 +8,7 @@ import { PgBoss } from "pg-boss";
 import sharp from "sharp";
 import { blankAssessment, photoLabels, photoViews, type Photo, type PhotoView, type Plan, type Share, type StudentDetail } from "../src/lib/contracts";
 import type { ShareView } from "../src/lib/report-contracts";
+import { acceptedCycle, cycleGate, cycleOutline, cyclePhase, cycleStatus, finishCycle, generateCycle } from "./cycle-fixture";
 
 async function success<T = unknown>(response: APIResponse): Promise<T> {
   expect(response.status(), `${response.url()} ${(await response.text()).slice(0, 300)}`).toBeLessThan(300);
@@ -76,11 +77,14 @@ async function captureLayout(page: Page, testInfo: TestInfo, name: string) {
 }
 
 test("RustFS, durable evaluation, publishing and phone access are connected", async ({ playwright, browser, baseURL }, testInfo) => {
+  test.setTimeout(180_000);
   const adminEmail = process.env.ADMIN_EMAIL;
   const adminPassword = process.env.ADMIN_PASSWORD;
   const databaseUrl = process.env.DATABASE_URL;
   if (!adminEmail || !adminPassword || !baseURL || !databaseUrl) throw new Error("Provide the isolated E2E environment");
+  let phaseGate: { all: Promise<void>; third: Promise<void> } | undefined;
   const seen = {
+    phases: [] as number[],
     evaluations: [] as { text: string; images: number; fingerprints: string[]; format: string; strict: boolean }[],
     cyclePlans: [] as { text: string; format: string; strict: boolean }[],
     rejectProbe: false,
@@ -222,7 +226,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         const bytes = Buffer.from(images[0].image_url!.split(",")[1], "base64");
         const [r, g, b] = await sharp(bytes).raw().toBuffer();
         value = { color: seen.rejectProbe ? "unexpected" : r > g && r > b ? "red" : g > b ? "green" : "blue" };
-      } else if (input.text.format.name === "yoga_cycle_plan_v2") {
+      } else if (input.text.format.name === "yoga_cycle_outline") {
+        if (images.length) throw new Error("Planning must never send assessment photos");
         const promptText = items.map((entry) => entry.text ?? "").join("\n");
         seen.cyclePlans.push({
           text: promptText,
@@ -235,22 +240,27 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         const c2 = Math.max(1, Math.round(total * 0.375));
         const c3 = Math.max(1, Math.round(total * 0.3125));
         const counts = [c1, c2, c3, Math.max(1, total - c1 - c2 - c3)];
-        value = {
-          focus: "稳支撑 · 控重心",
-          retests: [
-            { lesson: Math.max(1, Math.round(total * 0.25)), views: "正/侧", focus: "核对双脚对称站姿与转身控制" },
-            { lesson: Math.max(2, Math.round(total * 0.5)), views: "三视角", focus: "全面复测站姿稳定性" },
-            { lesson: total, views: "三视角", focus: "核对阶段目标是否达到" },
-          ],
-          cycle: {
-            weekly_lessons: 3,
-            phases: cycle.phases.map((phase, idx) => ({
-              ...phase,
-              lessons: counts[idx],
-              sample_class: seen.repeatClass ? cycle.phases[0].sample_class : phase.sample_class,
-            })),
-          },
-        };
+        value = cycleOutline("稳支撑 · 控重心", cycle.phases.map((phase, idx) => ({ ...phase, lessons: counts[idx] })), [
+          { lesson: Math.max(1, Math.round(total * 0.25)), views: "正/侧", focus: "核对双脚对称站姿与转身控制" },
+          { lesson: Math.max(2, Math.round(total * 0.5)), views: "三视角", focus: "全面复测站姿稳定性" },
+          { lesson: total, views: "三视角", focus: "核对阶段目标是否达到" },
+        ]);
+      } else if (input.text.format.name === "yoga_cycle_expand_1") {
+        const { assigned_phases: assigned, outline } = JSON.parse(items[0].text!);
+        if (images.length || !input.text.format.strict || outline.phases.length !== 4 || assigned.length !== 1) {
+          throw new Error("Expected one text-only phase expansion with the complete outline");
+        }
+        const number = assigned[0];
+        seen.phases.push(number);
+        const gate = phaseGate;
+        if (gate) await gate.all;
+        const phase = cycle.phases[number - 1];
+        let sample = seen.repeatClass ? cycle.phases[0].sample_class : phase.sample_class;
+        if (gate && number === 3) {
+          await gate.third;
+          sample = { ...sample, duration_minutes: 59 };
+        }
+        value = cyclePhase(number, { ...phase, sample_class: sample });
       } else {
         seen.evaluations.push({
           images: images.length,
@@ -703,17 +713,123 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       }
       await page.getByRole("button", { name: "60节", exact: true }).click();
       await expect(total).toHaveValue("60");
+      // Lose the 202 after the server commits, and fail the first status read too.
+      const cycleRoute = "**/api/plans/*/cycle";
+      const submissions: number[] = [];
+      let statusReads = 0;
+      await page.route(cycleRoute, async (route) => {
+        if (route.request().method() === "POST") {
+          submissions.push((await route.fetch()).status());
+          return route.abort();
+        }
+        if (++statusReads === 1) return route.abort();
+        return route.continue();
+      });
       await generate.click();
+      await expect(page.getByText("连接中断，正在确认任务是否已提交。无需重复提交。")).toBeVisible();
+      await expect(total).toBeDisabled();
+      await expect(lesson).toBeVisible({ timeout: 25_000 });
+      await page.unroute(cycleRoute);
+      expect(submissions).toEqual([202]);
+      expect(statusReads).toBeGreaterThanOrEqual(2);
+      await expect(page.getByText("已按 60 节生成并保存详细方案。", { exact: true })).toBeVisible();
       await expectClassPlan(page, 60);
       const cycleInput = JSON.parse(seen.cyclePlans.at(-1)!.text);
-      expect(seen.cyclePlans.at(-1)).toMatchObject({ format: "yoga_cycle_plan_v2", strict: true });
+      expect(seen.cyclePlans.at(-1)).toMatchObject({ format: "yoga_cycle_outline", strict: true });
       expect(cycleInput.background).toEqual({ experience: body.experience, feedback: body.feedback, history: body.history });
       expect(cycleInput.observations[0]).toMatchObject({ source: "reported", evidence: "老师录入的课堂反馈。", impact: "练习中转向时需要扶椅。" });
       expect(cycleInput.observations.some((item: { comparable: boolean | null }) => item.comparable === false)).toBe(false);
       await expect(replan).toBeEnabled();
       await total.fill("48");
       await expectClassPlan(page, 60);
-      await replan.click();
+
+      // Hold all replies until four requests are in flight. Finish phase 3 last with a bad duration.
+      const oldDraft = (await detail()).plans[0];
+      const planPath = `/api/plans/${oldDraft.id}`;
+      const cyclePath = `${planPath}/cycle`;
+      const calls = seen.phases.length;
+      const outlines = seen.cyclePlans.length;
+      const gate = cycleGate();
+      const third = cycleGate();
+      const progress = page.getByRole("region", { name: "训练方案生成进度", exact: true });
+      const retry = progress.getByRole("button", { name: "重试失败阶段", exact: true });
+      const settings = { revision: oldDraft.revision, total_sessions: 48 };
+      phaseGate = { all: gate.promise, third: third.promise };
+      try {
+        await replan.click();
+        await expect.poll(() => seen.phases.slice(calls).sort(), { timeout: 20_000 }).toEqual([1, 2, 3, 4]);
+        expect(seen.cyclePlans).toHaveLength(outlines + 1);
+        expect((await teacher.post(cyclePath, { data: { ...settings, retry_task_id: randomUUID() } })).status()).toBe(409);
+        expect((await teacher.post(cyclePath, { data: { ...settings, total_sessions: 36 } })).status()).toBe(409);
+        expect((await teacher.patch(planPath, { data: { revision: oldDraft.revision, content: oldDraft.content } })).status()).toBe(409);
+        expect((await teacher.post(`${planPath}/publish`, { data: { revision: oldDraft.revision } })).status()).toBe(409);
+        expect((await other.get(cyclePath)).status()).toBe(404);
+        expect((await guest.get(cyclePath)).status()).toBe(401);
+
+        gate.release();
+        await expect(progress).toContainText("已完成 3 / 4 个阶段", { timeout: 15_000 });
+        const active = await cycleStatus(teacher, oldDraft.id);
+        expect(active).toMatchObject({ status: "running", outline_ready: true, ...settings });
+        expect(active.phases.map(({ status }) => status)).toEqual(["succeeded", "succeeded", "running", "succeeded"]);
+        expect(active).not.toHaveProperty("outline");
+        expect(active).not.toHaveProperty("phase_details");
+        expect(await cycleStatus(admin, oldDraft.id)).toEqual(active);
+        const partial = await success<ShareView>(await teacher.get(previewPath));
+        expect(partial.plans[0].cycle_task).toEqual(active);
+        expect(partial.plans[0].total_sessions).toBe(60);
+        expect((await shared()).plans).toEqual([]);
+
+        await page.reload();
+        await expect(progress).toContainText("已完成 3 / 4 个阶段");
+        await expect(progress.getByRole("listitem").nth(2)).toContainText("生成中");
+        await expect(total).toHaveValue("48");
+        await expect(total).toBeDisabled();
+        await expect(page.getByRole("button", { name: "编辑草案", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "确认发布方案", exact: true })).toBeDisabled();
+        await expectClassPlan(page, 60);
+      } finally {
+        phaseGate = undefined;
+        gate.release();
+        third.release();
+      }
+      await expect(retry).toBeVisible({ timeout: 15_000 });
+      await page.setViewportSize({ width: 320, height: 760 });
+      await page.reload();
+      await expect(retry).toBeVisible();
+      await expect(progress.getByRole("listitem").nth(2)).toContainText("生成失败");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      const failed = await cycleStatus(teacher, oldDraft.id);
+      expect(failed).toMatchObject({ status: "failed", outline_ready: true, result_plan_id: null });
+      expect(failed.phases.map(({ status }) => status)).toEqual(["succeeded", "succeeded", "failed", "succeeded"]);
+      expect((await detail()).plans[0]).toEqual(oldDraft);
+      // Replaying a lost acknowledgement must not restart a failed paid job.
+      const replay = await teacher.post(cyclePath, { data: { ...settings, request_id: failed.request_id } });
+      expect(replay.status()).toBe(202);
+      expect(await replay.json()).toEqual({ task: failed });
+      expect((await teacher.post(cyclePath, {
+        data: { ...settings, request_id: failed.request_id, total_sessions: 60 },
+      })).status()).toBe(409);
+      expect((await teacher.post(cyclePath, {
+        data: { ...settings, total_sessions: 60, retry_task_id: failed.id },
+      })).status()).toBe(409);
+      const retried = page.waitForResponse((response) => response.url().endsWith(cyclePath) && response.request().method() === "POST");
+      await retry.click();
+      const response = await retried;
+      expect(response.status()).toBe(202);
+      const retryBody = response.request().postDataJSON();
+      expect(retryBody).toEqual({ ...settings, request_id: expect.any(String), retry_task_id: failed.id });
+      expect(retryBody.request_id).not.toBe(failed.request_id);
+      const accepted = (await response.json()).task;
+      expect(accepted.id).not.toBe(failed.id);
+      expect(accepted.request_id).toBe(retryBody.request_id);
+      await expect(page.getByText("已按 48 节生成并保存详细方案。", { exact: true })).toBeVisible({ timeout: 25_000 });
+      await expect(progress).toHaveCount(0);
+      const savedReplay = await teacher.post(cyclePath, { data: retryBody });
+      expect(savedReplay.status()).toBe(202);
+      expect(await savedReplay.json()).toMatchObject({ task: { id: accepted.id, status: "succeeded", result_plan_id: oldDraft.id } });
+      expect(seen.phases.slice(calls + 4)).toEqual([3]);
+      expect(seen.cyclePlans).toHaveLength(outlines + 1);
+      await page.setViewportSize({ width: 1280, height: 1024 });
       await expect(total).toHaveValue("48");
       await expectClassPlan(page, 48);
       await page.reload();
@@ -790,9 +906,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       const { plan: edited } = await success<{ plan: Plan }>(
         await teacher.patch(`/api/plans/${draft.id}`, { data: { revision: draft.revision, content } }),
       );
-      const { plan: planned } = await success<{ plan: Plan }>(
-        await teacher.post(`/api/plans/${draft.id}/cycle`, { data: { revision: edited.revision, total_sessions: 48 } }),
-      );
+      const planned = await generateCycle(teacher, student.id, edited, 48);
       return (await success<{ plan: Plan }>(
         await teacher.post(`/api/plans/${draft.id}/publish`, { data: { revision: planned.revision } }),
       )).plan;
@@ -817,12 +931,13 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect(initialReportPlan?.content).not.toHaveProperty("schedule");
     expect(initialReportPlan?.timeline).toMatchObject(defaultTimeline);
     seen.repeatClass = true;
-    const rejectedCycle = await teacher.post(`/api/plans/${firstPlan.id}/cycle`, {
+    const repeatedTask = await acceptedCycle(await teacher.post(`/api/plans/${firstPlan.id}/cycle`, {
       data: { revision: firstPlan.revision, total_sessions: 36 },
-    });
+    }));
+    const rejectedCycle = await finishCycle(teacher, repeatedTask);
     seen.repeatClass = false;
-    expect(rejectedCycle.status()).toBe(502);
-    expect(await rejectedCycle.json()).toMatchObject({ error: expect.stringContaining("重复") });
+    expect(rejectedCycle).toMatchObject({ status: "failed", error_message: expect.stringContaining("重复"), result_plan_id: null });
+    expect(rejectedCycle.phases.map((phase) => phase.status)).toEqual(["succeeded", "failed", "failed", "failed"]);
     expect((await detail()).plans).toMatchObject([{ id: firstPlan.id, status: "published" }]);
     expect((await shared()).plans).toEqual([initialReportPlan]);
     const initialBack = initialView!.photos.find((photo) => photo.view === "back")!;
@@ -946,9 +1061,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       content: { nutrition: { daily_kcal: 1850, weight_goal: null } },
     });
     const draftPath = `/api/plans/${draftWithNutrition.id}`;
-    const { plan: plannedReview } = await success<{ plan: Plan }>(await teacher.post(`${draftPath}/cycle`, {
-      data: { revision: draftWithNutrition.revision, total_sessions: 48 },
-    }));
+    const plannedReview = await generateCycle(teacher, student.id, draftWithNutrition, 48);
     const legacyAnalysis = new Pool({ connectionString: databaseUrl });
     try {
       const { rowCount } = await legacyAnalysis.query(
@@ -973,9 +1086,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
     expect((await detail()).plans).toMatchObject([{ id: firstPlan.id, status: "published" }]);
     expect((await teacher.post(`${draftPath}/publish`, { data: { revision: plannedReview.revision } })).status()).toBe(404);
     // 发起复测后重新生成并发布同阶段方案，复测分析应对照此时生效的方案。
-    const { plan: replacement } = await success<{ plan: Plan }>(await teacher.post(`/api/plans/${firstPlan.id}/cycle`, {
-      data: { revision: firstPlan.revision, total_sessions: 36 },
-    }));
+    const replacement = await generateCycle(teacher, student.id, firstPlan, 36);
     const callsBeforeBlockedReview = seen.evaluations.length;
     expect((await requestGeneration(review)).status()).toBe(409);
     expect(seen.evaluations).toHaveLength(callsBeforeBlockedReview);
@@ -990,9 +1101,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         },
       },
     }));
-    const { plan: planned } = await success<{ plan: Plan }>(await teacher.post(`/api/plans/${replacement.id}/cycle`, {
-      data: { revision: edited.revision, total_sessions: 48 },
-    }));
+    const planned = await generateCycle(teacher, student.id, edited, 48);
     expect((await shared()).plans).toEqual([initialReportPlan]);
     const revisedFirstPlan = (await success<{ plan: Plan }>(await teacher.post(`/api/plans/${replacement.id}/publish`, {
       data: { revision: planned.revision },
@@ -1382,8 +1491,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         (res) => res.url().includes("/api/plans/") && res.url().endsWith("/cycle") && res.request().method() === "POST",
       );
       await staffPage.getByRole("button", { name: "生成规划方案", exact: true }).click();
-      expect((await cycleApiResponse).status()).toBe(200);
-      await expect(staffPage.getByText("已按 36 节生成并保存详细方案。", { exact: true })).toBeVisible();
+      expect((await cycleApiResponse).status()).toBe(202);
+      await expect(staffPage.getByText("已按 36 节生成并保存详细方案。", { exact: true })).toBeVisible({ timeout: 25_000 });
       await staffPage.reload();
       await expect(staffPage.getByText("当前详细方案：36 节课（约 12 周 · 按每周 3 节）· 4 个进阶周期")).toBeVisible();
       await expectClassPlan(staffPage, 36);
@@ -1486,8 +1595,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         (res) => res.url().endsWith(`/api/plans/${reviewDraft.id}/cycle`) && res.request().method() === "POST",
       );
       await replanButton.click();
-      expect((await replanCycleApiResponse).status()).toBe(200);
-      await expect(staffPage.getByText("已按 48 节生成并保存详细方案。", { exact: true })).toBeVisible();
+      expect((await replanCycleApiResponse).status()).toBe(202);
+      await expect(staffPage.getByText("已按 48 节生成并保存详细方案。", { exact: true })).toBeVisible({ timeout: 25_000 });
       expect(seen.evaluations).toHaveLength(priorAnalyses);
       const pending = await currentDraft();
       expect(pending.id).not.toBe(reviewDraft.id);
@@ -1556,9 +1665,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       needs_regeneration: true, total_sessions: 48, content: { goals: latestPlan.content.goals, training_directions: [] },
     });
     const evaluationCount = seen.evaluations.length;
-    const { plan: repaired } = await success<{ plan: Plan }>(await teacher.post(`/api/plans/${latestPlan.id}/cycle`, {
-      data: { revision: latestPlan.revision, total_sessions: 36 },
-    }));
+    const repaired = await generateCycle(teacher, student.id, latestPlan, 36);
     expect(seen.evaluations).toHaveLength(evaluationCount);
     expect(repaired.content.training_directions).toEqual(
       repaired.content.cycle!.phases.map(({ title, target, guidance }) => ({ title, target, guidance })),

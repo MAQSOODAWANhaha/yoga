@@ -1,5 +1,5 @@
 import type { BodyReportMetrics } from "./assessment-metrics";
-import type { Assessment, AssessmentResult, Comment, Photo, PhotoMark, Plan, PlanContent, PostureMetric, postureGrades } from "./contracts";
+import type { Assessment, AssessmentResult, Comment, CycleTask, Photo, PhotoMark, Plan, PlanContent, PostureMetric, postureGrades } from "./contracts";
 
 export type PostureGrade = typeof postureGrades[number];
 import type { CycleTimeline } from "./training-cycle";
@@ -90,6 +90,8 @@ export type ReportPlanContent = Pick<
 export type ReportPlan = Pick<Plan, "id" | "assessment_id" | "stage" | "status" | "revision" | "created_at" | "published_at"> & {
   content: ReportPlanContent;
   needs_regeneration: boolean;
+  /** 仅员工预览，阶段正文通过全部校验并保存后才进入方案。 */
+  cycle_task?: CycleTask;
   timeline?: CycleTimeline;
   total_sessions?: number | null;
   /** 生效方案的累计已完成节数，草案为 null */

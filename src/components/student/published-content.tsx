@@ -20,7 +20,7 @@ import { FoldSection, FoldTitle, ReportFoldProvider, useFoldEnabled } from "./re
 import { HistoryPicker, ProgressHero } from "./report-member";
 import { type SendComment, UnifiedComments } from "./report-comments";
 import { NutritionCard, RecoveryCard, retestBadge, RetestPlanCard } from "./report-companions";
-import { ReportCycle } from "./report-cycle";
+import { ReportCycle, type CycleConfirmation } from "./report-cycle";
 import { assessmentName, Chapter, isoDateText, metricFormatter } from "./report-format";
 import L from "./report-layout.module.css";
 import styles from "./report.module.css";
@@ -186,7 +186,9 @@ export function PublishedContent({
   previewDesktopBack,
   previewActions,
   canPlan = false,
-  onSaveTotal,
+  onGenerateCycle,
+  cycleConfirmation,
+  failedPollTaskId,
   onPublishPlan,
   onEditPlan,
 }: {
@@ -202,7 +204,9 @@ export function PublishedContent({
   previewDesktopBack?: ReactNode;
   previewActions?: (assessment: ReportAssessment | undefined, commentCount: number) => ReactNode;
   canPlan?: boolean;
-  onSaveTotal?: (plan: ReportPlan, total: number) => Promise<void>;
+  onGenerateCycle?: (plan: ReportPlan, total: number, retryTaskId?: string) => Promise<void>;
+  cycleConfirmation?: CycleConfirmation;
+  failedPollTaskId?: string;
   onPublishPlan?: (plan: ReportPlan) => Promise<void>;
   onEditPlan?: (plan: ReportPlan) => void;
 }) {
@@ -371,7 +375,9 @@ export function PublishedContent({
                     key={plan.assessment_id}
                     plan={plan}
                     canPlan={canManagePlan}
-                    onSaveTotal={onSaveTotal}
+                    onGenerateCycle={onGenerateCycle}
+                    checkingSubmission={cycleConfirmation?.planId === plan.id ? cycleConfirmation : undefined}
+                    cyclePollIssue={Boolean(failedPollTaskId && failedPollTaskId === plan.cycle_task?.id)}
                     onPublishPlan={onPublishPlan}
                     onEditPlan={onEditPlan}
                   />

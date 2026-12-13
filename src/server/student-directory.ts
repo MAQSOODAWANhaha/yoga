@@ -6,7 +6,7 @@ import type { StudentDirectoryEntry, StudentDirectoryStatus, StudentTrainingProg
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
 import { latestPublishedPlan } from "./records";
-import { assessments, assessmentTasks, comments, photos, plans, students, trainingProgress, user } from "./schema";
+import { assessments, assessmentTasks, comments, cycleTasks, photos, plans, students, trainingProgress, user } from "./schema";
 import { lockOwnedStudent } from "./student-access";
 
 const shanghaiDay = new Intl.DateTimeFormat("sv-SE", {
@@ -202,6 +202,7 @@ export async function updateStudentArchive(actor: StaffUser, studentId: string, 
   return db.transaction(async (tx) => {
     const student = await lockOwnedStudent(tx, actor, studentId);
     if (archived !== Boolean(student.archived_at)) {
+      if (archived) await tx.delete(cycleTasks).where(eq(cycleTasks.student_id, studentId));
       await tx.update(students).set({ archived_at: archived ? new Date() : null }).where(eq(students.id, studentId));
     }
     return archived;

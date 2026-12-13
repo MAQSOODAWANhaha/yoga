@@ -38,22 +38,27 @@ export function plannedCycleTotal(cycle?: TrainingCycle): number | null {
   return total >= cycleLessonBounds.min && total <= cycleLessonBounds.max ? total : null;
 }
 
-/** Each phase must have its own practice sequence. */
-export function validSampleClasses(phases: TrainingCycle["phases"]) {
+/** Return 1-based phase numbers. Keep the first valid occurrence of each sequence. */
+export function invalidSampleClassPhases(phases: Pick<TrainingCycle["phases"][number], "sample_class">[]) {
   const combinations = new Set<string>();
-  for (const phase of phases) {
+  const invalid: number[] = [];
+  for (const [index, phase] of phases.entries()) {
     const lesson = sampleClassSchema.safeParse(phase.sample_class);
-    if (!lesson.success) return false;
+    if (!lesson.success) {
+      invalid.push(index + 1);
+      continue;
+    }
     // Compare the practice blocks, excluding preparation, separate warm-up and cool-down.
     const { blocks } = lesson.data;
     const main = blocks.slice(blocks.length >= 5 ? 2 : 1, -1).map(({ instruction }) =>
       instruction.normalize("NFKC").replace(/\s/g, "")
         .replace(/[\d一二两三四五六七八九十百]+(?:[×xX*至到~～—–-][\d一二两三四五六七八九十百]+)+/gu, "#")
         .replace(/[\d一二两三四五六七八九十百]+(?=次|组|轮|秒|分钟|拍|个|遍|趟|回|呼吸|步)/gu, "#"));
-    if (new Set(main).size === 1) return false;
-    combinations.add(JSON.stringify(main));
+    const sequence = JSON.stringify(main);
+    if (new Set(main).size === 1 || combinations.has(sequence)) invalid.push(index + 1);
+    else combinations.add(sequence);
   }
-  return combinations.size === phases.length;
+  return invalid;
 }
 
 export function completeCycleTotal(cycle?: TrainingCycle, retests?: PlanContent["retests"]): number | null {
@@ -62,7 +67,7 @@ export function completeCycleTotal(cycle?: TrainingCycle, retests?: PlanContent[
   const hasText = (text?: string) => typeof text === "string" && text.trim().length > 0;
   if (!cycle.phases.every(({ title, guidance, target, milestone, weekly_action, daily_action }) =>
     [title, guidance, target, milestone, weekly_action, daily_action].every(hasText))) return null;
-  if (!validSampleClasses(cycle.phases)) return null;
+  if (invalidSampleClassPhases(cycle.phases).length > 0) return null;
   if (!retests.every(({ lesson, views, focus }, index) =>
     Number.isInteger(lesson) && lesson > (retests[index - 1]?.lesson ?? 0) && hasText(views) && hasText(focus))) return null;
   return total;

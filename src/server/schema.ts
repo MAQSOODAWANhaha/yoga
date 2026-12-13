@@ -3,8 +3,9 @@ import {
   boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index,
 } from "drizzle-orm/pg-core";
 import type {
-  AssessmentResult, AssessmentTask, Comment, PhotoView, PlanContent, PostureMetric,
+  AssessmentResult, AssessmentTask, Comment, CycleTask, PhotoView, PlanContent, PostureMetric,
 } from "@/lib/contracts";
+import type { CycleOutline, CyclePhaseDetail } from "./cycle-model";
 import type { StoredAssessmentInput } from "./assessment-consent";
 
 const date = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -157,6 +158,34 @@ export const plans = pgTable("training_plan", {
   index("plan_student_stage_idx").on(table.student_id, table.stage),
   index("plan_assessment_status_idx").on(table.assessment_id, table.status),
   uniqueIndex("plan_student_status_unique").on(table.student_id, table.status),
+]);
+
+// The source plan and assessment task identify immutable input. Keep only the
+// latest attempt per student, and discard intermediate content on success.
+export const cycleTasks = pgTable("cycle_task", {
+  id: uuid().primaryKey().defaultRandom(),
+  request_id: uuid().notNull().defaultRandom(),
+  retry_task_id: uuid(),
+  student_id: uuid().notNull().references(() => students.id),
+  teacher_id: text().notNull().references(() => user.id, { onDelete: "cascade" }),
+  plan_id: uuid().notNull().references(() => plans.id, { onDelete: "cascade" }),
+  revision: integer().notNull(),
+  assessment_task_id: uuid(),
+  total_sessions: integer().notNull(),
+  weekly_lessons: integer().notNull(),
+  status: text().$type<CycleTask["status"]>().notNull().default("queued"),
+  outline: jsonb().$type<CycleOutline>(),
+  phase_details: jsonb().$type<CyclePhaseDetail[]>().notNull().default([]),
+  running_phases: integer().array().notNull().default([]),
+  failed_phases: integer().array().notNull().default([]),
+  error_message: text(),
+  result_plan_id: uuid().references(() => plans.id, { onDelete: "cascade" }),
+  created_at: created(),
+  updated_at: updated(),
+}, (table) => [
+  uniqueIndex("cycle_task_student_unique").on(table.student_id),
+  index("cycle_task_running_idx").on(table.updated_at).where(sql`${table.status} = 'running'`),
+  check("cycle_task_sessions_check", sql`${table.total_sessions} between 12 and 120 and ${table.weekly_lessons} between 1 and 7`),
 ]);
 
 export const trainingProgress = pgTable("training_progress", {
