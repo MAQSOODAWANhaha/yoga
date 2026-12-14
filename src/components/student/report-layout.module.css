@@ -189,14 +189,15 @@
 .sectionHead h2 { font-size: 1.25rem; font-weight: var(--weight-semibold); color: var(--report-ink); }
 .sectionHead p { color: var(--report-quiet); font-size: 0.875rem; }
 .deskSectionHead { display: none; }
-/* 会员手机端折叠章节：每章一张卡片，收起时只留标题行 */
+/* 手机端折叠章节（会员与老师预览）：每章一张卡片，收起时只留标题行 */
 .section[data-fold] { gap: 0.75rem; padding: 0.5rem 1rem; border-radius: var(--radius-md); background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .section[data-fold="open"] { padding-block-end: 1rem; }
 .section[data-fold="closed"] > :not(header) { display: none; }
 .section[data-fold] .sectionHead { align-items: center; }
 .section[data-fold] .sectionHead h2 { font-size: 1.0625rem; }
 .section[data-fold="closed"] .sectionHead > :not(div:first-child) { display: none; }
-.section[data-fold] .sectionHead > div:first-child { flex: 1; }
+/* 标题区至少保留 12rem，右侧工具放不下时换到下一行，不挤压标题 */
+.section[data-fold] .sectionHead > div:first-child { flex: 1 1 12rem; }
 .section[data-fold] .sectionHead h2 { display: block; width: 100%; }
 .section[data-fold="closed"] .sectionHead p { display: none; }
 .sectionAsideText { color: var(--report-quiet); font-size: 0.75rem; }
@@ -221,7 +222,6 @@
 .orderLifestyle { order: 8; }
 .orderPair { order: 9; display: grid; gap: 1.5rem; }
 .orderTraining { order: 10; }
-.orderReviewNotes { order: 11; }
 .orderComments { order: 12; }
 
 /* 身体亮点与风险 */
@@ -565,7 +565,7 @@
   .topIssueName { font-size: 1rem; }
 
   .flow { gap: 2.5rem; margin-top: 1rem; }
-  .orderIssues, .orderRegions, .orderMetrics, .orderPhotos, .orderHighlights, .orderAnalysis, .orderPatterns, .orderLifestyle, .orderPair, .orderTraining, .orderReviewNotes, .orderComments { order: 0; }
+  .orderIssues, .orderRegions, .orderMetrics, .orderPhotos, .orderHighlights, .orderAnalysis, .orderPatterns, .orderLifestyle, .orderPair, .orderTraining, .orderComments { order: 0; }
 
   /* 风险与亮点平均分割，内容量接近时不再一侧拥挤一侧留白 */
   .highlightsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; align-items: stretch; }

@@ -123,6 +123,26 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
 
   useSlidingIndicator(scrollerRef, `${active}|${present.length}`);
 
+  // 两端还有未显示的章节时显示渐隐，提示可以横向滑动
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const track = scroller?.parentElement;
+    if (!scroller || !track) return;
+    const update = () => {
+      const { scrollLeft, clientWidth, scrollWidth } = scroller;
+      track.toggleAttribute("data-fade-start", scrollLeft > 2);
+      track.toggleAttribute("data-fade-end", scrollLeft + clientWidth < scrollWidth - 2);
+    };
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [present.length]);
+
   if (present.length < 2) return null;
 
   function jump(event: MouseEvent<HTMLAnchorElement>, id: string) {
@@ -136,19 +156,21 @@ export function ReportChapterNav({ chapters }: { chapters: ReportChapter[] }) {
 
   return (
     <nav ref={barRef} aria-label="报告章节" className={styles.bar}>
-      <div ref={scrollerRef} className={`${styles.scroller} ui-indicator`}>
-        {present.map((chapter) => (
-          <a
-            key={chapter.id}
-            href={`#${chapter.id}`}
-            data-chapter={chapter.id}
-            className={styles.tab}
-            aria-current={active === chapter.id ? "true" : undefined}
-            onClick={(event) => jump(event, chapter.id)}
-          >
-            {chapter.label}
-          </a>
-        ))}
+      <div className={styles.track}>
+        <div ref={scrollerRef} className={`${styles.scroller} ui-indicator`}>
+          {present.map((chapter) => (
+            <a
+              key={chapter.id}
+              href={`#${chapter.id}`}
+              data-chapter={chapter.id}
+              className={styles.tab}
+              aria-current={active === chapter.id ? "true" : undefined}
+              onClick={(event) => jump(event, chapter.id)}
+            >
+              {chapter.label}
+            </a>
+          ))}
+        </div>
       </div>
     </nav>
   );
