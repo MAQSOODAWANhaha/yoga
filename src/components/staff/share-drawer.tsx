@@ -259,12 +259,12 @@ function ShareDrawerBody({
                 readOnly
                 aria-label="专属分享链接"
                 value={fullUrl}
-                className="min-h-8 flex-1 text-xs tabular-nums"
+                className="min-h-8 basis-full text-xs tabular-nums sm:basis-0 sm:flex-1"
               />
               <button
                 type="button"
                 onClick={() => void copy(fullUrl, "已复制专属分享链接。")}
-                className="inline-flex min-h-8 items-center gap-1 rounded-full bg-primary px-3 text-xs font-medium text-white hover:bg-primary-hover"
+                className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-full bg-primary px-3 text-xs font-medium text-white hover:bg-primary-hover sm:flex-none"
               >
                 <Copy size={13} aria-hidden="true" />复制链接
               </button>

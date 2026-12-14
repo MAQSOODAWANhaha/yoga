@@ -278,6 +278,9 @@ function CyclePlanner({ plan, onGenerateCycle, checkingSubmission, cyclePollIssu
     }
   }
 
+  // 可发布草案时「确认发布方案」是唯一的实心主按钮，重新生成降为次要按钮
+  const canPublish = Boolean(draft && timeline && onPublishPlan);
+
   return (
     <>
       <div className={styles.cycleControls}>
@@ -309,20 +312,22 @@ function CyclePlanner({ plan, onGenerateCycle, checkingSubmission, cyclePollIssu
           {!draft && <p>重新生成后先保存为草案，确认发布后会员才能看到新方案。</p>}
         </div>
         <form className={styles.plannerForm} noValidate onSubmit={(event) => { event.preventDefault(); void generate(); }}>
-          <label htmlFor={inputId}>输入节数</label>
-          <AppInput
-            id={inputId}
-            aria-label="设定训练节数"
-            className="min-h-9 w-20 px-2.5 text-center text-sm font-semibold tabular-nums"
-            type="number"
-            inputMode="numeric"
-            placeholder={`${minimum}–${maximum}`}
-            min={minimum}
-            max={maximum}
-            disabled={busy}
-            value={input}
-            onChange={(event) => choose(event.target.value)}
-          />
+          <div className={styles.plannerTotal}>
+            <label htmlFor={inputId}>输入节数</label>
+            <AppInput
+              id={inputId}
+              aria-label="设定训练节数"
+              className="min-h-9 w-20 px-2.5 text-center text-sm font-semibold tabular-nums"
+              type="number"
+              inputMode="numeric"
+              placeholder={`${minimum}–${maximum}`}
+              min={minimum}
+              max={maximum}
+              disabled={busy}
+              value={input}
+              onChange={(event) => choose(event.target.value)}
+            />
+          </div>
           <div role="group" aria-label="建议课次数" className={styles.plannerPresets}>
             {presets.map((preset) => (
               <button key={preset} type="button" disabled={busy} aria-pressed={preset === selectedTotal} onClick={() => choose(String(preset))}>
@@ -330,22 +335,24 @@ function CyclePlanner({ plan, onGenerateCycle, checkingSubmission, cyclePollIssu
               </button>
             ))}
           </div>
-          {onGenerateCycle && (
-            <button type="submit" className={styles.replanButton} disabled={!canSubmit}>
-              <Sparkles size={15} aria-hidden="true" />{submitting ? "正在提交…" : checkingSubmission?.canResend ? "再次提交本次请求"
-                : checkingSubmission ? "正在确认…" : running ? "AI 生成中…" : regenerate ? "重新生成方案" : "生成规划方案"}
-            </button>
-          )}
-          {draft && !needsRegeneration && onEditPlan && (
-            <button type="button" className={styles.replanSecondaryBtn} disabled={busy} onClick={() => onEditPlan(plan)}>
-              <FilePenLine size={15} aria-hidden="true" />编辑草案
-            </button>
-          )}
-          {draft && timeline && onPublishPlan && (
-            <button type="button" className={styles.publishPlanButton} disabled={busy || hasPendingChange} onClick={openPublish}>
-              <Send size={15} aria-hidden="true" />确认发布方案
-            </button>
-          )}
+          <div className={styles.plannerActions}>
+            {onGenerateCycle && (
+              <button type="submit" className={styles.replanButton} data-secondary={canPublish || undefined} disabled={!canSubmit}>
+                <Sparkles size={15} aria-hidden="true" />{submitting ? "正在提交…" : checkingSubmission?.canResend ? "再次提交本次请求"
+                  : checkingSubmission ? "正在确认…" : running ? "AI 生成中…" : regenerate ? "重新生成方案" : "生成规划方案"}
+              </button>
+            )}
+            {draft && !needsRegeneration && onEditPlan && (
+              <button type="button" className={styles.replanSecondaryBtn} disabled={busy} onClick={() => onEditPlan(plan)}>
+                <FilePenLine size={15} aria-hidden="true" />编辑草案
+              </button>
+            )}
+            {canPublish && (
+              <button type="button" className={styles.publishPlanButton} disabled={busy || hasPendingChange} onClick={openPublish}>
+                <Send size={15} aria-hidden="true" />确认发布方案
+              </button>
+            )}
+          </div>
         </form>
         {hasPendingChange && !busy && !error && !canRetry && (
           <p role="status">{selectedTotal === null ? invalidSessionTotal : `已选中 ${selectedTotal} 节，点击「重新生成方案」后更新下方课表。`}</p>

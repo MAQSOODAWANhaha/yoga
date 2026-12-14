@@ -159,9 +159,13 @@
   background: var(--surface-subtle);
 }
 .cycleControls p { color: var(--report-quiet); font-size: 0.75rem; }
-.plannerForm, .plannerPresets { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem; }
-.plannerForm { font-size: 0.75rem; font-weight: var(--weight-medium); }
+/* 手机：节数输入、四个等宽快捷节数、操作按钮各占一行；桌面（64rem 起）合并为一行 */
+.plannerForm { display: grid; flex: 1 1 100%; min-width: 0; gap: 0.5rem; font-size: 0.75rem; font-weight: var(--weight-medium); }
+.plannerTotal { display: flex; align-items: center; gap: 0.5rem; }
 .plannerForm label { color: var(--report-quiet); }
+.plannerPresets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.375rem; }
+.plannerActions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.plannerActions > button { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
 .plannerPresets button, .replanButton {
   min-height: 2.25rem;
   border: 1px solid var(--report-outline);
@@ -181,6 +185,8 @@
   color: white;
 }
 .replanButton:hover:not(:disabled) { background: var(--report-primary-hover); }
+.replanButton[data-secondary] { border-color: var(--report-outline); background: var(--report-surface); color: var(--report-ink); }
+.replanButton[data-secondary]:hover:not(:disabled) { background: var(--report-low); }
 .replanButton:disabled { opacity: 0.55; }
 .cycleControls h4 { color: var(--report-quiet); font-size: 0.8125rem; font-weight: var(--weight-medium); }
 .plannerPresets button:disabled { opacity: 0.55; }
@@ -188,8 +194,10 @@
 @media (min-width: 64rem) {
   .mobileCycleHead { display: none; }
   .cycleControls { padding: 1.25rem; }
-  .plannerForm, .plannerPresets { gap: 0.25rem 0.5rem; }
+  .plannerForm { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .plannerPresets { display: flex; gap: 0.5rem; }
   .plannerPresets button { padding-inline: 0.75rem; }
+  .plannerActions > button { flex: none; }
 }
 
 .publishPlanButton {
@@ -198,15 +206,15 @@
   align-items: center;
   justify-content: center;
   gap: 0.3125rem;
-  border: 1px solid var(--report-secondary);
+  border: 1px solid var(--report-pine);
   border-radius: var(--radius-pill);
   padding-inline: 0.875rem;
-  background: var(--report-secondary);
+  background: var(--report-pine);
   color: #fff;
   font-size: 0.75rem;
   font-weight: var(--weight-medium);
 }
-.publishPlanButton:hover:not(:disabled) { background: var(--report-mint-ink); border-color: var(--report-mint-ink); }
+.publishPlanButton:hover:not(:disabled) { background: var(--report-primary-hover); border-color: var(--report-primary-hover); }
 .publishPlanButton:disabled { opacity: 0.55; }
 
 .publishedBadge {

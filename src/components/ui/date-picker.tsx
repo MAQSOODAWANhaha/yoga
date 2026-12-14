@@ -143,7 +143,7 @@ export function AppDatePicker({
             type="button"
             disabled={disabled}
             aria-label={ariaLabel}
-            className="flex min-h-[2.625rem] w-full min-w-0 items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--field-border)] bg-white px-3 text-left text-sm transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70"
+            className="flex min-h-[2.625rem] w-full min-w-0 items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--field-border)] bg-white px-3 text-left transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70"
           >
             <span className={`min-w-0 truncate tabular-nums ${dateKey ? "text-ink" : "text-outline"}`}>
               {displayLabel}

@@ -840,6 +840,10 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       for (const { width, height } of [{ width: 1280, height: 1024 }, { width: 390, height: 956 }]) {
         await page.setViewportSize({ width, height });
         if (width === 390) {
+          // 老师手机预览同样折叠，有方案时默认展开训练规划
+          await expect(page.locator("#report-training")).toHaveAttribute("data-fold", "open");
+          await expect(page.locator("#report-photos")).toHaveAttribute("data-fold", "closed");
+          await expect(page.getByText("方案草案 · 未发布", { exact: true })).toBeVisible();
           await expect(page.getByRole("heading", { name: "训练方向与周期规划", exact: true })).toBeVisible();
           await expectClassPlan(page, 48);
           await expectSampleClass(page.locator("#report-training"), 0);
@@ -853,6 +857,7 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
         }
         if (process.env.YOGA_CAPTURE_LAYOUT === "1") {
           const photos = page.locator("#report-photos");
+          await openChapter(page, "report-photos");
           await expect(photos.getByRole("img")).toHaveCount(3);
           await photos.scrollIntoViewIfNeeded();
           await expect.poll(() => photos.getByRole("img").evaluateAll((images) =>
@@ -1435,7 +1440,8 @@ test("RustFS, durable evaluation, publishing and phone access are connected", as
       await precedingPlanProgress.getByRole("button", { name: "关闭", exact: true }).click();
 
       await staffPage.goto(latestReportPath);
-      await expect(staffPage.getByText("老师预览 · 训练建议草案")).toBeVisible();
+      await expect(staffPage.getByText("方案草案 · 未发布", { exact: true })).toBeVisible();
+      await openChapter(staffPage, "report-issues");
       await expect(staffPage.getByRole("heading", { name: "未公开的合成观察" })).toBeVisible();
       const reportHeading = staffPage.getByRole("heading", { name: reportName });
       await expect(reportHeading).toBeVisible();

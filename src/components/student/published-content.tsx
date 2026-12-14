@@ -81,7 +81,9 @@ function overviewCopy({ summary, analysis }: ReportAssessment, findings: ReportA
   return { headline, subcopy, fullText };
 }
 
-function ReportOverview({ assessment, plan, showGoal = true }: { assessment: ReportAssessment; plan?: ReportPlan; showGoal?: boolean }) {
+function ReportOverview({ assessment, plan, showGoal = true, showTopIssues = true }: {
+  assessment: ReportAssessment; plan?: ReportPlan; showGoal?: boolean; showTopIssues?: boolean;
+}) {
   const { summary, findings } = assessment;
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
@@ -131,7 +133,7 @@ function ReportOverview({ assessment, plan, showGoal = true }: { assessment: Rep
         )}
       </div>
 
-      {topThree.length > 0 && (
+      {showTopIssues && topThree.length > 0 && (
         <div className={L.topIssuesWrap}>
           <span className={L.topIssuesLabel}>核心待改善问题</span>
           <ol className={L.topIssuesGrid}>
@@ -226,7 +228,7 @@ export function PublishedContent({
   const Report = preview ? "article" : "main";
   // 会员在手机上看报告时，次要章节折叠成一行，一次展开一个
   const desktop = useDesktop();
-  const folding = !preview && desktop === false;
+  const folding = desktop === false;
   const heroPlan = !preview && published && assessment?.id === published.assessment_id
     && published.completed_sessions != null ? published : undefined;
   const commentMode: "student" | "teacher" | "readonly" = onComment
@@ -259,8 +261,8 @@ export function PublishedContent({
   const studentRetestPending = Boolean(plan && !preview && !plan.retest_nodes.length && !plan.content.expected_at);
 
   return (
-    <ReportFoldProvider key={assessment?.id ?? "none"} enabled={folding} initialOpen="report-issues">
-    <Report className={styles.report} data-preview={preview || undefined} data-member-fold={folding || undefined} data-report-root="">
+    <ReportFoldProvider key={assessment?.id ?? "none"} enabled={folding} initialOpen={preview && plan ? "report-training" : "report-issues"}>
+    <Report className={styles.report} data-preview={preview || undefined} data-member-fold={folding && !preview ? true : undefined} data-report-root="">
       <header className={styles.mast} data-report-mast="">
         <div className={styles.mastInner}>
           {preview && <div className={styles.mastClose}>{previewCloseLink}</div>}
@@ -278,8 +280,8 @@ export function PublishedContent({
                   {assessment && <time dateTime={assessment.created_at}>评估日期：{isoDateText(assessment.created_at)}</time>}
                   <span className={styles.mastKind}>{assessment?.kind === "review" ? assessmentName(assessment) : "综合体态评估"}</span>
                   {preview && (
-                    <span className={styles.preview}>
-                      {readOnly ? "管理员只读预览" : `老师预览${plan?.status === "draft" ? " · 训练建议草案" : ""}`}
+                    <span className={styles.preview} data-tone={readOnly ? undefined : plan?.status}>
+                      {readOnly ? "管理员只读预览" : plan?.status === "draft" ? "方案草案 · 未发布" : plan?.status === "published" ? "方案已发布" : "老师预览"}
                     </span>
                   )}
                 </p>
@@ -303,8 +305,20 @@ export function PublishedContent({
         )}
 
         {heroPlan && <ProgressHero plan={heroPlan} />}
-        {/* 进度卡已给出周期与目标时，总览不再重复 */}
-        {assessment && <ReportOverview key={assessment.id} assessment={assessment} plan={plan} showGoal={!heroPlan} />}
+        {/* 进度卡已给出周期与目标时总览不再重复；会员折叠视图下「主要问题」默认展开在总览正下方，总览不再列出 */}
+        {assessment && <ReportOverview key={assessment.id} assessment={assessment} plan={plan} showGoal={!heroPlan} showTopIssues={!(folding && !preview)} />}
+        {/* 老师发布前需要先处理的内部提醒放在报告顶部 */}
+        {preview && assessment?.review_notes && assessment.review_notes.length > 0 && (
+          <aside className={L.reviewAlert} role="note" aria-label="待老师复核提醒">
+            <div className={L.reviewAlertHead}>
+              <span><AlertTriangle size={16} aria-hidden="true" />待老师复核提醒</span>
+              <span className={L.reviewAlertNote}>仅内部可见</span>
+            </div>
+            <ul>
+              {assessment.review_notes.map((note, index) => <li key={index}>{note}</li>)}
+            </ul>
+          </aside>
+        )}
         {!folding && <ReportChapterNav key={`${assessment?.id}:${Boolean(plan)}:${Boolean(plan?.needs_regeneration)}`} chapters={REPORT_CHAPTERS} />}
 
         <div className={L.flow}>
@@ -390,17 +404,6 @@ export function PublishedContent({
             </Chapter>
           )}
 
-          {preview && assessment?.review_notes && assessment.review_notes.length > 0 && (
-            <aside className={`${L.reviewAlert} ${L.orderReviewNotes}`} role="note" aria-label="待老师复核提醒">
-              <div className={L.reviewAlertHead}>
-                <span><AlertTriangle size={16} aria-hidden="true" />待老师复核提醒</span>
-                <span className={L.reviewAlertNote}>仅内部可见</span>
-              </div>
-              <ul>
-                {assessment.review_notes.map((note, index) => <li key={index}>{note}</li>)}
-              </ul>
-            </aside>
-          )}
 
           {showComments && (
             <section id="report-comments" tabIndex={-1} className={`${L.commentsSection} ${L.orderComments}`}>

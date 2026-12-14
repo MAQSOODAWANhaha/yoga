@@ -187,26 +187,38 @@ body {
   --removed-body-scroll-bar-size: 0px !important;
 }
 
-button, input, textarea, select { font: inherit; }
-button:not(:disabled), select:not(:disabled) { cursor: pointer; }
-button:disabled { cursor: default; }
-img, svg { max-width: 100%; }
-:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-.ui-input:focus-visible { outline: none; }
-a { text-underline-offset: 0.2em; }
-::selection { background: var(--primary-soft); color: var(--primary); }
+/*
+ * 输入框保持未分层的继承字号（多为 16 px）：iOS 聚焦小于 16 px 的输入框会自动放大页面，
+ * 这里有意压过 .ui-input 与 text-xs 等字号类。
+ */
+input, textarea, select { font: inherit; }
 
-/* 可交互元素统一的状态过渡与按压反馈 */
-button, a, [role="tab"] {
-  transition:
-    background-color var(--duration-fast) ease-out,
-    border-color var(--duration-fast) ease-out,
-    color var(--duration-fast) ease-out,
-    box-shadow var(--duration-fast) ease-out,
-    transform var(--duration-fast) ease-out;
-}
-@media (prefers-reduced-motion: no-preference) {
-  button:not(:disabled):not([role="combobox"]):active { transform: scale(0.98); }
+/*
+ * 其余元素级基础样式放在 base 层：未分层的样式优先级高于 Tailwind 工具类，
+ * 会让按钮上的 text-xs、font-medium、transition-* 等类全部失效。
+ */
+@layer base {
+  button { font: inherit; }
+  button:not(:disabled), select:not(:disabled) { cursor: pointer; }
+  button:disabled { cursor: default; }
+  img, svg { max-width: 100%; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+  .ui-input:focus-visible { outline: none; }
+  a { text-underline-offset: 0.2em; }
+  ::selection { background: var(--primary-soft); color: var(--primary); }
+
+  /* 可交互元素统一的状态过渡与按压反馈 */
+  button, a, [role="tab"] {
+    transition:
+      background-color var(--duration-fast) ease-out,
+      border-color var(--duration-fast) ease-out,
+      color var(--duration-fast) ease-out,
+      box-shadow var(--duration-fast) ease-out,
+      transform var(--duration-fast) ease-out;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button:not(:disabled):not([role="combobox"]):active { transform: scale(0.98); }
+  }
 }
 
 /* 进入动效：元素依次淡入上移，延迟用 --enter-delay 控制 */

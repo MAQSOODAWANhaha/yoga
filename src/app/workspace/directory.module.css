@@ -267,7 +267,9 @@ button.progressNote:hover { text-decoration: underline; }
   .memberCaption { white-space: normal; overflow-wrap: anywhere; }
   .card .memberName { font: 600 1.0625rem/1.4 var(--stitch-headline-font); }
   .issues { max-width: none; }
-  .badge, .card .action { width: 6rem; padding-inline: 0.25rem; }
+  .card .action { width: 6rem; padding-inline: 0.25rem; }
+  /* 徽标按文字宽度留出左右内边距，不再固定宽度贴边 */
+  .cardHeader .badge { flex: none; width: auto; padding-inline: 0.625rem; white-space: nowrap; }
   .badge::before { display: none; }
   .cardBottom { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-block-start: 0.5rem; border-block-start: 1px solid var(--directory-rule); }
   .cardBottom .progress { width: 100%; min-width: 0; }

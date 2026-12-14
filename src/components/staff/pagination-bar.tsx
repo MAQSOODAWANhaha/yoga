@@ -46,6 +46,7 @@ export function PaginationBar({
         <AppSelect
           ariaLabel="每页显示条数"
           variant="pill"
+          className={styles.pageSize}
           value={String(pageSize)}
           onValueChange={(value) => onPageSizeChange(Number(value))}
           options={PAGE_SIZES.map((size) => ({ value: String(size), label: `每页 ${size} 条` }))}

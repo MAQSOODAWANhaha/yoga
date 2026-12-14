@@ -1,6 +1,4 @@
 /* v17 专业章节：逐区检查、肌肉平衡推测、首课测试、目标专项建议 */
-.title { display: inline-flex; align-items: center; gap: 0.5rem; }
-.title svg { color: var(--primary); flex: none; }
 .inlineIcon { display: inline; margin-inline-end: 0.375rem; vertical-align: -0.1875rem; color: var(--primary); }
 .meta { font-size: 0.8125rem; line-height: 1.55; color: var(--report-quiet); }
 

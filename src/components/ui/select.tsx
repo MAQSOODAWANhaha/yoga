@@ -14,9 +14,10 @@ const EMPTY_VALUE = "__empty__";
 const encode = (value: string) => (value === "" ? EMPTY_VALUE : value);
 const decode = (value: string) => (value === EMPTY_VALUE ? "" : value);
 
+// default 用于表单，不设字号，与继承字号的输入框保持一致
 const triggerVariants = {
   default:
-    "min-h-[2.625rem] w-full rounded-[var(--radius-sm)] border border-[var(--field-border)] bg-white px-3 text-sm text-ink",
+    "min-h-[2.625rem] w-full rounded-[var(--radius-sm)] border border-[var(--field-border)] bg-white px-3 text-ink",
   pill:
     "min-h-[2.375rem] rounded-[var(--radius-pill)] border border-[var(--field-border)] bg-white px-3.5 text-xs font-medium text-ink",
   compact:

@@ -29,6 +29,22 @@
 
 .scroller::-webkit-scrollbar { display: none; }
 
+/* 渐隐层叠在胶囊内侧两端，只在该方向还有未显示的章节时出现 */
+.track { position: relative; }
+.track::before, .track::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  width: 2.5rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.track::before { left: 0; border-radius: var(--radius-pill) 0 0 var(--radius-pill); background: linear-gradient(to right, var(--surface) 30%, transparent); }
+.track::after { right: 0; border-radius: 0 var(--radius-pill) var(--radius-pill) 0; background: linear-gradient(to left, var(--surface) 30%, transparent); }
+.track[data-fade-start]::before, .track[data-fade-end]::after { opacity: 1; }
+
 .tab {
   position: relative;
   display: inline-flex;

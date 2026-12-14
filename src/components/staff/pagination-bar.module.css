@@ -43,3 +43,6 @@
   .button { padding-inline: 0.5rem; }
   .label { display: none; }
 }
+
+/* 与翻页按钮同字号 */
+.pageSize { font-size: 0.875rem; }
