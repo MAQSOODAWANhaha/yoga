@@ -88,6 +88,7 @@ test("student directory preserves roles and adapts the table to mobile cards", a
       })).toEqual({ sameNode: true, x: initialHeaderRect.x, width: initialHeaderRect.width });
       await desktopNav.getByRole("link", { name: "体态评估", exact: true }).click();
       await expect(page).toHaveURL(/\/workspace\/assessment\/new$/);
+      await page.getByRole("group", { name: "客户身份", exact: true }).getByRole("button", { name: "正式会员", exact: true }).click();
       await page.getByLabel("会员姓名", { exact: true }).fill(activeName);
       await page.getByLabel("联系手机号（选填）", { exact: true }).fill(phone);
       await page.getByRole("button", { name: "保存资料", exact: true }).click();
@@ -156,6 +157,7 @@ test("student directory preserves roles and adapts the table to mobile cards", a
           const cards = [(await activeCard.boundingBox())!, (await archivedCard.boundingBox())!].sort((a, b) => a.y - b.y);
           expect(Math.abs(cards[0].x - cards[1].x)).toBeLessThan(2);
           expect(cards[1].y).toBeGreaterThanOrEqual(cards[0].y + cards[0].height);
+          await expect(mobileNavigation.getByRole("link", { name: /客户跟踪/ })).toBeVisible();
           await expect(mobileNavigation.getByRole("link", { name: "学生档案", exact: true })).toBeVisible();
           await expect(mobileNavigation.getByRole("link", { name: "体态评估", exact: true })).toBeVisible();
           await expect(page.getByRole("button", { name: "我的", exact: true })).toBeVisible();
