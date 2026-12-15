@@ -110,7 +110,7 @@ function ServicePanel({
 
   return (
     <section className="overflow-hidden rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)]" aria-label={service.name}>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)] px-6 py-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)] px-4 py-3.5 sm:px-6 sm:py-4">
         <div className="flex min-w-0 items-center gap-3">
           <span className={"grid size-10 shrink-0 place-items-center rounded-[var(--radius-sm)] " + (service.id === "openai" ? "bg-primary-soft text-primary" : "bg-secondary-soft text-on-secondary-soft")}>
             <Icon size={19} aria-hidden="true" />
@@ -134,7 +134,7 @@ function ServicePanel({
         )}
       </header>
 
-      <form onSubmit={save} className="grid gap-5 p-6">
+      <form onSubmit={save} className="grid gap-5 p-4 sm:p-6">
         <fieldset disabled={pending !== null} className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {service.keys.map(([key, label]) => {
             const field = settings[key];

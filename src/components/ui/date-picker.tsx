@@ -167,7 +167,8 @@ export function AppDatePicker({
         <Popover.Content
           align="start"
           sideOffset={6}
-          className="z-[160] w-[18.5rem] rounded-[var(--radius-md)] border border-[var(--divider)] bg-white p-3.5 shadow-[var(--shadow-raised)]"
+          collisionPadding={12}
+          className="z-[160] w-[min(18.5rem,calc(100vw-1.5rem))] rounded-[var(--radius-md)] border border-[var(--divider)] bg-white p-3 shadow-[var(--shadow-raised)] sm:p-3.5"
         >
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <button
@@ -206,7 +207,7 @@ export function AppDatePicker({
                   key={cell.key}
                   type="button"
                   onClick={() => commit(cell.key)}
-                  className={`grid size-9 place-items-center rounded-[var(--radius-sm)] text-xs font-medium tabular-nums transition-colors ${
+                  className={`grid size-8 place-items-center rounded-[var(--radius-sm)] text-xs font-medium tabular-nums transition-colors sm:size-9 ${
                     selected
                       ? "bg-primary text-white"
                       : today

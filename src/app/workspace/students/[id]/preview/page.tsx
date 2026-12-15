@@ -1,23 +1,26 @@
 "use client";
 
-import { ArrowLeft, MessageCircle, RefreshCw, Share2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ClipboardList, MessageCircle, RefreshCw, Share2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { PublishedContent } from "@/components/student/published-content";
 import { useSetWorkspaceBarAction, useStaffAccount } from "@/components/staff/account";
+import { ConvertMemberDialog, ToLeadDialog } from "@/components/staff/lead-action-dialogs";
+import { LeadDrawer } from "@/components/staff/lead-drawer";
 import { PlanEditDrawer } from "@/components/staff/plan-edit-drawer";
 import { ShareDrawer } from "@/components/staff/share-drawer";
 import { stageReview, useStudentDetail } from "@/components/staff/student-detail";
 import styles from "@/components/student/report.module.css";
 import { hasReviewInput } from "@/lib/assessment-intake";
+import { leadIntentLabels, leadReminderLabels, leadStatusLabels } from "@/lib/leads";
 import { errorMessage, request, send } from "@/lib/request";
 import { useCycleTask } from "@/components/staff/use-cycle-task";
 import { Feedback } from "@/components/staff/ui";
 import type { Comment, CycleTask, StudentDetail } from "@/lib/contracts";
 import type { ReportAssessment, ReportPlan, ShareView } from "@/lib/report-contracts";
 
-function ReportContextActions({ studentId, dossier, assessment, detail, editable, commentCount, planning }: {
+function ReportContextActions({ studentId, dossier, assessment, detail, editable, commentCount, planning, onOpenToLead }: {
   studentId: string;
   dossier: string;
   assessment?: ReportAssessment;
@@ -25,6 +28,7 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
   editable: boolean;
   commentCount: number;
   planning: boolean;
+  onOpenToLead?: () => void;
 }) {
   const router = useRouter();
   const [starting, setStarting] = useState<"initial" | "review">();
@@ -87,6 +91,11 @@ function ReportContextActions({ studentId, dossier, assessment, detail, editable
           <RefreshCw size={15} aria-hidden="true" />{starting === "review" ? "准备中…" : "发起复评"}
         </button>
       )}
+      {detail?.can_convert_to_lead && onOpenToLead && (
+        <button type="button" className={styles.mastAction} onClick={onOpenToLead}>
+          <UserPlus size={15} aria-hidden="true" />转入客户跟踪
+        </button>
+      )}
     </>
   );
 }
@@ -101,6 +110,9 @@ function ReportPreview() {
   const [error, setError] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string>();
+  const [leadDrawerOpen, setLeadDrawerOpen] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [toLeadOpen, setToLeadOpen] = useState(false);
   const reportVersion = useRef(0);
 
   const refreshReport = useCallback(async (signal?: AbortSignal, completed?: CycleTask) => {
@@ -149,7 +161,9 @@ function ReportPreview() {
   }, [id]);
 
   const isAdmin = account.role === "admin";
-  const backHref = isAdmin ? "/workspace/students" : "/workspace";
+  const isLead = detail?.student.customer_stage === "lead";
+  const backHref = isLead ? "/workspace/leads" : isAdmin ? "/workspace/students" : "/workspace";
+  const backLabel = isLead ? "返回客户跟踪" : "返回档案列表";
   const dossier = `/workspace/students/${id}`;
   const editable = account.role === "teacher" && detail?.student.owner_id === account.id;
   const canTrain = editable && !detail?.student.archived_at;
@@ -197,9 +211,62 @@ function ReportPreview() {
 
   const back = (
     <Link href={backHref} className={styles.previewBack}>
-      <ArrowLeft size={16} aria-hidden="true" />返回档案列表
+      <ArrowLeft size={16} aria-hidden="true" />{backLabel}
     </Link>
   );
+
+  const leadBanner = detail?.student.customer_stage === "lead" && detail.lead ? (
+    <aside
+      aria-label="潜客促单状态"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-white p-4 shadow-[var(--shadow-card)] sm:px-5 sm:py-4"
+    >
+      <div className="grid min-w-0 gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-on-warning-soft">
+            潜客促单阶段 · 未成交
+          </span>
+          <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary">
+            {leadStatusLabels[detail.lead.status]}
+          </span>
+          <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink">
+            {leadIntentLabels[detail.lead.intent_level]}
+          </span>
+          {detail.lead.reminder_state && detail.lead.reminder_state !== "scheduled" && (
+            <span className="rounded-full bg-error-soft px-2.5 py-0.5 text-xs font-medium text-on-error-soft">
+              {leadReminderLabels[detail.lead.reminder_state]}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-muted">
+          当前仅用于体态评估演示与分享促单（暂不计入正式上课课次）；确认报课后点击「确认成交」即可无缝转入「学生档案」。
+        </p>
+      </div>
+      <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+        {editable ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setLeadDrawerOpen(true)}
+              className="ui-button ui-button--secondary max-sm:w-full"
+            >
+              <ClipboardList size={15} aria-hidden="true" />补录线索 / 记跟进
+            </button>
+            <button
+              type="button"
+              onClick={() => setConvertOpen(true)}
+              className="ui-button ui-button--primary max-sm:w-full"
+            >
+              <CheckCircle2 size={15} aria-hidden="true" />确认成交 · 转为正式会员
+            </button>
+          </>
+        ) : (
+          <Link href={`/workspace/leads?lead=${detail.lead.id}`} className="ui-button ui-button--secondary max-sm:w-full">
+            <ClipboardList size={15} aria-hidden="true" />在客户跟踪中查看
+          </Link>
+        )}
+      </div>
+    </aside>
+  ) : undefined;
 
   if (ready && view) {
     const feedback = params.get("feedback") === "latest" ? view.comments.at(-1) : undefined;
@@ -215,6 +282,7 @@ function ReportPreview() {
           canPlan={canTrain}
           readOnly={isAdmin}
           isPreview
+          previewBanner={leadBanner}
           onGenerateCycle={canTrain ? generateCycle : undefined}
           cycleConfirmation={confirmation}
           failedPollTaskId={pollIssue}
@@ -224,15 +292,15 @@ function ReportPreview() {
           canReplyTarget={(targetType, targetId) => targetType === "plan"
             ? detail?.plans.find((item) => item.id === targetId)?.status === "published"
             : Boolean(detail?.assessments.find((item) => item.id === targetId)?.published)}
-          previewCloseLink={<Link href={backHref} className={styles.closeLink} aria-label="返回档案"><ArrowLeft size={19} aria-hidden="true" /></Link>}
+          previewCloseLink={<Link href={backHref} className={styles.closeLink} aria-label={isLead ? "返回跟踪" : "返回档案"}><ArrowLeft size={19} aria-hidden="true" /></Link>}
           previewMobileBack={editable ? (
             <button type="button" className={styles.mobileBack} onClick={() => setShareOpen(true)}>
               <Share2 size={14} aria-hidden="true" />分享
             </button>
           ) : (
-            <Link href={backHref} className={styles.mobileBack}><ArrowLeft size={14} aria-hidden="true" />档案</Link>
+            <Link href={backHref} className={styles.mobileBack}><ArrowLeft size={14} aria-hidden="true" />{isLead ? "跟踪" : "档案"}</Link>
           )}
-          previewDesktopBack={<Link href={backHref} className={styles.mastAction}><ArrowLeft size={15} aria-hidden="true" />返回档案列表</Link>}
+          previewDesktopBack={<Link href={backHref} className={styles.mastAction}><ArrowLeft size={15} aria-hidden="true" />{backLabel}</Link>}
           previewActions={(assessment, commentCount) => (
             <ReportContextActions
               studentId={id}
@@ -242,6 +310,7 @@ function ReportPreview() {
               editable={editable}
               commentCount={commentCount}
               planning={Boolean(activePlan && activePlan.assessment_id === assessment?.id)}
+              onOpenToLead={() => setToLeadOpen(true)}
             />
           )}
         />
@@ -263,6 +332,33 @@ function ReportPreview() {
             plan={editingPlan}
             editable={editable}
             onSaved={refreshReport}
+          />
+        )}
+        {detail?.lead && editable && (
+          <>
+            <LeadDrawer
+              open={leadDrawerOpen}
+              onClose={() => setLeadDrawerOpen(false)}
+              leadId={detail.lead.id}
+              isAdmin={false}
+              onUpdated={async () => { await refreshReport(); }}
+            />
+            <ConvertMemberDialog
+              open={convertOpen}
+              onOpenChange={setConvertOpen}
+              leadId={detail.lead.id}
+              name={detail.student.name}
+              onConverted={async () => { await refreshReport(); }}
+            />
+          </>
+        )}
+        {detail && editable && (
+          <ToLeadDialog
+            open={toLeadOpen}
+            onOpenChange={setToLeadOpen}
+            studentId={id}
+            name={detail.student.name}
+            onConverted={async () => { await refreshReport(); }}
           />
         )}
       </>

@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
 import {
   assessmentInputSchema, blankAssessment, photoLabels, photoViews,
-  type AssessmentInput, type AssessmentTask, type Photo, type PhotoView, type Student,
+  type AssessmentInput, type AssessmentTask, type CustomerStage, type Photo, type PhotoView, type Student,
 } from "@/lib/contracts";
+import type { LeadIntent, LeadSource } from "@/lib/leads";
 import { useStaffAccount } from "@/components/staff/account";
 import { AssessmentIntake } from "@/components/staff/assessment-intake";
 import { errorMessage, request, send } from "@/lib/request";
@@ -21,6 +22,9 @@ export default function NewAssessmentPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [customerStage, setCustomerStage] = useState<CustomerStage>("lead");
+  const [leadSource, setLeadSource] = useState<LeadSource | "">("");
+  const [leadIntent, setLeadIntent] = useState<LeadIntent>("medium");
   const [data, setData] = useState<AssessmentInput>({ ...blankAssessment });
   const [side, setSide] = useState<Side>("");
   const [files, setFiles] = useState<Partial<Record<PhotoView, File>>>({});
@@ -99,6 +103,9 @@ export default function NewAssessmentPage() {
   function reset() {
     setName("");
     setPhone("");
+    setCustomerStage("lead");
+    setLeadSource("");
+    setLeadIntent("medium");
     setData({ ...blankAssessment });
     setSide("");
     Object.values(previews).forEach((url) => { if (url) URL.revokeObjectURL(url); });
@@ -170,9 +177,17 @@ export default function NewAssessmentPage() {
         const { student } = await send<{ student: Student }>("/api/students", "POST", {
           name: trimmedName,
           ...(trimmedPhone ? { phone: trimmedPhone } : {}),
+          customer_stage: customerStage,
+          ...(customerStage === "lead" ? {
+            source: leadSource || null,
+            intent_level: leadIntent,
+          } : {}),
         });
         studentId = student.id;
         setCreatedStudentId(studentId);
+        if (customerStage === "lead") {
+          window.dispatchEvent(new CustomEvent("yoga:leads-changed"));
+        }
       }
 
       const { assessment } = await send<{ assessment: { id: string } }>(`/api/students/${studentId}/assessments`, "POST", {
@@ -217,6 +232,14 @@ export default function NewAssessmentPage() {
       onNameChange={setName}
       phone={phone}
       onPhoneChange={setPhone}
+      customerStage={customerStage}
+      onCustomerStageChange={setCustomerStage}
+      leadSource={leadSource}
+      onLeadSourceChange={setLeadSource}
+      leadIntent={leadIntent}
+      onLeadIntentChange={setLeadIntent}
+      defaultBackHref={customerStage === "lead" ? "/workspace/leads" : "/workspace"}
+      defaultBackLabel={customerStage === "lead" ? "返回客户跟踪" : "返回档案列表"}
       backToReport={false}
       assessment={{ id: "new", analysis_result: null, task: null }}
       data={data}
