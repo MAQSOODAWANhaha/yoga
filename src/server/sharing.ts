@@ -1,12 +1,12 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { Comment, StaffUser } from "@/lib/contracts";
 import { db, type Transaction } from "./db";
 import { fail } from "./http";
 import { getStudent, shareSummary } from "./records";
 import { loadReportView } from "./report-view";
-import { assessments, comments, photos, plans, shareAttempts, shares, shareSessions, students } from "./schema";
+import { assessments, comments, customerLeads, photos, plans, shareAttempts, shares, shareSessions, students } from "./schema";
 import { lockOwnedStudent } from "./student-access";
 
 const derive = promisify(scrypt);
@@ -54,6 +54,13 @@ export async function setShare(actor: StaffUser, studentId: string, code: string
         },
       }).returning();
     await tx.delete(shareAttempts).where(eq(shareAttempts.share_id, share.id));
+    await tx.update(customerLeads).set({
+      status: "negotiating",
+      updated_at: new Date(),
+    }).where(and(
+      eq(customerLeads.student_id, studentId),
+      inArray(customerLeads.status, ["new", "contacted", "visited_assessed"]),
+    ));
     return shareSummary(share);
   });
 }

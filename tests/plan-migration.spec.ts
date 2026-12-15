@@ -160,6 +160,27 @@ test("migrations retain history and allow one new baseline draft and one cycle t
     await client.query("DELETE FROM training_plan WHERE id = $1", [replacement]);
     expect((await client.query("SELECT id FROM cycle_task WHERE student_id = $1", [second])).rows).toEqual([]);
     expect((await insertCycle(live)).rowCount).toBe(1);
+
+    await migrate("0004_customer_leads");
+    const existingStage = await client.query<{ customer_stage: string }>("SELECT customer_stage FROM student WHERE id = $1", [first]);
+    expect(existingStage.rows).toEqual([{ customer_stage: "member" }]);
+
+    const leadStudentId = randomUUID();
+    await client.query("INSERT INTO student (id, name, owner_id, customer_stage) VALUES ($1, '潜客迁移测试', 'teacher', 'lead')", [leadStudentId]);
+    const insertedLead = await client.query<{ id: string }>(
+      "INSERT INTO customer_lead (student_id, source, status, intent_level) VALUES ($1, 'xiaohongshu', 'visited_assessed', 'high') RETURNING id",
+      [leadStudentId],
+    );
+    expect(insertedLead.rowCount).toBe(1);
+    const dupLead = await client.query(
+      "INSERT INTO customer_lead (student_id) VALUES ($1) ON CONFLICT (student_id) DO NOTHING",
+      [leadStudentId],
+    );
+    expect(dupLead.rowCount).toBe(0);
+    await client.query(
+      "INSERT INTO lead_follow_up (lead_id, author_id, channel, content) VALUES ($1, 'teacher', 'wechat', '跟进备注')",
+      [insertedLead.rows[0].id],
+    );
   } finally {
     try {
       await client.query("ROLLBACK");

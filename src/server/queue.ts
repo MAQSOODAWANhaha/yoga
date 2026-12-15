@@ -5,7 +5,7 @@ import { failRunningCycles } from "@/server/cycle-failure";
 import { db, type Transaction } from "@/server/db";
 import { EVALUATION_PROMPT_VERSION, generateEvaluation } from "@/server/assessment-model";
 import { isEvaluationMock, ModelError } from "@/server/model";
-import { assessmentTasks, assessments, cycleTasks, plans } from "@/server/schema";
+import { assessmentTasks, assessments, customerLeads, cycleTasks, plans } from "@/server/schema";
 import { getRuntimeSettings, SettingsError } from "@/server/settings";
 import { StorageError } from "@/server/storage";
 
@@ -144,6 +144,13 @@ async function saveAssessment(
       content: evaluated.plan,
       status: "draft",
     });
+    await tx.update(customerLeads).set({
+      status: "visited_assessed",
+      updated_at: new Date(),
+    }).where(and(
+      eq(customerLeads.student_id, assessment.student_id),
+      inArray(customerLeads.status, ["new", "contacted"]),
+    ));
   });
 }
 

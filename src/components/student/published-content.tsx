@@ -186,6 +186,7 @@ export function PublishedContent({
   previewCloseLink,
   previewMobileBack,
   previewDesktopBack,
+  previewBanner,
   previewActions,
   canPlan = false,
   onGenerateCycle,
@@ -204,6 +205,7 @@ export function PublishedContent({
   previewCloseLink?: ReactNode;
   previewMobileBack?: ReactNode;
   previewDesktopBack?: ReactNode;
+  previewBanner?: ReactNode;
   previewActions?: (assessment: ReportAssessment | undefined, commentCount: number) => ReactNode;
   canPlan?: boolean;
   onGenerateCycle?: (plan: ReportPlan, total: number, retryTaskId?: string) => Promise<void>;
@@ -300,6 +302,7 @@ export function PublishedContent({
       </header>
 
       <div className={styles.reportBody}>
+        {preview && previewBanner}
         {assessment && assessments.length > 1 && latestId && (
           <HistoryPicker assessments={assessments} selectedId={assessment.id} latestId={latestId} onSelect={setAssessmentId} />
         )}

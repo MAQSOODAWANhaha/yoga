@@ -9,9 +9,7 @@ import { latestPublishedPlan } from "./records";
 import { assessments, assessmentTasks, comments, cycleTasks, photos, plans, students, trainingProgress, user } from "./schema";
 import { lockOwnedStudent } from "./student-access";
 
-const shanghaiDay = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-});
+import { maskPhone } from "@/lib/leads";
 
 const assessmentFields = {
   id: assessments.id,
@@ -70,13 +68,9 @@ function statusFor(
   return progress ? "training" : "pending-plan";
 }
 
-function maskedPhone(phone: string | null) {
-  if (!phone) return { phone_last4: null, phone_display: null };
-  const phoneLast4 = phone.slice(-4);
-  const domestic = phone.startsWith("+86") ? phone.slice(3) : phone;
-  const prefix = /^1\d{10}$/.test(domestic) ? domestic.slice(0, 3) : "";
-  return { phone_last4: phoneLast4, phone_display: `${prefix}****${phoneLast4}` };
-}
+const shanghaiDay = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEntry[]> {
   const records = await db.select({
@@ -88,7 +82,10 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
     archived_at: students.archived_at,
     phone: students.phone,
   }).from(students).innerJoin(user, eq(user.id, students.owner_id))
-    .where(actor.role === "teacher" ? eq(students.owner_id, actor.id) : undefined)
+    .where(and(
+      eq(students.customer_stage, "member"),
+      actor.role === "teacher" ? eq(students.owner_id, actor.id) : undefined,
+    ))
     .orderBy(desc(students.created_at), desc(students.id));
   if (!records.length) return [];
 
@@ -162,7 +159,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
       id, name, teacher_id: teacherId, teacher_name: teacherName,
       created_at: createdAt.toISOString(),
       body: baseline?.body ? bodyReportMetrics(baseline.body) : null,
-      ...maskedPhone(phone),
+      ...maskPhone(phone),
       issues: [...issues],
       status: statusFor(archivedAt, Boolean(recent), plan, pending?.kind === "review", progress, today),
       recent_assessment: recent ? { id: recent.id, created_at: recent.created_at.toISOString() } : null,
@@ -183,6 +180,7 @@ export async function listStudents(actor: StaffUser): Promise<StudentDirectoryEn
 export async function updateStudentProgress(actor: StaffUser, studentId: string, input: { plan_id: string; completed_sessions: number }) {
   return db.transaction(async (tx) => {
     const student = await lockOwnedStudent(tx, actor, studentId);
+    if (student.customer_stage !== "member") fail(409, "该客户尚未确认成交，请先转为正式会员再记录课次");
     if (student.archived_at) fail(409, "请先恢复训练再更新进度");
     const active = await latestPublishedPlan(tx, studentId);
     if (active?.id !== input.plan_id) fail(409, "当前生效方案已变化，请刷新档案后重试");

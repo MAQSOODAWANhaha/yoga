@@ -2,6 +2,8 @@ import { z } from "zod";
 import { cycleLessonBounds, sampleClassSchema } from "./training-cycle";
 export { cycleLessonBounds };
 import { assessmentMeasurementBounds as bounds } from "./assessment-metrics";
+import type { CustomerStage, LeadFunnelStats, LeadIntent, LeadReminderState, LeadSource, LeadSourceStat, LeadStatus, OverviewRange } from "./leads";
+export type { CustomerStage };
 
 export const photoViews = ["front", "back", "side"] as const;
 export const photoLabels = { front: "正面", back: "背面", side: "侧面" } as const;
@@ -345,9 +347,27 @@ export type Comment = {
   body: string;
   created_at: string;
 };
-export type Student = { id: string; name: string; owner_id: string; created_at: string; archived_at: string | null };
+export type Student = {
+  id: string;
+  name: string;
+  owner_id: string;
+  customer_stage: CustomerStage;
+  converted_at: string | null;
+  created_at: string;
+  archived_at: string | null;
+};
+export type StudentLeadSummary = {
+  id: string;
+  status: LeadStatus;
+  intent_level: LeadIntent;
+  source: LeadSource | null;
+  next_follow_up_at: string | null;
+  reminder_state: LeadReminderState | null;
+};
 export type StudentDetail = {
   student: Student;
+  lead: StudentLeadSummary | null;
+  can_convert_to_lead: boolean;
   assessments: Assessment[];
   plans: Plan[];
   share: Share | null;
@@ -357,6 +377,7 @@ export type SettingsField = { value: string | null; source: "manual" | "env" | "
 export type SettingsView = Record<string, SettingsField>;
 export type ServiceTest = { connected: boolean; available: boolean; elapsed_ms: number; message: string };
 export type AdminOverview = {
+  range: OverviewRange;
   kpis: {
     total_students: number;
     new_this_month: number;
@@ -370,6 +391,8 @@ export type AdminOverview = {
     active_teachers: number;
     disabled_teachers: number;
   };
+  lead_funnel: LeadFunnelStats;
+  lead_sources: LeadSourceStat[];
   teachers: {
     id: string;
     name: string;
@@ -380,11 +403,14 @@ export type AdminOverview = {
     training_count: number;
     follow_up_count: number;
     archived_count: number;
+    active_lead_count: number;
+    overdue_lead_count: number;
   }[];
   recent_assessments: {
     id: string;
     student_id: string;
     student_name: string;
+    customer_stage: CustomerStage;
     teacher_name: string;
     kind: "initial" | "review";
     stage: number;

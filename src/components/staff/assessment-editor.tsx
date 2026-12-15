@@ -20,7 +20,7 @@ export function AssessmentEditor({ assessment, previous, planStage, pendingPlanH
   planStage?: number;
   pendingPlanHref?: string;
   restartFromId?: string;
-  student: Pick<Student, "id" | "name">;
+  student: Pick<Student, "id" | "name" | "customer_stage">;
   working: boolean;
   backToReport: boolean;
   pollError: string;
@@ -191,6 +191,8 @@ export function AssessmentEditor({ assessment, previous, planStage, pendingPlanH
       studentId={student.id}
       restartFromId={restartFromId}
       backToReport={backToReport}
+      defaultBackHref={student.customer_stage === "lead" ? "/workspace/leads" : "/workspace"}
+      defaultBackLabel={student.customer_stage === "lead" ? "返回客户跟踪" : "返回档案列表"}
       assessment={assessment}
       data={data}
       photos={storedPhotos}

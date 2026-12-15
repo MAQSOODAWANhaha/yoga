@@ -5,7 +5,8 @@ import { ArrowLeft, Camera, Check, CircleCheck, Clock, Lightbulb, ShieldCheck, S
 import { cloneElement, useEffect, useId, useRef, type FormEvent, type ReactElement, type ReactNode } from "react";
 import type { assessmentIntakeProgress } from "@/lib/assessment-intake";
 import { assessmentMeasurementBounds as bounds, bodyReportMetrics } from "@/lib/assessment-metrics";
-import { photoLabels, photoViews, type Assessment, type AssessmentInput, type Photo, type PhotoView } from "@/lib/contracts";
+import { photoLabels, photoViews, type Assessment, type AssessmentInput, type CustomerStage, type Photo, type PhotoView } from "@/lib/contracts";
+import { leadIntentLabels, leadIntents, leadSourceLabels, leadSources, type LeadIntent, type LeadSource } from "@/lib/leads";
 import { Goals } from "./goals";
 import { AppCheckbox, AppDatePicker, AppInput, AppRadioGroup, AppSelect, AppTextarea, Feedback, PhotoUploadField } from "./ui";
 import styles from "./assessment-intake.module.css";
@@ -314,7 +315,9 @@ function IntakeSteps({ progress, consent }: {
 
 export function AssessmentIntake({
   studentName, editableName = false, onNameChange, phone, onPhoneChange, studentId, restartFromId,
-  backToReport, assessment, data, photos, localPreviews, progress, side, setSide,
+  backToReport, customerStage, onCustomerStageChange, leadSource, onLeadSourceChange, leadIntent, onLeadIntentChange,
+  defaultBackHref, defaultBackLabel,
+  assessment, data, photos, localPreviews, progress, side, setSide,
   update, save, upload, onRemoveLocalPhoto, reset, disabled, working, busy, error, notice,
 }: {
   studentName: string;
@@ -325,6 +328,14 @@ export function AssessmentIntake({
   studentId?: string;
   restartFromId?: string;
   backToReport: boolean;
+  customerStage?: CustomerStage;
+  onCustomerStageChange?: (stage: CustomerStage) => void;
+  leadSource?: LeadSource | "";
+  onLeadSourceChange?: (source: LeadSource | "") => void;
+  leadIntent?: LeadIntent;
+  onLeadIntentChange?: (intent: LeadIntent) => void;
+  defaultBackHref?: string;
+  defaultBackLabel?: string;
   assessment: Pick<Assessment, "id" | "analysis_result" | "task">;
   data: AssessmentInput;
   photos: Photo[];
@@ -350,9 +361,9 @@ export function AssessmentIntake({
   const done = progress.missing_views.length === 0;
   const photoHeading = "三视角体态照片上传";
   const returnId = backToReport && assessment.analysis_result ? assessment.id : restartFromId;
-  const backHref = returnId && studentId ? `/workspace/students/${studentId}/preview?assessment=${returnId}` : "/workspace";
-  const backLabel = returnId ? "返回评估报告" : "返回档案列表";
-  const title = restartFromId ? "重新初评" : backToReport ? "编辑会员体态评估" : "新建会员体态评估";
+  const backHref = returnId && studentId ? `/workspace/students/${studentId}/preview?assessment=${returnId}` : (defaultBackHref ?? "/workspace");
+  const backLabel = returnId ? "返回评估报告" : (defaultBackLabel ?? "返回档案列表");
+  const title = restartFromId ? "重新初评" : backToReport ? "编辑会员体态评估" : "新建体态评估";
   const generateLabel = working
     ? assessment.task?.status === "queued" ? "等待分析" : "正在分析…"
     : busy === "generate" ? "正在提交…" : assessment.analysis_result || assessment.task?.status === "failed"
@@ -385,6 +396,69 @@ export function AssessmentIntake({
           <span className={styles.step}><span className={styles.desktopOnly}>第 1 步</span><span className={styles.mobileOnly}>1/2</span></span>
         </div>
         <fieldset className={styles.fields} disabled={disabled}>
+          {onCustomerStageChange && (
+            <div className="grid gap-2.5 rounded-[var(--radius-sm)] bg-surface-muted/75 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-ink">客户身份</span>
+                <div className="grid w-full grid-cols-2 rounded-full bg-white p-1 shadow-[var(--shadow-card)] sm:inline-flex sm:w-auto" role="group" aria-label="客户身份">
+                  <button
+                    type="button"
+                    aria-pressed={customerStage === "lead"}
+                    onClick={() => onCustomerStageChange("lead")}
+                    className={
+                      "min-h-9 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors " +
+                      (customerStage === "lead" ? "bg-primary text-white" : "text-muted hover:text-ink")
+                    }
+                  >
+                    潜在客户（默认）
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={customerStage === "member"}
+                    onClick={() => onCustomerStageChange("member")}
+                    className={
+                      "min-h-9 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors " +
+                      (customerStage === "member" ? "bg-primary text-white" : "text-muted hover:text-ink")
+                    }
+                  >
+                    正式会员
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-muted">
+                {customerStage === "lead"
+                  ? "先到店评估促单，评估后自动记入「客户跟踪」；来源与意向度可留空，离店后再补录。"
+                  : "已报名正式会员，评估完成后直接进入「学生档案」并开启课次记录。"}
+              </p>
+              {customerStage === "lead" && onLeadSourceChange && onLeadIntentChange && (
+                <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                  <div className="grid gap-1 text-xs font-medium text-ink">
+                    <span>线索来源（选填）</span>
+                    <AppSelect
+                      ariaLabel="潜客来源"
+                      variant="compact"
+                      value={leadSource ?? ""}
+                      onValueChange={(value) => onLeadSourceChange(value as LeadSource | "")}
+                      options={[
+                        { value: "", label: "暂不填（离店后补录）" },
+                        ...leadSources.map((key) => ({ value: key, label: leadSourceLabels[key] })),
+                      ]}
+                    />
+                  </div>
+                  <div className="grid gap-1 text-xs font-medium text-ink">
+                    <span>当前意向度（选填）</span>
+                    <AppSelect
+                      ariaLabel="潜客意向度"
+                      variant="compact"
+                      value={leadIntent ?? "medium"}
+                      onValueChange={(value) => onLeadIntentChange(value as LeadIntent)}
+                      options={leadIntents.map((key) => ({ value: key, label: leadIntentLabels[key] }))}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <BodyFields
             data={data}
             update={update}

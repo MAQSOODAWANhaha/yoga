@@ -82,6 +82,8 @@
   .mobileActions { display: flex; align-items: center; gap: 0.5rem; flex: none; }
   .mobileProfile {
     display: inline-flex;
+    min-width: 0;
+    max-width: 8.5rem;
     align-items: center;
     gap: 0.375rem;
     padding: 0.25rem 0.5rem 0.25rem 0.375rem;
@@ -94,6 +96,7 @@
   }
   .mobileProfile > span:first-child {
     display: grid;
+    flex: none;
     width: 1.5rem;
     height: 1.5rem;
     place-items: center;
@@ -101,6 +104,12 @@
     background: var(--shell-primary);
     color: #fff;
     font-size: 0.6875rem;
+  }
+  .mobileProfile > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .share {
     display: inline-flex;
@@ -133,17 +142,59 @@
   .mobileNavigation[data-cols="4"] {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .mobileNavigation[data-cols="5"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
   .mobileNavigation :is(a, button) {
     display: grid;
     min-width: 0;
     justify-items: center;
     align-content: center;
     gap: 0.125rem;
-    padding: 0.25rem;
+    padding: 0.25rem 0.125rem;
     color: var(--shell-muted);
     font-size: 0.75rem;
     font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+  .mobileNavigation[data-cols="5"] :is(a, button) {
+    font-size: 0.6875rem;
+    padding: 0.25rem 0;
+    overflow: hidden;
+  }
+  .mobileNavIcon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mobileNavBadge {
+    position: absolute;
+    top: -0.25rem;
+    right: -0.625rem;
+    display: inline-flex;
+    min-width: 1rem;
+    height: 1rem;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 0.25rem;
+    border-radius: var(--radius-pill);
+    background: var(--warning-soft);
+    color: var(--on-warning-soft);
+    font-size: 0.625rem;
+    font-weight: var(--weight-semibold);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobileNavBadge[data-urgent] {
+    background: var(--error);
+    color: #fff;
   }
   .mobileNavigation :is(a, button):hover { color: var(--shell-primary); background: var(--surface-muted); }
   .mobileNavigation [aria-current="page"] { color: var(--shell-primary); }
+}
+
+@media (max-width: 24rem) {
+  .mobileHeaderInner { padding-inline: 0.75rem; }
+  .mobileProfile { max-width: 6.5rem; }
 }

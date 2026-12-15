@@ -1,9 +1,10 @@
-import { and, count, desc, eq, inArray, or } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, or } from "drizzle-orm";
+import type { StaffUser } from "@/lib/contracts";
 import { getStaffAuth, staffView } from "./auth";
 import { db } from "./db";
 import { fail } from "./http";
 import { pgErrorCode } from "./pg-error";
-import { account as accountTable, cycleTasks, session as sessionTable, students, user } from "./schema";
+import { account as accountTable, customerLeads, cycleTasks, leadFollowUps, session as sessionTable, students, user } from "./schema";
 
 type TeacherRecord = typeof user.$inferSelect;
 
@@ -94,7 +95,7 @@ export async function deleteTeacher(id: string) {
       if (!target) fail(404, "老师账户不存在");
       const [{ total }] = await tx.select({ total: count() }).from(students).where(eq(students.owner_id, id));
       if (Number(total) > 0) {
-        fail(409, "该老师名下仍有学生档案，为保护历史评估数据请改用「停用账号」");
+        fail(409, "该老师名下仍有正式会员或潜客线索档案，为保护历史评估数据请改用「停用账号」或先移交档案");
       }
       await tx.delete(sessionTable).where(eq(sessionTable.userId, id));
       await tx.delete(accountTable).where(eq(accountTable.userId, id));
@@ -102,16 +103,16 @@ export async function deleteTeacher(id: string) {
     });
   } catch (error) {
     if (pgErrorCode(error) === "23503") {
-      fail(409, "该老师名下仍有学生档案，为保护历史评估数据请改用「停用账号」");
+      fail(409, "该老师名下仍有正式会员或潜客线索档案，为保护历史评估数据请改用「停用账号」或先移交档案");
     }
     throw error;
   }
 }
 
-export async function transferTeacherStudents(fromId: string, toId: string) {
+export async function transferTeacherStudents(fromId: string, toId: string, actor?: Pick<StaffUser, "id" | "role">) {
   if (fromId === toId) fail(422, "请选择不同的目标老师");
   return db.transaction(async (tx) => {
-    const locked = await tx.select({ id: user.id, banned: user.banned }).from(user)
+    const locked = await tx.select({ id: user.id, name: user.name, banned: user.banned }).from(user)
       .where(and(inArray(user.id, [fromId, toId]), eq(user.role, "user"))).orderBy(user.id).for("update");
     const source = locked.find(({ id }) => id === fromId);
     if (!source) fail(404, "原老师账户不存在");
@@ -120,6 +121,29 @@ export async function transferTeacherStudents(fromId: string, toId: string) {
     if (target.banned) fail(409, "不能移交给已停用的老师账号");
     const moved = await tx.update(students).set({ owner_id: toId }).where(eq(students.owner_id, fromId)).returning({ id: students.id });
     await tx.delete(cycleTasks).where(eq(cycleTasks.teacher_id, fromId));
+    if (moved.length) {
+      const movedIds = moved.map(({ id }) => id);
+      const activeLeads = await tx.select({
+        id: customerLeads.id,
+        status: customerLeads.status,
+        intent_level: customerLeads.intent_level,
+      }).from(customerLeads)
+        .where(and(inArray(customerLeads.student_id, movedIds), ne(customerLeads.status, "converted"), ne(customerLeads.status, "lost")));
+      if (activeLeads.length) {
+        const now = new Date();
+        await tx.update(customerLeads).set({ updated_at: now }).where(inArray(customerLeads.id, activeLeads.map((row) => row.id)));
+        const authorId = actor?.id ?? toId;
+        await tx.insert(leadFollowUps).values(activeLeads.map((lead) => ({
+          lead_id: lead.id,
+          author_id: authorId,
+          channel: "reassigned" as const,
+          content: `管理员将线索由「${source.name}」整批移交至「${target.name}」`,
+          status_after: lead.status,
+          intent_after: lead.intent_level,
+          created_at: now,
+        })));
+      }
+    }
     return { transferred_count: moved.length };
   });
 }

@@ -13,7 +13,7 @@ async function signIn(api: APIRequestContext, email: string, password: string) {
   expect(response.ok(), `Staff sign-in returned ${response.status()}`).toBeTruthy();
 }
 
-test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback flow work end-to-end", async ({ playwright, browser, baseURL }) => {
+test("admin 5-item navigation, teacher CRUD and read-only evaluation & feedback flow work end-to-end", async ({ playwright, browser, baseURL }) => {
   const adminEmail = process.env.ADMIN_EMAIL;
   const adminPassword = process.env.ADMIN_PASSWORD;
   const databaseUrl = process.env.DATABASE_URL;
@@ -194,8 +194,9 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       await expect(page.getByRole("heading", { name: "全馆数据概览", exact: true })).toBeVisible();
 
       const desktopNav = page.getByRole("navigation", { name: "主导航" });
-      await expect(desktopNav.getByRole("link")).toHaveCount(4);
+      await expect(desktopNav.getByRole("link")).toHaveCount(5);
       await expect(desktopNav.getByRole("link", { name: "数据概览", exact: true })).toHaveAttribute("href", "/workspace/overview");
+      await expect(desktopNav.getByRole("link", { name: /客户跟踪/ })).toHaveAttribute("href", "/workspace/leads");
       await expect(desktopNav.getByRole("link", { name: "老师列表", exact: true })).toHaveAttribute("href", "/workspace/teachers");
       await expect(desktopNav.getByRole("link", { name: "学生档案", exact: true })).toHaveAttribute("href", "/workspace/students");
       await expect(desktopNav.getByRole("link", { name: "服务配置", exact: true })).toHaveAttribute("href", "/workspace/settings");
@@ -204,13 +205,14 @@ test("admin 4-item navigation, teacher CRUD and read-only evaluation & feedback 
       await expect(page).toHaveURL(new URL("/workspace/teachers", baseURL).href);
       await expect(page.getByRole("heading", { name: "老师列表", exact: true })).toBeVisible();
 
-      // Mobile viewport also renders exact 4-item bottom navigation & responsive teacher cards.
+      // Mobile viewport also renders exact 5-item bottom navigation & responsive teacher cards.
       await page.setViewportSize({ width: 390, height: 844 });
       const mobileNav = page.getByRole("navigation", { name: "手机端底部导航" });
-      await expect(mobileNav.getByRole("link")).toHaveCount(4);
+      await expect(mobileNav.getByRole("link")).toHaveCount(5);
       for (const label of ["数据概览", "老师列表", "学生档案", "服务配置"]) {
         await expect(mobileNav.getByRole("link", { name: label, exact: true })).toBeVisible();
       }
+      await expect(mobileNav.getByRole("link", { name: /客户跟踪/ })).toBeVisible();
       await expect(page.getByRole("region", { name: "老师账号卡片列表", exact: true }).getByRole("article").first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await page.setViewportSize({ width: 1280, height: 1024 });

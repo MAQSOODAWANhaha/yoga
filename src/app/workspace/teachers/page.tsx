@@ -215,7 +215,7 @@ export default function TeachersPage() {
       <Feedback message={notice} tone="success" />
 
       <section className="overflow-hidden rounded-[var(--radius-md)] bg-white shadow-[var(--shadow-card)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)] px-4 py-3.5 sm:px-6 sm:py-4">
           <div ref={filterRef} className="ui-indicator flex flex-wrap items-center gap-2" role="group" aria-label="按账号状态筛选">
             {([
               { id: "all", label: `全部 (${teachers?.length ?? 0})` },
@@ -227,7 +227,7 @@ export default function TeachersPage() {
                 type="button"
                 aria-pressed={statusFilter === id}
                 onClick={() => { setStatusFilter(id); setPage(1); }}
-                className={"rounded-full px-3 py-1 text-xs font-medium transition-colors " +
+                className={"min-h-8 rounded-full px-3 py-1 text-xs font-medium transition-colors " +
                   (statusFilter === id ? "text-primary" : "text-muted hover:bg-surface-muted hover:text-ink")}
               >
                 {label}
@@ -380,7 +380,7 @@ export default function TeachersPage() {
                     <button
                       type="button"
                       onClick={() => openModal({ kind: "edit", teacher })}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-ink"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-ink"
                     >
                       <Pencil size={12} aria-hidden="true" />编辑
                     </button>
@@ -388,7 +388,7 @@ export default function TeachersPage() {
                       <button
                         type="button"
                         onClick={() => openModal({ kind: "transfer", teacher })}
-                        className="inline-flex min-h-8 items-center gap-1 rounded-full bg-secondary-soft px-3 py-1 text-xs font-medium text-on-secondary-soft"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-full bg-secondary-soft px-3 py-1 text-xs font-medium text-on-secondary-soft"
                       >
                         <ArrowRightLeft size={12} aria-hidden="true" />移交档案
                       </button>
@@ -396,7 +396,7 @@ export default function TeachersPage() {
                     <button
                       type="button"
                       onClick={() => openModal({ kind: "toggle-ban", teacher })}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-ink"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-ink"
                     >
                       {teacher.banned ? <CheckCircle2 size={12} aria-hidden="true" /> : <Ban size={12} aria-hidden="true" />}
                       {teacher.banned ? "启用" : "停用"}
@@ -404,7 +404,7 @@ export default function TeachersPage() {
                     <button
                       type="button"
                       onClick={() => openModal({ kind: "delete", teacher })}
-                      className={"inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium " +
+                      className={"inline-flex min-h-9 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium " +
                         (teacher.student_count > 0 ? "bg-surface-muted text-outline" : "bg-error-soft text-on-error-soft")}
                     >
                       <Trash2 size={12} aria-hidden="true" />
