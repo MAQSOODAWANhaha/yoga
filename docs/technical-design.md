@@ -75,7 +75,9 @@ GitHub Actions 检查 PR 和 `master` 的应用、端到端验收及容器部署
 | 记录 | PostgreSQL 表 | 数据与关联 |
 | --- | --- | --- |
 | 员工认证 | `staff_user`、`staff_account`、`staff_session`、`staff_verification` | 分别保存账号身份、认证凭据、登录会话及认证框架的验证记录。`ban_expires_at` 保存封禁到期时间，`password_hash` 保存密码哈希，`impersonator_id` 保存代登录的发起者。Better Auth 通过 Drizzle 映射读取。 |
-| 学生档案 | `student` | 保存姓名、可选电话和归档时间。`owner_id` 记录当前负责老师，移交档案时更新。身体资料、目标及照片分析授权随对应评估保存。 |
+| 学生档案 | `student` | 保存姓名、可选电话、`customer_stage`（`'lead' | 'member'`，默认 `'member'`）、`converted_at`（可空，首次成交转正时间）和归档时间。`owner_id` 记录当前负责老师，移交档案或线索时更新。身体资料、目标及照片分析授权随对应评估保存。 |
+| 客户线索 | `customer_lead` | 通过 `student_id` 唯一外键关联 `student.id`，复用 `student.name`、`phone` 与 `owner_id` 避免双表信息分裂。保存 `wechat_id`、`source`（渠道枚举）、`source_detail`、`status`（`new`、`contacted`、`visited_assessed`、`negotiating`、`converted`、`lost`）、`intent_level`（`high`、`medium`、`low`）、`interest_goals`（JSONB 字符串数组）、`next_follow_up_at`、`last_follow_up_at`、`lost_reason`、`lost_note`、`converted_at`、`lost_at`、`created_at` 与 `updated_at`。按 `(status, next_follow_up_at)` 和 `source` 建查询索引。 |
+| 线索跟进记录 | `lead_follow_up` | 通过 `lead_id` 外键级联关联 `customer_lead.id`，`author_id` 关联 `staff_user.id`。保存沟通方式 `channel`（`wechat`、`phone`、`in_store`、`assessment_review`、`reassigned`、`other`）、沟通纪要 `content`、状态与意向变更快照（`status_after`、`intent_after`、`next_follow_up_at`）及 `created_at`，按 `(lead_id, created_at)` 建时间轴查询索引。 |
 | 评估记录 | `assessment` | 同一学生仅允许一份未发布初评（唯一索引条件为 `kind = 'initial' AND published_at IS NULL`），保留历次已发布初评。每轮训练至多一份复测。`input_data` 保存录入资料，`analysis_result` 保存评估结果，`latest_task_id` 指向当前任务。`published_at` 标记评估曾随方案开放，即使方案被替换，仍保留原有查看权限和编辑限制。复测的 `source_plan_id` 记录发起分析时对应的生效方案编号。 |
 | 评估照片 | `assessment_photo`、`storage_location` | 照片通过 `assessment_id` 归属评估，保存视角、侧别、上传时间、像素尺寸（`width_px`、`height_px`）和对象键。`storage_location_id` 引用历史存储位置，`encrypted_config` 保存该位置的加密配置。换桶后仍可按原位置读取。 |
 | 评估任务 | `assessment_task` | 每次任务保存所属评估、请求编号、输入与照片快照（`input_snapshot`）、运行状态、错误消息（`error_message`）和模型标识（`model_id`）。`assessment_id` 与 `request_id` 共同保证同一次请求的幂等性。pg-boss 在独立的 `pgboss` schema 保存队列投递和重试状态。 |
@@ -88,7 +90,7 @@ GitHub Actions 检查 PR 和 `master` 的应用、端到端验收及容器部署
 
 `assessment.source_plan_id`、`assessment.latest_task_id` 和 `record_comment.target_id` 是应用层引用，目前未声明数据库外键。结构变更以 `src/server/schema.ts` 为准，同步提交 `drizzle` 中的迁移 SQL、日志和相应结构快照。数据库命名遵循 [项目工作约定](../AGENTS.md#实现要点)。
 
-`drizzle/0000_initial.sql` 是建表基线。空库和已应用该基线的数据库均通过 `pnpm db:setup` 按顺序应用迁移并初始化队列。数据库、业务类型、API、持久化 JSON、队列载荷与模型业务内容共用 `snake_case` 字段。Better Auth 和外部 SDK 保留其约定字段。对应 REQ-01 至 REQ-06。
+`drizzle/0000_initial.sql` 是建表基线。空库和已应用该基线的数据库均通过 `pnpm db:setup` 按顺序应用迁移并初始化队列。后续新增客户跟踪表与 `student.customer_stage`、`converted_at` 列的迁移（如 `0004_customer_leads.sql`）将存量 `student` 默认标记为 `'member'`，不改动已有会员评估、方案与进度。数据库、业务类型、API、持久化 JSON、队列载荷与模型业务内容共用 `snake_case` 字段。Better Auth 和外部 SDK 保留其约定字段。对应 REQ-01 至 REQ-07。
 
 ### 重新初评
 
@@ -138,19 +140,37 @@ GitHub Actions 检查 PR 和 `master` 的应用、端到端验收及容器部署
 
 工作台登录可通过 `GET /api/login-studio` 读取 `YOGA_STUDIO_NAME` 配置的显示名，默认「禅逸瑜伽」。`POST /api/auth/sign-in/staff` 接收 `identifier`、`password` 和 `remember_me`，将帐号解析为认证邮箱后交给 Better Auth 原有的邮箱密码处理器。来源校验、限流及会话 Cookie 规则由 Better Auth 执行。邮箱认证入口继续用于邮箱登录和自动化。
 
-`POST /api/teachers` 可接受唯一的 `login_alias`，数据库以可空的 `staff_user.login_alias` 保存。手机号统一规范，员工编号按小写保存。`GET /api/teachers` 额外返回每个老师的 `banned` 状态、`student_count` 及 `created_at`；`PATCH /api/teachers/{id}` 支持编辑姓名、邮箱、登录别名、重置密码与停用/启用。账号资料、Better Auth 密码重置和会话撤销使用同一事务。`POST /api/teachers/{id}/transfer` 接受 `target_teacher_id`（目标老师须未停用且不同于原老师），在事务内将原老师名下全部学生档案移交至目标老师并返回 `{ transferred_count }`；`DELETE /api/teachers/{id}` 仅在 `student_count === 0` 时允许物理删除，否则返回 `409` 提示改用停用账号或先移交档案。`GET /api/admin/overview` 聚合全馆学生统计、老师带教分布、最近评估动态及 OpenAI / RustFS 服务配置状态供管理员总览页使用。
+`POST /api/teachers` 可接受唯一的 `login_alias`，数据库以可空的 `staff_user.login_alias` 保存。手机号统一规范，员工编号按小写保存。`GET /api/teachers` 额外返回每个老师的 `banned` 状态、`student_count`（当前名下正式会员与潜客档案总数）及 `created_at`；`PATCH /api/teachers/{id}` 支持编辑姓名、邮箱、登录别名、重置密码与停用/启用。账号资料、Better Auth 密码重置和会话撤销使用同一事务。`POST /api/teachers/{id}/transfer` 接受 `target_teacher_id`（目标老师须未停用且不同于原老师），在事务内将原老师名下全部正式会员与潜客线索档案移交至目标老师并返回 `{ transferred_count }`；`DELETE /api/teachers/{id}` 仅在 `student_count === 0`（名下既无正式会员也无潜客线索）时允许物理删除，否则返回 `409` 提示改用停用账号或先移交档案。`GET /api/admin/overview` 支持可选查询参数 `range`（`month | 30d | all`，默认 `month`），按正式会员口径聚合全馆会员统计，同时返回 `lead_funnel`、`lead_sources`、包含 `active_lead_count` 与 `overdue_lead_count` 的老师带教分布、`recent_assessments`（附带 `customer_stage` 区分潜客与正式会员）及 OpenAI / RustFS 服务配置状态供管理员总览页使用。
 
 | 角色 | 服务端授权规则 |
 | --- | --- |
-| 管理员 | 可以查看全局学生档案及业务记录并打开只读报告预览。只有管理员可读取和修改后台服务配置。业务记录由当前负责老师编辑和发布。 |
-| 老师 | 可以建档，并查看和操作自己负责的学生、评估、照片、计划、复测、分享授权和留言。每次访问按档案的当前 `owner_id` 校验。 |
+| 管理员 | 可以查看全馆正式会员档案、潜客线索与跟进时间轴并打开只读报告预览；可在「客户跟踪」新建线索指派老师或移交线索（自动写入 `reassigned` 留痕）。只有管理员可读取和修改后台服务配置。评估、方案、留言及老师日常沟通记录由当前负责老师编辑和发布，管理员不代写。 |
+| 老师 | 可以建档或新建线索，并查看和操作自己负责的正式会员、潜客线索、跟进记录、评估、照片、计划、复测、分享授权和留言。每次访问按档案的当前 `owner_id` 校验。 |
 | 学生 | 通过老师发放的专属链接和访问码验证，只可查看自己档案中已发布给自己的内容并就该内容留言。 |
 
 #### 档案目录与进度
 
-`GET /api/students` 返回按角色筛选的 `StudentDirectoryEntry`（含 `comment_count` 统计各学生的反馈留言总条数）。后端批量获取有权查看的初评身体资料、最新完成的评估、前 3 个观察标题、有效计划、进度和留言数。目录反馈条数汇总全档案。管理员点击后通过 `?feedback=latest#report-comments` 定位到最近一条可见留言对应的评估。完整电话保留在档案存储，列表只发 `phone_display` 和 `phone_last4` 给有权限的工作人员。报告接口与建档响应使用各自的字段投影。
+`GET /api/students` 仅返回 `customer_stage = 'member'` 且按角色筛选的 `StudentDirectoryEntry`（含 `comment_count` 统计各学生的反馈留言总条数），未成交潜客不进入该目录。后端批量获取有权查看的初评身体资料、最新完成的评估、前 3 个观察标题、有效计划、进度和留言数。目录反馈条数汇总全档案。管理员点击后通过 `?feedback=latest#report-comments` 定位到最近一条可见留言对应的评估。完整电话保留在档案存储，列表只发 `phone_display` 和 `phone_last4` 给有权限的工作人员。报告接口与建档响应使用各自的字段投影。
 
-`POST /api/students` 接受可选的 `phone`。`PATCH /api/students/{id}` 支持当前负责老师修改学生姓名与联系电话（至少提供一项）。`PATCH /api/students/{id}/progress` 接受生效方案的 `plan_id` 与 `completed_sessions`，总节数读取已发布方案保存的值。`PATCH /api/students/{id}/archive` 接受 `archived`。教师写入按档案归属校验，进度与归档在学生行锁下提交，相同值的重复提交保持状态一致。待处理草案优先决定目录的待规划状态，即使同阶段已有生效方案，进度仍读取和写入生效方案。提交时生效方案已变化则拒绝写入。归档后可以读取既有报告及管理分享，继续评估和方案写入需先恢复训练。归档状态优先显示，其余状态由完成评估、当前计划、已开始但未完成的复测、上海日期与累计节数推导。只有沿用资料的空复测记录不触发待复评。上传本次照片、保存本次资料或提交分析算作开始。预计日期已到或满课仍独立触发待复评。
+`POST /api/students` 接受可选的 `phone` 与可选的 `customer_stage`（默认 `'member'`；由 `/workspace/assessment/new` 传入 `'lead'` 时同时在同一事务内创建 `customer_lead`，初始阶段为 `visited_assessed`）。`PATCH /api/students/{id}` 支持当前负责老师修改姓名与联系电话（至少提供一项）。`PATCH /api/students/{id}/progress` 接受生效方案的 `plan_id` 与 `completed_sessions`，总节数读取已发布方案保存的值；若目标客户仍为 `customer_stage = 'lead'`，服务端拒绝更新正式课次并返回 `409`（须先确认成交转为正式会员）。`PATCH /api/students/{id}/archive` 接受 `archived`。教师写入按档案归属校验，进度与归档在学生行锁下提交，相同值的重复提交保持状态一致。待处理草案优先决定目录的待规划状态，即使同阶段已有生效方案，进度仍读取和写入生效方案。提交时生效方案已变化则拒绝写入。归档后可以读取既有报告及管理分享，继续评估和方案写入需先恢复训练。归档状态优先显示，其余状态由完成评估、当前计划、已开始但未完成的复测、上海日期与累计节数推导。只有沿用资料的空复测记录不触发待复评。上传本次照片、保存本次资料或提交分析算作开始。预计日期已到或满课仍独立触发待复评。
+
+#### 客户跟踪接口与提醒派生
+
+对应 REQ-07。
+
+- **列表与统计（`GET /api/leads`）**：老师仅读取 `student.owner_id = actor.id`，管理员读取全馆并支持 `owner_id` 筛选；支持 `status`、`intent_level`、`source`、`reminder_state` 与关键词 `q`（匹配姓名、规范化电话末四位、`wechat_id`）过滤。列表返回 4 项统计汇总（`active_count`、`due_count`、`high_overdue_count`、`visited_assessed_count`、`converted_this_month`、`conversion_rate`）、各线索基础信息、评估/方案联动状态（`assessment_status`、`assessment_id`、`plan_status`）、最近一条跟进摘要与实时派生的 `reminder_state`，默认按提醒紧迫度、意向度与更新时间排序。
+- **导航角标摘要（`GET /api/leads/reminder-summary`）**：返回当前账号可见的活跃潜客待处理提醒数（`due_count`）与高意向逾期数（`high_overdue_count`），供工作台顶栏与移动底栏展示角标。
+- **实时提醒派生规则**：对 `status` 不为 `'converted'` 且不为 `'lost'` 的潜客，按 `Asia/Shanghai` 当日边界与当前时间实时计算 `reminder_state`：
+  1. `high_overdue`：`intent_level === 'high'` 且（`next_follow_up_at <= now`，或 `next_follow_up_at IS NULL` 且 `now - coalesce(last_follow_up_at, latest_assessment_completed_at, lead.created_at) > 48h`）；
+  2. `overdue`：`next_follow_up_at IS NOT NULL` 且 `next_follow_up_at < start_of_shanghai_today`（或 `next_follow_up_at <= now` 且未命中 `high_overdue`）；
+  3. `due_today`：`next_follow_up_at` 位于 `Asia/Shanghai` 当日范围且尚未逾期；
+  4. `post_assessment_pending`：存在已完成初评且 `now - latest_assessment_completed_at > 24h`，且 `last_follow_up_at IS NULL` 或 `last_follow_up_at < latest_assessment_completed_at`；
+  5. `scheduled`：其余活跃潜客。
+- **新建与防重（`POST /api/leads`）**：老师为本人新建，管理员须指定启用中的 `owner_id`；`phone` 与 `wechat_id` 至少填一项；同一 `owner_id`（或同门店活跃线索）存在相同规范化手机号或微信号时返回 `409` 并提示已有线索编号，防止重复建档。在事务内创建 `student`（`customer_stage = 'lead'`）与 `customer_lead`。
+- **详情、资料编辑与流失控制（`GET /api/leads/{id}`、`PATCH /api/leads/{id}`）**：返回线索详情、完整跟进时间轴（含关联评估、方案与移交事件）及关联评估/方案摘要；`PATCH` 仅允许当前负责老师修改联系资料、来源、意向度、初步诉求、下次跟进时间、阶段、`lost_reason`/`lost_note` 或将 `lost` 重新激活；标记 `lost` 时强制校验 `lost_reason` 非空，已有 `converted` 状态禁止直接改回活跃阶段。
+- **记录跟进（`POST /api/leads/{id}/follow-ups`）**：仅当前负责老师可调用，事务内锁定在职老师与 `student`/`customer_lead` 行，写入 `lead_follow_up`、更新 `last_follow_up_at`、按请求同步更新 `next_follow_up_at`/`intent_level`（若原状态为 `new` 且未显式指定阶段，自动推进至 `contacted`）。
+- **成交转正与未消课转入（`POST /api/leads/{id}/convert`、`POST /api/students/{id}/to-lead`）**：`convert` 仅当前负责老师可调用，在事务内锁定老师与档案，将 `student.customer_stage` 更新为 `'member'`、`converted_at = now`，将 `customer_lead.status` 更新为 `'converted'`、`converted_at = now` 并写入时间轴记录，原有评估、照片、方案、分享与留言保持原 ID 零迁移留存。`to-lead` 仅允许对 `customer_stage = 'member'`、尚无复测且当前生效或草案进度均为 `completed_sessions = 0` 的初评档案调用，事务内将其切换为 `'lead'` 并补充/更新 `customer_lead`（阶段为 `visited_assessed`）。
+- **管理员移交线索（`POST /api/leads/{id}/reassign`）**：仅管理员可调用，校验目标老师 `target_teacher_id` 为启用状态且不同于原负责老师，在事务内更新 `student.owner_id` 并写入一条 `channel = 'reassigned'` 的 `lead_follow_up` 留痕。
 
 专属链接使用随机且不可枚举的标识，访问码为 6–12 位数字，保存为哈希，验证入口限制尝试频率。老师可设置共享长期有效或指定到期时间，服务端保存统一的到期时刻；已开通分享后可通过 `PATCH /api/students/{id}/share` 单独调整有效期（截断超出新到期时刻的已存会话 `expires_at`）而不重置访问码或中断未过期会话。每个会员档案使用独立的分享 Cookie 与服务端会话，浏览器可同时记住多个会员链接。「记住此设备」最多保留 7 天，否则仅当前浏览器会话且最长 24 小时。请求报告、照片或留言时校验分享有效期、撤销状态、会话、档案归属及目标记录的可见性。授权到期、撤销链接或重设访问码后，旧会话随之失效。受保护的照片响应由应用按当前权限交付并禁用缓存。
 

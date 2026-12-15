@@ -3,8 +3,9 @@ import {
   boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, index,
 } from "drizzle-orm/pg-core";
 import type {
-  AssessmentResult, AssessmentTask, Comment, CycleTask, PhotoView, PlanContent, PostureMetric,
+  AssessmentResult, AssessmentTask, Comment, CustomerStage, CycleTask, PhotoView, PlanContent, PostureMetric,
 } from "@/lib/contracts";
+import type { LeadFollowUpChannel, LeadIntent, LeadLostReason, LeadSource, LeadStatus } from "@/lib/leads";
 import type { CycleOutline, CyclePhaseDetail } from "./cycle-model";
 import type { StoredAssessmentInput } from "./assessment-consent";
 
@@ -69,9 +70,50 @@ export const students = pgTable("student", {
   name: text().notNull(),
   owner_id: text().notNull().references(() => user.id),
   phone: text(),
+  customer_stage: text().$type<CustomerStage>().default("member").notNull(),
+  converted_at: date("converted_at"),
   archived_at: date("archived_at"),
   created_at: created(),
-}, (table) => [index("student_owner_idx").on(table.owner_id)]);
+}, (table) => [
+  index("student_owner_idx").on(table.owner_id),
+  index("student_owner_stage_idx").on(table.owner_id, table.customer_stage),
+]);
+
+export const customerLeads = pgTable("customer_lead", {
+  id: uuid().primaryKey().defaultRandom(),
+  student_id: uuid().notNull().references(() => students.id, { onDelete: "cascade" }).unique("customer_lead_student_unique"),
+  wechat_id: text(),
+  source: text().$type<LeadSource>(),
+  source_detail: text(),
+  status: text().$type<LeadStatus>().default("new").notNull(),
+  intent_level: text().$type<LeadIntent>().default("medium").notNull(),
+  interest_goals: jsonb().$type<string[]>().notNull().default([]),
+  next_follow_up_at: date("next_follow_up_at"),
+  last_follow_up_at: date("last_follow_up_at"),
+  lost_reason: text().$type<LeadLostReason>(),
+  lost_note: text(),
+  converted_at: date("converted_at"),
+  lost_at: date("lost_at"),
+  created_at: created(),
+  updated_at: updated(),
+}, (table) => [
+  index("customer_lead_status_next_idx").on(table.status, table.next_follow_up_at),
+  index("customer_lead_source_idx").on(table.source),
+]);
+
+export const leadFollowUps = pgTable("lead_follow_up", {
+  id: uuid().primaryKey().defaultRandom(),
+  lead_id: uuid().notNull().references(() => customerLeads.id, { onDelete: "cascade" }),
+  author_id: text().notNull().references(() => user.id),
+  channel: text().$type<LeadFollowUpChannel>().notNull(),
+  content: text().notNull(),
+  status_after: text().$type<LeadStatus>(),
+  intent_after: text().$type<LeadIntent>(),
+  next_follow_up_at: date("next_follow_up_at"),
+  created_at: created(),
+}, (table) => [
+  index("lead_follow_up_lead_created_idx").on(table.lead_id, table.created_at),
+]);
 
 export const assessments = pgTable("assessment", {
   id: uuid().primaryKey().defaultRandom(),

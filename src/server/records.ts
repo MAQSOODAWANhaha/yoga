@@ -3,8 +3,11 @@ import { and, desc, eq, gt, inArray, isNull, notInArray, or } from "drizzle-orm"
 import { assessmentIntakeProgress, intakeMeasurementLabels } from "@/lib/assessment-intake";
 import {
   blankAssessment, photoLabels, photoViews, planSchema,
-  type AssessmentInput, type AssessmentTask, type PhotoView, type PlanContent, type StaffUser,
+  type AssessmentInput, type AssessmentTask, type CustomerStage, type PhotoView, type PlanContent, type StaffUser,
 } from "@/lib/contracts";
+import {
+  deriveLeadReminderState, normalizeWechat, type LeadIntent, type LeadSource,
+} from "@/lib/leads";
 import { completeCycleTotal } from "@/lib/training-cycle";
 import { hasConfirmedReviewConsent, reviewConsentRequiredMessage, type StoredAssessmentInput } from "./assessment-consent";
 import { db, type Transaction } from "./db";
@@ -13,7 +16,7 @@ import { finishedSnapshot, enqueueTask, getEvaluationQueue, STALE_TASK_MS } from
 import { ensureCycleIdle } from "./cycle-task";
 import { nutritionForAssessment, nutritionForPlanEdit } from "./plan-nutrition";
 import {
-  assessments, assessmentTasks, comments, cycleTasks, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
+  assessments, assessmentTasks, comments, customerLeads, cycleTasks, photos, plans, shares, students, trainingProgress, type EvaluationSnapshot,
 } from "./schema";
 import { deletePhotoObjects, StorageError, storePhoto } from "./storage";
 import { planningContext, storedPlan } from "./stored-plan";
@@ -48,7 +51,13 @@ export function previousCompletedAssessment(assessment: Pick<AssessmentReference
 }
 
 const studentRecordFields = {
-  id: students.id, name: students.name, owner_id: students.owner_id, created_at: students.created_at, archived_at: students.archived_at,
+  id: students.id,
+  name: students.name,
+  owner_id: students.owner_id,
+  customer_stage: students.customer_stage,
+  converted_at: students.converted_at,
+  created_at: students.created_at,
+  archived_at: students.archived_at,
 };
 
 export async function getStudent(actor: StaffUser, id: string, write = false) {
@@ -58,10 +67,35 @@ export async function getStudent(actor: StaffUser, id: string, write = false) {
   return student;
 }
 
-export async function addStudent(actor: StaffUser, name: string, phone: string | null = null) {
+export async function addStudent(
+  actor: StaffUser,
+  name: string,
+  phone: string | null = null,
+  options?: {
+    customer_stage?: CustomerStage;
+    source?: LeadSource | null;
+    intent_level?: LeadIntent;
+    wechat_id?: string | null;
+  },
+) {
+  const customerStage: CustomerStage = options?.customer_stage ?? "member";
   return db.transaction(async (tx) => {
     await lockActiveTeacher(tx, actor);
-    const [student] = await tx.insert(students).values({ name, phone, owner_id: actor.id }).returning(studentRecordFields);
+    const [student] = await tx.insert(students).values({
+      name,
+      phone,
+      owner_id: actor.id,
+      customer_stage: customerStage,
+    }).returning(studentRecordFields);
+    if (customerStage === "lead") {
+      await tx.insert(customerLeads).values({
+        student_id: student.id,
+        wechat_id: normalizeWechat(options?.wechat_id),
+        source: options?.source ?? null,
+        status: "visited_assessed",
+        intent_level: options?.intent_level ?? "medium",
+      });
+    }
     return student;
   });
 }
@@ -83,14 +117,19 @@ function assessmentInputView(assessment: Pick<typeof assessments.$inferSelect, "
 
 export async function studentDetail(actor: StaffUser, id: string) {
   const student = await getStudent(actor, id);
-  const [assessmentRows, planRows, shareRows, commentRows] = await Promise.all([
+  const [assessmentRows, planRows, shareRows, commentRows, leadRows] = await Promise.all([
     db.select().from(assessments).where(eq(assessments.student_id, id))
       .orderBy(desc(assessments.stage), desc(assessments.kind), desc(assessments.created_at)),
-    db.select({ plan: plans, total: trainingProgress.total_sessions }).from(plans)
+    db.select({
+      plan: plans,
+      total: trainingProgress.total_sessions,
+      completed: trainingProgress.completed_sessions,
+    }).from(plans)
       .leftJoin(trainingProgress, eq(trainingProgress.plan_id, plans.id))
       .where(eq(plans.student_id, id)).orderBy(desc(plans.stage), desc(plans.created_at)),
     db.select().from(shares).where(eq(shares.student_id, id)),
     db.select().from(comments).where(eq(comments.student_id, id)).orderBy(comments.created_at),
+    db.select().from(customerLeads).where(eq(customerLeads.student_id, id)),
   ]);
   const assessmentIds = assessmentRows.map((a) => a.id);
   const taskIds = assessmentRows.flatMap((a) => a.latest_task_id ? [a.latest_task_id] : []);
@@ -100,8 +139,35 @@ export async function studentDetail(actor: StaffUser, id: string) {
     taskIds.length ? db.select().from(assessmentTasks).where(inArray(assessmentTasks.id, taskIds)) : [],
   ]);
   const inputs = new Map(assessmentRows.map((entry) => [entry.id, entry.input_data]));
+  const leadRow = leadRows[0];
+  const initialAssessment = assessmentRows.find((row) => row.kind === "initial");
+  const initialTask = initialAssessment?.latest_task_id
+    ? taskRows.find((row) => row.id === initialAssessment.latest_task_id)
+    : undefined;
+  const completedAt = initialAssessment?.analysis_result
+    ? (initialTask?.updated_at ?? initialAssessment.created_at)
+    : null;
+  const hasReviews = assessmentRows.some((row) => row.kind === "review");
+  const hasCompletedSessions = planRows.some((row) => (row.completed ?? 0) > 0);
+
   return {
     student,
+    lead: leadRow ? {
+      id: leadRow.id,
+      status: leadRow.status,
+      intent_level: leadRow.intent_level,
+      source: leadRow.source,
+      next_follow_up_at: leadRow.next_follow_up_at?.toISOString() ?? null,
+      reminder_state: deriveLeadReminderState({
+        status: leadRow.status,
+        intent_level: leadRow.intent_level,
+        next_follow_up_at: leadRow.next_follow_up_at,
+        last_follow_up_at: leadRow.last_follow_up_at,
+        latest_assessment_completed_at: completedAt,
+        created_at: leadRow.created_at,
+      }),
+    } : null,
+    can_convert_to_lead: student.customer_stage === "member" && !student.archived_at && !hasReviews && !hasCompletedSessions,
     assessments: assessmentRows.map(({ latest_task_id: latestTaskId, published_at: publishedAt, ...assessment }) => {
       const task = taskRows.find((row) => row.id === latestTaskId);
       return {
@@ -168,7 +234,15 @@ export async function newAssessment(actor: StaffUser, studentId: string, kind: "
         .where(and(eq(assessments.student_id, studentId), eq(assessments.kind, "initial")))
         .orderBy(desc(assessments.created_at)).limit(1);
       if (existing) return existing;
-      const [record] = await tx.insert(assessments).values({ student_id: studentId, kind, stage: 1, input_data: blankAssessment }).returning();
+      const [lead] = await tx.select().from(customerLeads).where(eq(customerLeads.student_id, studentId));
+      const initialInput = lead?.interest_goals.length
+        ? { ...blankAssessment, goals: lead.interest_goals }
+        : blankAssessment;
+      const [record] = await tx.insert(assessments).values({ student_id: studentId, kind, stage: 1, input_data: initialInput }).returning();
+      if (lead && (lead.status === "new" || lead.status === "contacted")) {
+        await tx.update(customerLeads).set({ status: "visited_assessed", updated_at: new Date() })
+          .where(eq(customerLeads.id, lead.id));
+      }
       return record;
     }
     const source = await latestPublishedPlan(tx, studentId);

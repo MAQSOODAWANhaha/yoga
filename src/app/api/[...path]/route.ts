@@ -2,12 +2,35 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { assessmentInputSchema, cycleLessonBounds, photoViews, planSchema } from "@/lib/contracts";
+import {
+  activeLeadStatuses,
+  customerStages,
+  leadGoalsSchema,
+  leadIntents,
+  leadLostReasons,
+  leadSources,
+  leadStatuses,
+  overviewRanges,
+  teacherFollowUpChannels,
+  wechatInputSchema,
+} from "@/lib/leads";
 import { getAdminOverview } from "@/server/admin-overview";
 import { readStaff, requireAdmin, requireStaff } from "@/server/auth";
 import { db } from "@/server/db";
 import { getCycleTask } from "@/server/cycle-task";
 import { generatePlanCycle } from "@/server/cycle-planning";
 import { fail, HttpError, idFrom, json, parseJson, verifyOrigin } from "@/server/http";
+import {
+  addLeadFollowUp,
+  convertLeadToMember,
+  convertMemberToLead,
+  createLead,
+  getLeadDetail,
+  getLeadReminderSummary,
+  listLeads,
+  reassignLead,
+  updateLead,
+} from "@/server/leads";
 import { ModelError } from "@/server/model";
 import { pgErrorCode } from "@/server/pg-error";
 import {
@@ -49,6 +72,9 @@ const assessmentUpdateInput = assessmentInputSchema.extend({
   confirm_review_consent: z.boolean().optional(),
   review_consent_photo_ids: z.array(z.uuid()).length(photoViews.length).optional(),
 });
+const isoDatetimeOptional = z.iso.datetime({ offset: true }).nullable().optional();
+const leadStatusEditableSchema = z.enum([...activeLeadStatuses, "lost"]);
+const leadStatusFollowUpSchema = z.enum(activeLeadStatuses);
 
 async function photoResponse(request: Request, id: string) {
   const [row] = await db.select({ photo: photos, assessment: assessments }).from(photos)
@@ -96,7 +122,10 @@ async function dispatch(request: Request, path: string[]) {
   if (resource === "me" && !id && method === "GET") return json({ user: actor });
 
   if (resource === "admin" && id === "overview" && !operation && method === "GET") {
-    return json(await getAdminOverview(actor));
+    const rawRange = new URL(request.url).searchParams.get("range") ?? "month";
+    const parsedRange = z.enum(overviewRanges).safeParse(rawRange);
+    if (!parsedRange.success) fail(422, "统计时间范围无效");
+    return json(await getAdminOverview(actor, parsedRange.data));
   }
 
   if (resource === "teachers" && !id) {
@@ -129,14 +158,130 @@ async function dispatch(request: Request, path: string[]) {
   if (resource === "teachers" && id && operation === "transfer" && method === "POST") {
     requireAdmin(actor);
     const input = await parseJson(request, z.object({ target_teacher_id: z.string().trim().min(1) }));
-    return json(await transferTeacherStudents(id, input.target_teacher_id));
+    return json(await transferTeacherStudents(id, input.target_teacher_id, actor));
+  }
+
+  if (resource === "leads") {
+    if (!id && method === "GET") {
+      const search = new URL(request.url).searchParams;
+      const ownerId = search.get("owner_id") ?? undefined;
+      const statusRaw = search.get("status");
+      const intentRaw = search.get("intent_level");
+      const sourceRaw = search.get("source");
+      const q = search.get("q") ?? undefined;
+
+      const statusParsed = statusRaw
+        ? z.enum([...leadStatuses, "active", "due"]).safeParse(statusRaw)
+        : undefined;
+      if (statusParsed && !statusParsed.success) fail(422, "筛选阶段参数无效");
+      const intentParsed = intentRaw ? z.enum(leadIntents).safeParse(intentRaw) : undefined;
+      if (intentParsed && !intentParsed.success) fail(422, "筛选意向度参数无效");
+      const sourceParsed = sourceRaw ? z.enum(leadSources).safeParse(sourceRaw) : undefined;
+      if (sourceParsed && !sourceParsed.success) fail(422, "筛选来源参数无效");
+
+      return json(await listLeads(actor, {
+        owner_id: ownerId || undefined,
+        status: statusParsed?.data,
+        intent_level: intentParsed?.data,
+        source: sourceParsed?.data,
+        q,
+      }));
+    }
+    if (id === "reminder-summary" && !operation && method === "GET") {
+      return json(await getLeadReminderSummary(actor));
+    }
+    if (!id && method === "POST") {
+      const input = await parseJson(request, z.object({
+        name,
+        phone,
+        wechat_id: wechatInputSchema,
+        source: z.enum(leadSources).nullable().optional(),
+        source_detail: z.string().trim().max(120).nullable().optional(),
+        intent_level: z.enum(leadIntents).optional(),
+        interest_goals: leadGoalsSchema.optional(),
+        next_follow_up_at: isoDatetimeOptional,
+        owner_id: z.string().trim().min(1).optional(),
+        note: z.string().trim().max(1000).nullable().optional(),
+      }));
+      const lead = await createLead(actor, {
+        ...input,
+        next_follow_up_at: input.next_follow_up_at ? new Date(input.next_follow_up_at) : null,
+      });
+      return json({ lead }, 201);
+    }
+    if (id) {
+      const leadId = idFrom(id);
+      if (!operation && method === "GET") return json(await getLeadDetail(actor, leadId));
+      if (!operation && method === "PATCH") {
+        const input = await parseJson(request, z.object({
+          name: name.optional(),
+          phone,
+          wechat_id: wechatInputSchema,
+          source: z.enum(leadSources).nullable().optional(),
+          source_detail: z.string().trim().max(120).nullable().optional(),
+          intent_level: z.enum(leadIntents).optional(),
+          interest_goals: leadGoalsSchema.optional(),
+          next_follow_up_at: isoDatetimeOptional,
+          status: leadStatusEditableSchema.optional(),
+          lost_reason: z.enum(leadLostReasons).nullable().optional(),
+          lost_note: z.string().trim().max(500).nullable().optional(),
+        }));
+        return json(await updateLead(actor, leadId, {
+          ...input,
+          next_follow_up_at: input.next_follow_up_at === undefined
+            ? undefined
+            : input.next_follow_up_at
+              ? new Date(input.next_follow_up_at)
+              : null,
+        }));
+      }
+      if (operation === "follow-ups" && method === "POST") {
+        const input = await parseJson(request, z.object({
+          channel: z.enum(teacherFollowUpChannels),
+          content: z.string().trim().min(1, "请填写本次沟通纪要").max(1000),
+          intent_level: z.enum(leadIntents).optional(),
+          status: leadStatusFollowUpSchema.optional(),
+          next_follow_up_at: isoDatetimeOptional,
+        }));
+        return json(await addLeadFollowUp(actor, leadId, {
+          ...input,
+          next_follow_up_at: input.next_follow_up_at === undefined
+            ? undefined
+            : input.next_follow_up_at
+              ? new Date(input.next_follow_up_at)
+              : null,
+        }), 201);
+      }
+      if (operation === "convert" && method === "POST") {
+        return json(await convertLeadToMember(actor, leadId));
+      }
+      if (operation === "reassign" && method === "POST") {
+        requireAdmin(actor);
+        const input = await parseJson(request, z.object({ target_teacher_id: z.string().trim().min(1) }));
+        return json(await reassignLead(actor, leadId, input.target_teacher_id));
+      }
+    }
   }
 
   if (resource === "students") {
     if (!id && method === "GET") return json({ students: await listStudents(actor) });
     if (!id && method === "POST") {
-      const input = await parseJson(request, z.object({ name, phone }));
-      return json({ student: await addStudent(actor, input.name, input.phone) }, 201);
+      const input = await parseJson(request, z.object({
+        name,
+        phone,
+        customer_stage: z.enum(customerStages).optional(),
+        source: z.enum(leadSources).nullable().optional(),
+        intent_level: z.enum(leadIntents).optional(),
+        wechat_id: wechatInputSchema,
+      }));
+      return json({
+        student: await addStudent(actor, input.name, input.phone, {
+          customer_stage: input.customer_stage,
+          source: input.source,
+          intent_level: input.intent_level,
+          wechat_id: input.wechat_id,
+        }),
+      }, 201);
     }
     if (id) {
       const studentId = idFrom(id);
@@ -147,6 +292,25 @@ async function dispatch(request: Request, path: string[]) {
           { message: "请提供需要修改的学生资料" },
         ));
         return json({ student: await updateStudentProfile(actor, studentId, input) });
+      }
+      if (operation === "to-lead" && method === "POST") {
+        const input = await parseJson(request, z.object({
+          source: z.enum(leadSources).nullable().optional(),
+          source_detail: z.string().trim().max(120).nullable().optional(),
+          intent_level: z.enum(leadIntents).optional(),
+          wechat_id: wechatInputSchema,
+          next_follow_up_at: isoDatetimeOptional,
+          note: z.string().trim().max(1000).nullable().optional(),
+        }));
+        const lead = await convertMemberToLead(actor, studentId, {
+          ...input,
+          next_follow_up_at: input.next_follow_up_at === undefined
+            ? undefined
+            : input.next_follow_up_at
+              ? new Date(input.next_follow_up_at)
+              : null,
+        });
+        return json({ lead });
       }
       if (operation === "report-preview" && method === "GET") return json(await reportPreview(actor, studentId));
       if (operation === "progress" && method === "PATCH") {

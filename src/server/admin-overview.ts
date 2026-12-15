@@ -1,7 +1,9 @@
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { AdminOverview, StaffUser } from "@/lib/contracts";
+import { aggregateLeadOverview, isLeadActiveStatus, isLeadOverdueReminder, type OverviewRange } from "@/lib/leads";
 import { requireAdmin } from "./auth";
 import { db } from "./db";
+import { listLeadOverviewRows } from "./leads";
 import { assessments, students, user } from "./schema";
 import { getSettingsView } from "./settings";
 import { listStudents } from "./student-directory";
@@ -20,15 +22,17 @@ export function isSameShanghaiMonth(isoDate: string, now = new Date()) {
 
 export type { AdminOverview };
 
-export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview> {
+export async function getAdminOverview(actor: StaffUser, range: OverviewRange = "month"): Promise<AdminOverview> {
   requireAdmin(actor);
-  const [directory, teacherRows, recentRows, settings] = await Promise.all([
+  const [directory, leadRows, teacherRows, recentRows, settings] = await Promise.all([
     listStudents(actor),
+    listLeadOverviewRows(actor),
     db.select().from(user).where(eq(user.role, "user")).orderBy(desc(user.createdAt)),
     db.select({
       id: assessments.id,
       student_id: assessments.student_id,
       student_name: students.name,
+      customer_stage: students.customer_stage,
       teacher_name: user.name,
       kind: assessments.kind,
       completed: isNotNull(assessments.analysis_result),
@@ -51,7 +55,14 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
   let archivedCount = 0;
   const rates: number[] = [];
 
-  const teacherStats = new Map<string, { student_count: number; training_count: number; follow_up_count: number; archived_count: number }>();
+  const teacherStats = new Map<string, {
+    student_count: number;
+    training_count: number;
+    follow_up_count: number;
+    archived_count: number;
+    active_lead_count: number;
+    overdue_lead_count: number;
+  }>();
   for (const entry of directory) {
     if (isSameShanghaiMonth(entry.created_at, now)) newThisMonth++;
     if (entry.status === "training") {
@@ -67,7 +78,9 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
       archivedCount++;
     }
 
-    const current = teacherStats.get(entry.teacher_id) ?? { student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0 };
+    const current = teacherStats.get(entry.teacher_id) ?? {
+      student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0, active_lead_count: 0, overdue_lead_count: 0,
+    };
     current.student_count++;
     if (entry.status === "training") current.training_count++;
     if (entry.status === "pending-plan" || entry.status === "reassess") current.follow_up_count++;
@@ -75,12 +88,26 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
     teacherStats.set(entry.teacher_id, current);
   }
 
+  for (const lead of leadRows) {
+    if (!isLeadActiveStatus(lead.status)) continue;
+    const current = teacherStats.get(lead.teacher_id) ?? {
+      student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0, active_lead_count: 0, overdue_lead_count: 0,
+    };
+    current.active_lead_count++;
+    if (isLeadOverdueReminder(lead.reminder_state)) current.overdue_lead_count++;
+    teacherStats.set(lead.teacher_id, current);
+  }
+
+  const { lead_funnel: leadFunnel, lead_sources: leadSources } = aggregateLeadOverview(leadRows, range, now);
+
   const averageProgress = rates.length
     ? Math.round(rates.reduce((sum, rate) => sum + rate, 0) * 100 / rates.length)
     : null;
 
   const teachers = teacherRows.map((row) => {
-    const stat = teacherStats.get(row.id) ?? { student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0 };
+    const stat = teacherStats.get(row.id) ?? {
+      student_count: 0, training_count: 0, follow_up_count: 0, archived_count: 0, active_lead_count: 0, overdue_lead_count: 0,
+    };
     return {
       id: row.id,
       name: row.name,
@@ -107,6 +134,7 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
   );
 
   return {
+    range,
     kpis: {
       total_students: directory.length,
       new_this_month: newThisMonth,
@@ -120,6 +148,8 @@ export async function getAdminOverview(actor: StaffUser): Promise<AdminOverview>
       active_teachers: activeTeachers,
       disabled_teachers: disabledTeachers,
     },
+    lead_funnel: leadFunnel,
+    lead_sources: leadSources,
     teachers,
     recent_assessments: recentRows.map((row) => ({
       ...row,
